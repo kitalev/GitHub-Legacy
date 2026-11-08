@@ -68,7 +68,7 @@ static NSString * const kGHFindRevealScript =
 
 static const NSInteger kGHFindRevealAlertTag = 7101;
 
-@interface ReadmeViewController () <UIScrollViewDelegate, UISearchBarDelegate, UIAlertViewDelegate>
+@interface ReadmeViewController () <UIScrollViewDelegate, UISearchBarDelegate, UIAlertViewDelegate, UIActionSheetDelegate>
 @property (nonatomic, assign) NSInteger pendingRevealChunk;
 @property (nonatomic, strong) UIView *findBar;
 @property (nonatomic, strong) UISearchBar *findField;
@@ -108,7 +108,14 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
     UIBarButtonItem *findItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSearch
                                                                               target:self
                                                                               action:@selector(toggleFindBar)];
-    self.navigationItem.rightBarButtonItems = @[findItem, [[UIBarButtonItem alloc] initWithCustomView:self.spinner]];
+    NSMutableArray *rightItems = [NSMutableArray arrayWithObject:findItem];
+    if (self.rawText != nil) {
+        [rightItems addObject:[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction
+                                                                            target:self
+                                                                            action:@selector(showFileActions)]];
+    }
+    [rightItems addObject:[[UIBarButtonItem alloc] initWithCustomView:self.spinner]];
+    self.navigationItem.rightBarButtonItems = rightItems;
     [self.spinner startAnimating];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -132,6 +139,30 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
 
     self.webViewDidFinishLoading = NO;
     [self.webView loadHTMLString:self.html ?: @"" baseURL:self.baseURL];
+}
+
+- (void)showFileActions {
+    UIActionSheet *sheet = [[UIActionSheet alloc] initWithTitle:nil
+                                                       delegate:self
+                                              cancelButtonTitle:GHL(@"Отмена")
+                                         destructiveButtonTitle:nil
+                                              otherButtonTitles:GHL(@"Скопировать"), nil];
+    if (self.tabBarController.tabBar) {
+        [sheet showFromTabBar:self.tabBarController.tabBar];
+    } else {
+        [sheet showInView:self.view];
+    }
+}
+
+- (void)actionSheet:(UIActionSheet *)actionSheet clickedButtonAtIndex:(NSInteger)buttonIndex {
+    if (buttonIndex == actionSheet.cancelButtonIndex || self.rawText == nil) return;
+    [UIPasteboard generalPasteboard].string = self.rawText;
+    UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Скопировано")
+                                                    message:nil
+                                                   delegate:nil
+                                          cancelButtonTitle:@"OK"
+                                          otherButtonTitles:nil];
+    [alert show];
 }
 
 - (void)installWebView {

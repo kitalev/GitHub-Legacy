@@ -226,7 +226,7 @@ static NSString * const kFileCellID = @"RepoFileCell";
                                                                           repoName:strongSelf.repoName];
                 NSString *fullHTML = [GHMarkdownRenderer htmlDocumentWrappingBody:bodyHTML];
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    [weakSelf2 pushViewerWithHTML:fullHTML baseURL:baseURL title:name];
+                    [weakSelf2 pushViewerWithHTML:fullHTML baseURL:baseURL title:name rawText:text];
                 });
                 return;
             }
@@ -258,7 +258,7 @@ static NSString * const kFileCellID = @"RepoFileCell";
     dispatch_async(dispatch_get_main_queue(), ^{
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
-        ReadmeViewController *viewerVC = [strongSelf pushViewerWithHTML:firstChunkHTML baseURL:baseURL title:title];
+        ReadmeViewController *viewerVC = [strongSelf pushViewerWithHTML:firstChunkHTML baseURL:baseURL title:title rawText:text];
 
         if (totalChunks <= 1) return;
 
@@ -289,7 +289,12 @@ static NSString * const kFileCellID = @"RepoFileCell";
 }
 
 - (ReadmeViewController *)pushViewerWithHTML:(NSString *)html baseURL:(NSURL *)baseURL title:(NSString *)title {
+    return [self pushViewerWithHTML:html baseURL:baseURL title:title rawText:nil];
+}
+
+- (ReadmeViewController *)pushViewerWithHTML:(NSString *)html baseURL:(NSURL *)baseURL title:(NSString *)title rawText:(NSString *)rawText {
     ReadmeViewController *viewerVC = [[ReadmeViewController alloc] init];
+    viewerVC.rawText = rawText;
     viewerVC.html = html;
     viewerVC.baseURL = baseURL;
     viewerVC.ownerLogin = self.ownerLogin;

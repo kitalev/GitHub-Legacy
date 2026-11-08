@@ -16,6 +16,9 @@
 
 @property (nonatomic, copy) NSArray *codeViewerChunkLineCounts;
 
+// Raw file contents; when set, the viewer offers a "Copy" action.
+@property (nonatomic, copy) NSString *rawText;
+
 + (BOOL)repoTextFileInfoFromURL:(NSURL *)url
                        ownerLogin:(NSString **)ownerLogin
                          repoName:(NSString **)repoName
