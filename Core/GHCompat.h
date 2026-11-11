@@ -9,6 +9,7 @@ FOUNDATION_EXTERN NSDateFormatter *GHMediumShortDateFormatter(void);
 FOUNDATION_EXTERN NSDateFormatter *GHMediumDateFormatter(void);
 
 FOUNDATION_EXTERN NSDate *GHDateFromISO8601String(NSString *isoString);
+FOUNDATION_EXTERN NSString *GHRelativeTimeString(NSString *isoString);
 FOUNDATION_EXTERN CGSize GHCachedTextSize(NSString *text, UIFont *font, CGSize constraint, NSLineBreakMode lineBreakMode);
 
 FOUNDATION_EXTERN UIImage *GHDecodedImageWithData(NSData *data);
@@ -18,6 +19,9 @@ FOUNDATION_EXTERN NSString *GHFontAttributeName(void);
 FOUNDATION_EXTERN NSString *GHForegroundColorAttributeName(void);
 
 FOUNDATION_EXTERN NSString *GHEmojiForDisplay(NSString *emoji);
+FOUNDATION_EXTERN NSString *GHSoftBankEmojiOrNil(NSString *emoji);
+
+FOUNDATION_EXTERN CGRect GHKeyboardEndFrame(NSDictionary *userInfo);
 
 @interface UITableView (GHCompat)
 - (void)gh_registerCellClass:(Class)cellClass forCellReuseIdentifier:(NSString *)identifier;

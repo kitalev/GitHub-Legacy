@@ -6,6 +6,7 @@
 #import "GHAPIClient.h"
 #import "GHIconRenderer.h"
 #import "GHLoginSuccessView.h"
+#import "GHCompat.h"
 
 static UIColor *GHTokenLoginErrorColor(void) {
     return [UIColor colorWithRed:0.84 green:0.23 blue:0.23 alpha:1.0];
@@ -131,7 +132,7 @@ static UILabel *GHTokenLoginMakeLabel(UIFont *font, NSTextAlignment alignment) {
     [self.scrollView addSubview:self.stepsCard];
 
     self.stepsLabel = GHTokenLoginMakeLabel([UIFont systemFontOfSize:15], NSTextAlignmentLeft);
-    self.stepsLabel.text = GHL(@"1. Откройте github.com/settings/tokens — удобнее с компьютера\n2. Generate new token → Generate new token (classic)\n3. Note — любое название, например «iPhone 4S»\n4. Expiration — срок действия; по истечении нужен новый токен\n5. Scopes — отметьте «repo» и «user:follow». Если приватные репозитории не нужны, вместо «repo» хватит «public_repo»\n6. Generate token — скопируйте токен и вставьте выше. GitHub покажет его только один раз");
+    self.stepsLabel.text = GHL(@"1. Откройте github.com/settings/tokens — удобнее с компьютера\n2. Generate new token → Generate new token (classic)\n3. Note — любое название, например «iPhone 4S»\n4. Expiration — срок действия; по истечении нужен новый токен\n5. Scopes — отметьте «repo», «user:follow» и «notifications». Если приватные репозитории не нужны, вместо «repo» хватит «public_repo»\n6. Generate token — скопируйте токен и вставьте выше. GitHub покажет его только один раз");
     [self.stepsCard addSubview:self.stepsLabel];
 
 
@@ -266,7 +267,7 @@ static UILabel *GHTokenLoginMakeLabel(UIFont *font, NSTextAlignment alignment) {
 }
 
 - (void)keyboardWillShow:(NSNotification *)notification {
-    CGRect keyboardFrame = [[notification.userInfo objectForKey:UIKeyboardFrameEndUserInfoKey] CGRectValue];
+    CGRect keyboardFrame = GHKeyboardEndFrame(notification.userInfo);
     CGRect converted = [self.view convertRect:keyboardFrame fromView:nil];
     CGFloat overlap = MAX(0, CGRectGetMaxY(self.view.bounds) - CGRectGetMinY(converted));
     UIEdgeInsets insets = self.scrollView.contentInset;

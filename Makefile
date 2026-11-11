@@ -25,14 +25,20 @@ endif
 LEGACY_ARCH_TARGET = $(if $(filter arm64 arm64e,$(THEOS_CURRENT_ARCH)),-target $(THEOS_CURRENT_ARCH)-apple-ios5.0)
 LEGACY_ARCH_CFLAGS = $(LEGACY_ARCH_TARGET) $(if $(filter armv6,$(THEOS_CURRENT_ARCH)),-isysroot $(ARMV6_SDK) -marm)
 LEGACY_ARCH_LDFLAGS = $(LEGACY_ARCH_TARGET) $(if $(filter armv6,$(THEOS_CURRENT_ARCH)),-isysroot $(ARMV6_SDK) -F$(ARMV6_SDK)/VendorFrameworks)
+APP_IOS3_TARGET = $(if $(filter armv6 armv7,$(THEOS_CURRENT_ARCH)),-target $(THEOS_CURRENT_ARCH)-apple-ios3.1)
 
 include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME = GitHubLegacy
 
-GitHubLegacy_FILES = main.m AppDelegate.m Core/GHLegacyStart.m \
+GitHubLegacy_FILES = Core/GHLegacyRuntime.m Core/GHLegacyiOS3.m Core/GHLegacyRegex.m Core/GHLegacyBezierPath.m \
+	main.m AppDelegate.m Core/GHLegacyStart.m \
 	Core/GHTrendingClient.m \
 	Controllers/ExploreViewController.m \
+	Controllers/NotificationsViewController.m \
+	Controllers/CommentComposeViewController.m \
+	Controllers/ActionsRunsViewController.m \
+	Controllers/ActionsRunDetailViewController.m Controllers/GHSidebarViewController.m \
 	Controllers/RepoSearchViewController.m \
 	Controllers/RepoOverviewViewController.m \
 	Controllers/RepoDetailViewController.m \
@@ -70,7 +76,7 @@ GitHubLegacy_FILES = main.m AppDelegate.m Core/GHLegacyStart.m \
 	Core/GHMarkdownRenderer.m \
 	Core/DownloadManager.m \
 	Controllers/SettingsViewController.m \
-	Core/GHAvatarLoader.m \
+	Core/GHAvatarLoader.m Core/GHDiskCache.m Core/GHTwemojiURLProtocol.m Core/GHListPager.m Core/GHEmojiShortcodes.m \
 	Core/GHThemeManager.m \
 	Core/GHIconRenderer.m \
 	Core/GHCompat.m \
@@ -95,22 +101,25 @@ GitHubLegacy_FILES = main.m AppDelegate.m Core/GHLegacyStart.m \
 	Controllers/LanguageViewController.m
 
 GitHubLegacy_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore
-GitHubLegacy_CFLAGS = -fobjc-arc -fobjc-runtime=ios-5.0 -Iinclude -IControllers -ICells -ICore $(LEGACY_ARCH_CFLAGS)
-GitHubLegacy_LDFLAGS = $(LEGACY_ARCH_LDFLAGS)
+GitHubLegacy_CFLAGS = -fobjc-arc -fobjc-runtime=ios-5.0 -Iinclude -IControllers -ICells -ICore $(LEGACY_ARCH_CFLAGS) $(APP_IOS3_TARGET)
+GitHubLegacy_LDFLAGS = $(LEGACY_ARCH_LDFLAGS) $(APP_IOS3_TARGET)
 Core/GHARCLite.m_CFLAGS = -fno-objc-arc
 Core/GHLegacyPolyfills.m_CFLAGS = -fno-objc-arc
+Core/GHLegacyRuntime.m_CFLAGS = -fno-objc-arc
+Core/GHLegacyiOS3.m_CFLAGS = -fno-objc-arc
+Core/GHLegacyRegex.m_CFLAGS = -fno-objc-arc
+Core/GHLegacyBezierPath.m_CFLAGS = -fno-objc-arc
 ifneq ($(PACKAGE_FORMAT),ipa)
 GitHubLegacy_CODESIGN_FLAGS = -Sentitlements.plist
 endif
 
 include $(THEOS_MAKE_PATH)/application.mk
 
-
 TWEAK_NAME = GitHubLegacySafariRedirect
 GitHubLegacySafariRedirect_FILES = Tweak/Tweak.xm Core/GHARCLite.m
 GitHubLegacySafariRedirect_FRAMEWORKS = UIKit
-GitHubLegacySafariRedirect_CFLAGS = -fobjc-arc -fobjc-runtime=ios-5.0 $(LEGACY_ARCH_CFLAGS)
-GitHubLegacySafariRedirect_LDFLAGS = $(LEGACY_ARCH_LDFLAGS)
+GitHubLegacySafariRedirect_CFLAGS = -fobjc-arc -fobjc-runtime=ios-5.0 -DGH_ARCLITE_NO_BLOCK_IMPORT $(LEGACY_ARCH_CFLAGS) $(APP_IOS3_TARGET)
+GitHubLegacySafariRedirect_LDFLAGS = $(LEGACY_ARCH_LDFLAGS) $(APP_IOS3_TARGET)
 include $(THEOS_MAKE_PATH)/tweak.mk
 
 after-install::

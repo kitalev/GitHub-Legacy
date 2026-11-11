@@ -3,6 +3,7 @@
 #import "GHThemeManager.h"
 #import "GHLocalization.h"
 #import "GHCompat.h"
+#import "GHEmojiShortcodes.h"
 #import <QuartzCore/QuartzCore.h>
 
 static const CGFloat kMargin = 16;
@@ -105,7 +106,7 @@ UIColor *GHColorForLanguage(NSString *language) {
 + (CGFloat)heightForRepo:(NSDictionary *)repo width:(CGFloat)width {
     CGFloat contentWidth = width - kMargin * 2;
 
-    NSString *description = [repo[@"description"] isKindOfClass:[NSString class]] ? repo[@"description"] : nil;
+    NSString *description = [repo[@"description"] isKindOfClass:[NSString class]] ? GHTextByReplacingEmojiShortcodes(repo[@"description"]) : nil;
     CGFloat descriptionHeight = 0;
     if (description.length > 0) {
         CGSize size = GHCachedTextSize(description, [UIFont systemFontOfSize:14],
@@ -131,7 +132,7 @@ UIColor *GHColorForLanguage(NSString *language) {
     NSString *ownerLogin = [owner[@"login"] isKindOfClass:[NSString class]] ? owner[@"login"] : @"";
     NSString *avatarURL = owner[@"avatar_url"];
     NSString *name = [repo[@"name"] isKindOfClass:[NSString class]] ? repo[@"name"] : repo[@"full_name"];
-    NSString *description = [repo[@"description"] isKindOfClass:[NSString class]] ? repo[@"description"] : nil;
+    NSString *description = [repo[@"description"] isKindOfClass:[NSString class]] ? GHTextByReplacingEmojiShortcodes(repo[@"description"]) : nil;
     NSNumber *stars = repo[@"stargazers_count"];
     NSString *language = [repo[@"language"] isKindOfClass:[NSString class]] ? repo[@"language"] : nil;
 

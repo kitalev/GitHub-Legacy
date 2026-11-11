@@ -1,4 +1,5 @@
 #import "NewIssueViewController.h"
+#import "AppDelegate.h"
 #import <QuartzCore/QuartzCore.h>
 #import "IssueDetailViewController.h"
 #import "GHFileBrowserViewController.h"
@@ -446,7 +447,8 @@ static UIImage *GHNewIssueRemoveBadge(void) {
         composer.imagePopover = nil;
     }
     if (composer.presentedViewController) [composer dismissViewControllerAnimated:NO completion:nil];
-    if (navigationController.tabBarController) navigationController.tabBarController.selectedViewController = navigationController;
+    AppDelegate *appDelegate = (AppDelegate *)[UIApplication sharedApplication].delegate;
+    if ([appDelegate respondsToSelector:@selector(selectNavigationController:)]) [appDelegate selectNavigationController:navigationController];
     [navigationController popToViewController:composer animated:NO];
 
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -479,8 +481,19 @@ static UIImage *GHNewIssueRemoveBadge(void) {
     [self handlePickedFileAtPath:path forRow:row];
 }
 
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self layoutContent];
+}
+
+- (void)didRotateFromInterfaceOrientation:(UIInterfaceOrientation)fromInterfaceOrientation {
+    [super didRotateFromInterfaceOrientation:fromInterfaceOrientation];
+    [self layoutContent];
+}
+
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
+    [self layoutContent];
     gActiveComposer = self;
     if (gPendingIncomingFilePath.length > 0) {
         NSString *path = gPendingIncomingFilePath;
@@ -1417,7 +1430,7 @@ static UIImage *GHNewIssueRemoveBadge(void) {
 }
 
 - (void)keyboardWillShow:(NSNotification *)notification {
-    CGRect keyboardFrame = [[notification.userInfo objectForKey:UIKeyboardFrameEndUserInfoKey] CGRectValue];
+    CGRect keyboardFrame = GHKeyboardEndFrame(notification.userInfo);
     CGRect converted = [self.view convertRect:keyboardFrame fromView:nil];
     CGFloat overlap = MAX(0, CGRectGetMaxY(self.view.bounds) - CGRectGetMinY(converted));
     UIEdgeInsets insets = self.scrollView.contentInset;

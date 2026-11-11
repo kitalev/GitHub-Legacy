@@ -6,6 +6,7 @@
 #import "GHThemeManager.h"
 #import "PublicProfileViewController.h"
 #import "GHLocalization.h"
+#import "GHListPager.h"
 
 static NSString * const kUserCellID = @"UserCell";
 
@@ -13,6 +14,7 @@ static NSString * const kUserCellID = @"UserCell";
 @property (nonatomic, strong) NSMutableArray *users;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 @property (nonatomic, assign) BOOL loadAttempted;
+@property (nonatomic, strong) GHListPager *pager;
 @end
 
 @implementation GHUserListViewController
@@ -46,7 +48,27 @@ static NSString * const kUserCellID = @"UserCell";
                                                 object:nil];
     [self applyTheme];
 
+    __weak typeof(self) weakSelf = self;
+    self.pager = [[GHListPager alloc] initWithTableView:self.tableView
+                                                 loader:^(NSInteger page, GHJSONCompletionBlock completion) {
+        [weakSelf loadPage:page completion:completion];
+    } appender:^(NSArray *items) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        [strongSelf.users addObjectsFromArray:items];
+        [strongSelf.tableView reloadData];
+    }];
+
     [self load];
+}
+
+- (void)loadPage:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
+    if (self.showingOrganizations) {
+        [[GHAPIClient sharedClient] organizationsForUser:self.login page:page completion:completion];
+    } else if (self.showingFollowers) {
+        [[GHAPIClient sharedClient] followersForUser:self.login page:page completion:completion];
+    } else {
+        [[GHAPIClient sharedClient] followingForUser:self.login page:page completion:completion];
+    }
 }
 
 - (void)dealloc {
@@ -80,17 +102,12 @@ static NSString * const kUserCellID = @"UserCell";
         if (!error && [jsonObject isKindOfClass:[NSArray class]]) {
             [strongSelf.users removeAllObjects];
             [strongSelf.users addObjectsFromArray:jsonObject];
+            [strongSelf.pager resetWithFirstPage:jsonObject];
         }
         [strongSelf.tableView reloadData];
     };
 
-    if (self.showingOrganizations) {
-        [[GHAPIClient sharedClient] organizationsForUser:self.login completion:completion];
-    } else if (self.showingFollowers) {
-        [[GHAPIClient sharedClient] followersForUser:self.login completion:completion];
-    } else {
-        [[GHAPIClient sharedClient] followingForUser:self.login completion:completion];
-    }
+    [self loadPage:1 completion:completion];
 }
 
 #pragma mark - UITableViewDataSource
@@ -129,6 +146,10 @@ static NSString * const kUserCellID = @"UserCell";
 }
 
 #pragma mark - UITableViewDelegate
+
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    [self.pager loadMoreIfNeededForRow:indexPath.row ofCount:self.users.count];
+}
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];

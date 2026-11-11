@@ -11,6 +11,8 @@
 #import "SettingsViewController.h"
 #import "GHExploreFeedCell.h"
 #import "GHLocalization.h"
+#import "NotificationsViewController.h"
+#import <QuartzCore/QuartzCore.h>
 
 static NSString * const kExploreCellID = @"ExploreFeedCell";
 static NSString * const kPlaceholderCellID = @"ExplorePlaceholderCell";
@@ -30,15 +32,20 @@ typedef NS_ENUM(NSInteger, GHExploreSection) {
 @property (nonatomic, assign) BOOL trendingLoading;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 @property (nonatomic, strong) UIButton *settingsButton;
+@property (nonatomic, strong) UIButton *notificationsButton;
+@property (nonatomic, strong) UILabel *notificationsBadge;
+@property (nonatomic, assign) BOOL observingBadge;
 @property (nonatomic, assign) BOOL loadAttempted;
-@property (nonatomic, assign) NSInteger pendingReleaseRequests;
 @property (nonatomic, strong) NSMutableArray *releaseRequestQueue;
+@property (nonatomic, strong) NSMutableArray *inFlightPushDates;
 @property (nonatomic, strong) NSMutableArray *releaseRequestResults;
+@property (nonatomic, assign) NSUInteger feedTargetCount;
+@property (nonatomic, assign) BOOL feedLoadingMore;
 @property (nonatomic, assign) NSUInteger feedLoadGeneration;
 @end
 
 static const NSUInteger kMaxConcurrentReleaseRequests = 4;
-
+static const NSUInteger kFeedPageSize = 10;
 
 @implementation ExploreViewController
 
@@ -63,7 +70,36 @@ static const NSUInteger kMaxConcurrentReleaseRequests = 4;
     self.settingsButton = [UIButton buttonWithType:UIButtonTypeCustom];
     self.settingsButton.frame = CGRectMake(0, 0, 30, 30);
     [self.settingsButton addTarget:self action:@selector(settingsButtonTapped) forControlEvents:UIControlEventTouchUpInside];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:self.settingsButton];
+    if (self.notificationsViewController) {
+        UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 70, 30)];
+        container.backgroundColor = [UIColor clearColor];
+
+        self.notificationsButton = [UIButton buttonWithType:UIButtonTypeCustom];
+        self.notificationsButton.frame = CGRectMake(0, 0, 30, 30);
+        [self.notificationsButton addTarget:self action:@selector(notificationsButtonTapped) forControlEvents:UIControlEventTouchUpInside];
+        [container addSubview:self.notificationsButton];
+
+        self.notificationsBadge = [[UILabel alloc] init];
+        self.notificationsBadge.font = [UIFont boldSystemFontOfSize:10];
+        self.notificationsBadge.textColor = [UIColor whiteColor];
+        self.notificationsBadge.textAlignment = NSTextAlignmentCenter;
+        self.notificationsBadge.backgroundColor = [UIColor colorWithRed:0.86 green:0.22 blue:0.20 alpha:1.0];
+        self.notificationsBadge.layer.cornerRadius = 8;
+        self.notificationsBadge.clipsToBounds = YES;
+        self.notificationsBadge.userInteractionEnabled = NO;
+        self.notificationsBadge.hidden = YES;
+        [container addSubview:self.notificationsBadge];
+
+        self.settingsButton.frame = CGRectMake(40, 0, 30, 30);
+        [container addSubview:self.settingsButton];
+        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:container];
+
+        [self.notificationsViewController.tabBarItem addObserver:self forKeyPath:@"badgeValue" options:0 context:NULL];
+        self.observingBadge = YES;
+        [self updateNotificationsBadge];
+    } else {
+        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:self.settingsButton];
+    }
 
     if (GHPullToRefreshAvailable()) {
         self.refreshControl = [[UIRefreshControl alloc] init];
@@ -88,12 +124,38 @@ static const NSUInteger kMaxConcurrentReleaseRequests = 4;
     self.title = GHL(@"Обзор");
 }
 
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+    if ([NSThread isMainThread]) {
+        [self updateNotificationsBadge];
+    } else {
+        [self performSelectorOnMainThread:@selector(updateNotificationsBadge) withObject:nil waitUntilDone:NO];
+    }
+}
+
+- (void)updateNotificationsBadge {
+    NSString *value = self.notificationsViewController.tabBarItem.badgeValue;
+    self.notificationsBadge.hidden = value.length == 0;
+    if (value.length == 0) return;
+    self.notificationsBadge.text = value;
+    CGSize size = GHCachedTextSize(value, self.notificationsBadge.font, CGSizeMake(CGFLOAT_MAX, 16), NSLineBreakByClipping);
+    CGFloat width = MAX(16, ceil(size.width) + 8);
+    self.notificationsBadge.frame = CGRectMake(MIN(30 - width / 2.0 + 2, 40 - width), -3, width, 16);
+}
+
+- (void)notificationsButtonTapped {
+    NotificationsViewController *notificationsVC = self.notificationsViewController;
+    if (notificationsVC == nil || notificationsVC.navigationController != nil) return;
+    notificationsVC.pushedOntoStack = YES;
+    [self.navigationController pushViewController:notificationsVC animated:YES];
+}
+
 - (void)settingsButtonTapped {
     SettingsViewController *settingsVC = [[SettingsViewController alloc] init];
     [self.navigationController pushViewController:settingsVC animated:YES];
 }
 
 - (void)dealloc {
+    if (_observingBadge) [_notificationsViewController.tabBarItem removeObserver:self forKeyPath:@"badgeValue"];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
@@ -120,6 +182,7 @@ static const NSUInteger kMaxConcurrentReleaseRequests = 4;
 
 - (void)applyTheme {
     [self.settingsButton setImage:[GHIconRenderer gearIconWithColor:GHSettingsIconColor() size:22] forState:UIControlStateNormal];
+    [self.notificationsButton setImage:[GHIconRenderer bellIconWithColor:GHSettingsIconColor() size:22] forState:UIControlStateNormal];
     self.tableView.backgroundColor = GHBackgroundColor();
 
     self.tableView.backgroundView = nil;
@@ -162,6 +225,7 @@ static const NSUInteger kMaxConcurrentReleaseRequests = 4;
     [self loadTrendingReposIfNeeded];
 
     self.feedLoadGeneration++;
+    self.feedLoadingMore = NO;
     NSUInteger generation = self.feedLoadGeneration;
 
     if (![GHAuthManager sharedManager].isAuthenticated) {
@@ -174,7 +238,7 @@ static const NSUInteger kMaxConcurrentReleaseRequests = 4;
 
     [self.spinner startAnimating];
     __weak typeof(self) weakSelf = self;
-    [[GHAPIClient sharedClient] starredRepositoriesWithCompletion:^(id jsonObject, NSError *error) {
+    [[GHAPIClient sharedClient] starredRepositoriesByRecentPushWithCompletion:^(id jsonObject, NSError *error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf || strongSelf.feedLoadGeneration != generation) return;
 
@@ -206,78 +270,116 @@ static const NSUInteger kMaxConcurrentReleaseRequests = 4;
     }];
 }
 
-- (void)fetchLatestReleasesForRepos:(NSArray *)starredRepos generation:(NSUInteger)generation {
-    NSMutableArray *collected = [NSMutableArray array];
-    self.pendingReleaseRequests = starredRepos.count;
-    self.releaseRequestQueue = [starredRepos mutableCopy];
-    self.releaseRequestResults = collected;
+#pragma mark - Release feed paging
 
-    NSInteger initialBatch = MIN((NSInteger)kMaxConcurrentReleaseRequests, (NSInteger)starredRepos.count);
-    for (NSInteger i = 0; i < initialBatch; i++) {
+- (NSString *)pushDateOfRepo:(NSDictionary *)repo {
+    return [self safeStringForKey:@"pushed_at" inDict:repo] ?: @"";
+}
+
+- (void)fetchLatestReleasesForRepos:(NSArray *)starredRepos generation:(NSUInteger)generation {
+    self.releaseRequestQueue = [[starredRepos sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        return [[self pushDateOfRepo:b] compare:[self pushDateOfRepo:a]];
+    }] mutableCopy];
+    self.inFlightPushDates = [NSMutableArray array];
+    self.releaseRequestResults = [NSMutableArray array];
+    self.feedTargetCount = MAX(kFeedPageSize, self.feedEntries.count);
+    self.feedLoadingMore = NO;
+    [self gh_pumpReleaseRequestsForGeneration:generation];
+}
+
+- (NSString *)gh_feedFrontier {
+    NSString *frontier = nil;
+    if (self.releaseRequestQueue.count > 0) frontier = [self pushDateOfRepo:[self.releaseRequestQueue objectAtIndex:0]];
+    for (NSString *date in self.inFlightPushDates) {
+        if (frontier == nil || [date compare:frontier] == NSOrderedDescending) frontier = date;
+    }
+    return frontier;
+}
+
+- (NSMutableArray *)gh_settledFeedEntries {
+    NSString *frontier = [self gh_feedFrontier];
+    NSMutableArray *settled = [NSMutableArray array];
+    for (NSDictionary *entry in self.releaseRequestResults) {
+        NSString *published = [self safeStringForKey:@"published_at" inDict:entry[@"release"]];
+        if (frontier == nil || [published compare:frontier] != NSOrderedAscending) [settled addObject:entry];
+    }
+    [settled sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        NSString *dateA = [self safeStringForKey:@"published_at" inDict:a[@"release"]];
+        NSString *dateB = [self safeStringForKey:@"published_at" inDict:b[@"release"]];
+        return [dateB compare:dateA ?: @""];
+    }];
+    return settled;
+}
+
+- (BOOL)gh_feedHasMore {
+    return self.releaseRequestQueue.count > 0 || self.inFlightPushDates.count > 0;
+}
+
+- (void)gh_pumpReleaseRequestsForGeneration:(NSUInteger)generation {
+    if (self.feedLoadGeneration != generation) return;
+
+    NSMutableArray *settled = [self gh_settledFeedEntries];
+    BOOL pageReady = settled.count >= self.feedTargetCount;
+    if (pageReady || ![self gh_feedHasMore]) {
+        [self publishFeedEntries:settled];
+    }
+    if (pageReady) return;
+
+    while (self.inFlightPushDates.count < kMaxConcurrentReleaseRequests && self.releaseRequestQueue.count > 0) {
         [self gh_startNextReleaseRequestForGeneration:generation];
     }
 }
 
 - (void)gh_startNextReleaseRequestForGeneration:(NSUInteger)generation {
-    if (self.feedLoadGeneration != generation) return;
-    if (self.releaseRequestQueue.count == 0) return;
-
     NSDictionary *repo = [self.releaseRequestQueue objectAtIndex:0];
     [self.releaseRequestQueue removeObjectAtIndex:0];
+    NSString *pushDate = [self pushDateOfRepo:repo];
+    [self.inFlightPushDates addObject:pushDate];
 
     NSDictionary *owner = [self safeDictForKey:@"owner" inDict:repo];
     NSString *ownerLogin = [self safeStringForKey:@"login" inDict:owner];
     NSString *repoName = [self safeStringForKey:@"name" inDict:repo];
 
     __weak typeof(self) weakSelf = self;
-    void (^stepDone)(void) = ^{
+    void (^finished)(id) = ^(id release) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf || strongSelf.feedLoadGeneration != generation) return;
-        strongSelf.pendingReleaseRequests--;
-        if (strongSelf.pendingReleaseRequests <= 0) {
-            [strongSelf finishFeedWithEntries:strongSelf.releaseRequestResults];
-        } else {
-            [strongSelf gh_startNextReleaseRequestForGeneration:generation];
+        NSUInteger index = [strongSelf.inFlightPushDates indexOfObject:pushDate];
+        if (index != NSNotFound) [strongSelf.inFlightPushDates removeObjectAtIndex:index];
+        if ([release isKindOfClass:[NSDictionary class]] &&
+            [strongSelf safeStringForKey:@"published_at" inDict:release].length > 0) {
+            [strongSelf.releaseRequestResults addObject:@{@"repo": repo, @"release": release}];
         }
+        [strongSelf gh_pumpReleaseRequestsForGeneration:generation];
     };
 
     if (ownerLogin.length == 0 || repoName.length == 0) {
-        stepDone();
+        dispatch_async(dispatch_get_main_queue(), ^{ finished(nil); });
         return;
     }
 
-    NSMutableArray *collected = self.releaseRequestResults;
-    [[GHAPIClient sharedClient] releasesForOwner:ownerLogin repo:repoName completion:^(id jsonObject, NSError *error) {
-        __strong typeof(weakSelf) strongSelfInner = weakSelf;
-        if (strongSelfInner && strongSelfInner.feedLoadGeneration == generation &&
-            !error && [jsonObject isKindOfClass:[NSArray class]] && [jsonObject count] > 0) {
-            id latestRelease = jsonObject[0];
-            if ([latestRelease isKindOfClass:[NSDictionary class]]) {
-                NSString *publishedAt = [strongSelfInner safeStringForKey:@"published_at" inDict:latestRelease];
-
-                if (publishedAt.length > 0) {
-                    [collected addObject:@{@"repo": repo, @"release": latestRelease}];
-                }
-            }
-        }
-
-        stepDone();
+    [[GHAPIClient sharedClient] newestReleaseForOwner:ownerLogin repo:repoName completion:^(id jsonObject, NSError *error) {
+        BOOL hasRelease = !error && [jsonObject isKindOfClass:[NSArray class]] && [jsonObject count] > 0;
+        finished(hasRelease ? [jsonObject objectAtIndex:0] : nil);
     }];
 }
 
-- (void)finishFeedWithEntries:(NSMutableArray *)collected {
-    [collected sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
-        NSString *dateA = [self safeStringForKey:@"published_at" inDict:a[@"release"]];
-        NSString *dateB = [self safeStringForKey:@"published_at" inDict:b[@"release"]];
-
-        return [dateB compare:dateA ?: @""];
-    }];
-
-    self.feedEntries = collected;
+- (void)publishFeedEntries:(NSMutableArray *)entries {
+    self.feedEntries = entries;
+    self.feedTargetCount = MAX(self.feedTargetCount, entries.count);
+    self.feedLoadingMore = NO;
     self.loadAttempted = YES;
     [self.spinner stopAnimating];
     if (GHPullToRefreshAvailable()) { [self.refreshControl endRefreshing]; } else { [self.gh_legacyRefreshControl endRefreshing]; }
     [self.tableView reloadData];
+}
+
+- (void)loadMoreFeedIfNeeded {
+    if (self.feedLoadingMore || ![self gh_feedHasMore] || self.spinner.isAnimating) return;
+    self.feedLoadingMore = YES;
+    self.feedTargetCount = self.feedEntries.count + kFeedPageSize;
+    [self.tableView reloadData];
+    [self gh_pumpReleaseRequestsForGeneration:self.feedLoadGeneration];
 }
 
 - (NSString *)relativeDateStringFromISOString:(NSString *)isoString {
@@ -422,6 +524,32 @@ static const NSUInteger kMaxConcurrentReleaseRequests = 4;
 
     NSDictionary *entry = self.feedEntries[indexPath.row];
     return [GHExploreFeedCell heightForEntryWithRepo:entry[@"repo"] release:entry[@"release"] width:tableView.bounds.size.width];
+}
+
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (![self isFeedSection:indexPath.section]) return;
+    if (self.feedEntries.count == 0 || indexPath.row != (NSInteger)self.feedEntries.count - 1) return;
+    [self loadMoreFeedIfNeeded];
+}
+
+- (BOOL)isFeedSection:(NSInteger)section {
+    return section == [self numberOfSectionsInTableView:self.tableView] - 1 &&
+           !(section == kExploreSectionTrending && self.trendingRepos.count > 0);
+}
+
+- (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section {
+    if (![self isFeedSection:section] || !self.feedLoadingMore) return nil;
+    UIView *footer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, tableView.bounds.size.width, 44)];
+    UIActivityIndicatorView *footerSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:GHSpinnerStyle()];
+    footerSpinner.center = CGPointMake(CGRectGetMidX(footer.bounds), CGRectGetMidY(footer.bounds));
+    footerSpinner.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
+    [footerSpinner startAnimating];
+    [footer addSubview:footerSpinner];
+    return footer;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
+    return ([self isFeedSection:section] && self.feedLoadingMore) ? 44.0 : 0.0;
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {

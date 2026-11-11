@@ -2,6 +2,7 @@
 #import "GHAvatarLoader.h"
 #import "GHThemeManager.h"
 #import "GHLocalization.h"
+#import "GHEmojiShortcodes.h"
 #import <QuartzCore/QuartzCore.h>
 
 static const CGFloat kMargin = 16;
@@ -93,7 +94,8 @@ static CGFloat GHExploreHeaderBlockHeight(void) {
     self.dateLabel.text = relativeDate;
     self.dateLabel.textColor = GHSecondaryTextColor();
 
-    self.titleLabel.text = [NSString stringWithFormat:@"%@ · %@", repoName.length > 0 ? repoName : @"?", releaseTitle];
+    self.titleLabel.text = [NSString stringWithFormat:@"%@ · %@", repoName.length > 0 ? repoName : @"?",
+                            GHTextByReplacingEmojiShortcodes(releaseTitle)];
     self.titleLabel.textColor = GHPrimaryTextColor();
 
     [[GHAvatarLoader sharedLoader] loadAvatarWithURLString:avatarURL intoImageView:self.avatarView];

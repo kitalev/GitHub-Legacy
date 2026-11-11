@@ -12,4 +12,7 @@ extern NSString * const kGHOpenReadmeStateKey;
 
 @property (nonatomic, strong) NSDictionary *pendingRestoreState;
 
+- (void)selectNavigationController:(UINavigationController *)navigationController;
+- (UINavigationController *)currentNavigationController;
+
 @end

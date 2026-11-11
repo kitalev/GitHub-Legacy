@@ -27,6 +27,7 @@
 - Избранные репозитории и подписки на пользователей, отдельная вкладка с новостями релизов из избранного
 - Вход по логину и паролю, через аккаунт Google, GitHub device login или токен
 - Светлая и тёмная темы, переключение языка приложения прямо в настройках
+- Эмодзи на iOS до 5-й версии, где нет шрифта с Unicode-эмодзи: в README, задачах и коммитах они показываются картинками [Twemoji](https://github.com/jdecked/twemoji)
 
 ## Поддерживаемые устройства
 
@@ -128,3 +129,5 @@ dpkg -r com.githublegacy.app
 ## Лицензия
 
 [MIT](LICENSE.ru.md) (неофициальный перевод; оригинал — [LICENSE](LICENSE))
+
+Картинки эмодзи: [Twemoji](https://github.com/jdecked/twemoji), © Twitter, Inc и другие участники, лицензия [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ru). Загружаются с jsDelivr только на iOS до 5-й версии.

@@ -1,5 +1,6 @@
 #import "ReleaseDetailViewController.h"
 #import "GHCompat.h"
+#import "GHEmojiShortcodes.h"
 #import "GHLegacyRefreshControl.h"
 #import "DownloadManager.h"
 #import "GHThemeManager.h"
@@ -44,12 +45,12 @@ static NSArray *GHReactionContents(void) {
 }
 
 static NSString *GHReactionEmoji(NSString *content) {
-    if ([content isEqualToString:@"+1"]) return @"👍";
-    if ([content isEqualToString:@"laugh"]) return @"😄";
-    if ([content isEqualToString:@"hooray"]) return @"🎉";
+    if ([content isEqualToString:@"+1"]) return GHEmojiForDisplay(@"👍");
+    if ([content isEqualToString:@"laugh"]) return GHEmojiForDisplay(@"😄");
+    if ([content isEqualToString:@"hooray"]) return GHEmojiForDisplay(@"🎉");
     if ([content isEqualToString:@"heart"]) return GHEmojiForDisplay(@"❤️");
-    if ([content isEqualToString:@"rocket"]) return @"🚀";
-    if ([content isEqualToString:@"eyes"]) return @"👀";
+    if ([content isEqualToString:@"rocket"]) return GHEmojiForDisplay(@"🚀");
+    if ([content isEqualToString:@"eyes"]) return GHEmojiForDisplay(@"👀");
     return @"";
 }
 
@@ -1158,7 +1159,7 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
 
     NSString *name = GHReleaseString(self.releaseInfo, @"name");
     NSString *tag = GHReleaseString(self.releaseInfo, @"tag_name");
-    NSString *titleText = name.length > 0 ? name : (tag.length > 0 ? tag : GHL(@"Релиз"));
+    NSString *titleText = GHTextByReplacingEmojiShortcodes(name.length > 0 ? name : (tag.length > 0 ? tag : GHL(@"Релиз")));
     UIFont *titleFont = [UIFont boldSystemFontOfSize:30];
     CGSize titleSize = [titleText sizeWithFont:titleFont
                              constrainedToSize:CGSizeMake(textWidth, CGFLOAT_MAX)

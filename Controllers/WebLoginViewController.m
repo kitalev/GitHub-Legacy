@@ -6,6 +6,8 @@
 #import "GHLocalization.h"
 #import "GHIconRenderer.h"
 #import "GHWebPolyfill.h"
+#import "GHCompat.h"
+#import "GHLegacyRuntime.h"
 
 typedef NS_ENUM(NSInteger, GHWebLoginStep) {
     GHWebLoginStepLoading,
@@ -19,6 +21,17 @@ typedef NS_ENUM(NSInteger, GHWebLoginStep) {
     GHWebLoginStepPage,
     GHWebLoginStepGoogle
 };
+
+static NSString * const kGHWebLoginJSONPolyfill =
+    @"if(!window.JSON){window.JSON={stringify:function(v){"
+     "function q(t){return '\"'+t.replace(/[\\\\\"\\x00-\\x1f\\u2028\\u2029]/g,function(c){"
+     "var m={'\"':'\\\\\"','\\\\':'\\\\\\\\','\\n':'\\\\n','\\r':'\\\\r','\\t':'\\\\t'};"
+     "return m[c]||'\\\\u'+('0000'+c.charCodeAt(0).toString(16)).slice(-4);})+'\"';}"
+     "function s(x){var t=typeof x;if(x===null)return 'null';if(t=='number')return isFinite(x)?String(x):'null';"
+     "if(t=='boolean')return String(x);if(t=='string')return q(x);if(t!='object')return undefined;"
+     "if(Object.prototype.toString.call(x)=='[object Array]'){var a=[];for(var i=0;i<x.length;i++){var y=s(x[i]);a.push(y===undefined?'null':y);}return '['+a.join(',')+']';}"
+     "var o=[];for(var k in x){if(Object.prototype.hasOwnProperty.call(x,k)){var z=s(x[k]);if(z!==undefined)o.push(q(k)+':'+z);}}return '{'+o.join(',')+'}';}"
+     "return s(v);}};};";
 
 static NSString * const kGHWebLoginAnalyzeScript =
     @"(function(){"
@@ -85,6 +98,11 @@ static NSString * const kGHWebLoginGoogleAnalyzeScript =
      "var d=document.getElementById('headingSubtext');if(d&&shown(d))r.text=txt(d);"
      "var es=document.querySelectorAll('[aria-live=assertive],[aria-live=polite],.o6cuMc,.Ekjuhf,.dEOOab,.LXRPh,.error-msg');"
      "for(var i=0;i<es.length;i++){var t=txt(es[i]);if(t&&shown(es[i])&&r.errors.indexOf(t)<0)r.errors.push(t);}"
+     "r.number='';var nm=document.querySelectorAll('samp,strong,b,span,div,figure,p,h2,h3');"
+     "for(var i=0;i<nm.length&&!r.number;i++){var e=nm[i];if(e.children.length)continue;var t=txt(e);"
+     "if(!/^\\d{1,3}$/.test(t)||!shown(e))continue;var inb=false;"
+     "for(var q=e;q&&q.nodeType==1;q=q.parentNode){var qt=q.tagName.toUpperCase();if(qt=='BUTTON'||qt=='A'||q.getAttribute('role')=='button'){inb=true;break;}}"
+     "if(!inb)r.number=t;}"
      "window.__ghInput=null;window.__ghPwd=null;"
      "var ins=document.querySelectorAll('input');"
      "for(var i=0;i<ins.length;i++){var e=ins[i];var ty=(e.getAttribute('type')||'text').toLowerCase();if(!shown(e))continue;"
@@ -493,6 +511,7 @@ static UIView *GHWebLoginMakeCard(void) {
 @property (nonatomic, strong) NSTimer *pollTimer;
 @property (nonatomic, assign) NSTimeInterval pollStartedAt;
 @property (nonatomic, copy) NSString *mobilePollURL;
+@property (nonatomic, assign) BOOL mobilePollBusy;
 @property (nonatomic, copy) NSString *mobileToken;
 @property (nonatomic, strong) NSURL *retryURL;
 @property (nonatomic, copy) NSArray *methods;
@@ -680,6 +699,7 @@ static UIView *GHWebLoginMakeCard(void) {
     if ([kind isEqualToString:@"email"]) return [GHIconRenderer mailIconWithColor:color size:size];
     if ([kind isEqualToString:@"recovery"] || [kind isEqualToString:@"password"]) return [GHIconRenderer keyIconWithColor:color size:size];
     if ([kind isEqualToString:@"repo"]) return [GHIconRenderer repoIconWithColor:color size:size];
+    if ([kind isEqualToString:@"bell"]) return [GHIconRenderer bellIconWithColor:color size:size];
     if ([kind isEqualToString:@"person"]) return [GHIconRenderer personIconWithColor:color size:size];
     return [GHIconRenderer devicesIconWithColor:color size:size];
 }
@@ -804,7 +824,8 @@ static UIView *GHWebLoginMakeCard(void) {
 
 - (NSArray *)permissionItems {
     return @[@{@"kind": @"repo", @"title": GHL(@"Репозитории"), @"subtitle": GHL(@"Чтение и запись, включая приватные")},
-             @{@"kind": @"person", @"title": GHL(@"Подписки на пользователей"), @"subtitle": GHL(@"Подписываться на людей и отписываться")}];
+             @{@"kind": @"person", @"title": GHL(@"Подписки на пользователей"), @"subtitle": GHL(@"Подписываться на людей и отписываться")},
+             @{@"kind": @"bell", @"title": GHL(@"Уведомления"), @"subtitle": GHL(@"Читать уведомления и отмечать прочитанными")}];
 }
 
 - (void)viewDidLayoutSubviews {
@@ -840,7 +861,7 @@ static UIView *GHWebLoginMakeCard(void) {
 }
 
 - (void)keyboardWillShow:(NSNotification *)notification {
-    CGRect keyboardFrame = [self.view convertRect:[notification.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue] fromView:nil];
+    CGRect keyboardFrame = [self.view convertRect:GHKeyboardEndFrame(notification.userInfo) fromView:nil];
     CGFloat overlap = MAX(0, CGRectGetMaxY(self.view.bounds) - CGRectGetMinY(keyboardFrame));
     UIEdgeInsets insets = self.scrollView.contentInset;
     insets.bottom = overlap;
@@ -1328,7 +1349,7 @@ static UIView *GHWebLoginMakeCard(void) {
 }
 
 - (void)analyzePage {
-    NSString *json = [self.webView stringByEvaluatingJavaScriptFromString:kGHWebLoginAnalyzeScript];
+    NSString *json = [self.webView stringByEvaluatingJavaScriptFromString:[kGHWebLoginJSONPolyfill stringByAppendingString:kGHWebLoginAnalyzeScript]];
     NSDictionary *page = json.length > 0 ? [GHJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil] : nil;
     if (![page isKindOfClass:[NSDictionary class]]) {
         [self showPage];
@@ -1534,7 +1555,6 @@ static UIView *GHWebLoginMakeCard(void) {
     [self showPage];
 }
 
-
 - (BOOL)handleGoogleInPage:(NSDictionary *)page {
     NSString *host = [GHWebLoginString(page[@"host"]) lowercaseString];
     if (![host isEqualToString:@"github.com"]) {
@@ -1622,7 +1642,7 @@ static UIView *GHWebLoginMakeCard(void) {
 }
 
 - (void)presentGooglePageAllowingGitHub:(BOOL)allowGitHub {
-    NSString *json = [self.webView stringByEvaluatingJavaScriptFromString:kGHWebLoginGoogleAnalyzeScript];
+    NSString *json = [self.webView stringByEvaluatingJavaScriptFromString:[kGHWebLoginJSONPolyfill stringByAppendingString:kGHWebLoginGoogleAnalyzeScript]];
     NSDictionary *page = json.length > 0 ? [GHJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil] : nil;
     if (![page isKindOfClass:[NSDictionary class]]) return;
     if (!allowGitHub && [[GHWebLoginString(page[@"host"]) lowercaseString] isEqualToString:@"github.com"]) return;
@@ -1638,7 +1658,8 @@ static UIView *GHWebLoginMakeCard(void) {
     NSString *heading = GHWebLoginString(page[@"heading"]);
 
     BOOL hasForm = [page[@"form"] boolValue];
-    if (!input && !password && buttons.count == 0 && !hasForm) {
+    NSString *number = GHWebLoginString(page[@"number"]);
+    if (!input && !password && buttons.count == 0 && !hasForm && number.length == 0) {
         if (self.step != GHWebLoginStepLoading) [self showLoadingWithMessage:GHL(@"Вход через Google…")];
         return;
     }
@@ -1671,6 +1692,10 @@ static UIView *GHWebLoginMakeCard(void) {
     }
     NSString *message = GHWebLoginString(page[@"text"]);
     if (message.length == 0 && !input && !password) message = GHWebLoginString(page[@"formText"]);
+    if (number.length > 0) {
+        NSString *prompt = [NSString stringWithFormat:GHL(@"Нажмите на телефоне число %@"), number];
+        message = message.length > 0 ? [NSString stringWithFormat:@"%@\n\n%@", prompt, message] : prompt;
+    }
 
     NSString *placeholder = nil;
     if (input) {
@@ -1840,6 +1865,7 @@ static UIView *GHWebLoginMakeCard(void) {
 - (void)startMobilePolling {
     [self.pollTimer invalidate];
     self.pollStartedAt = [NSDate timeIntervalSinceReferenceDate];
+    self.mobilePollBusy = NO;
     [self.webView stringByEvaluatingJavaScriptFromString:@"window.__ghMobilePoll=null;window.__ghMobilePollBusy=0;"];
     self.pollTimer = [NSTimer scheduledTimerWithTimeInterval:3.0
                                                       target:self
@@ -1870,6 +1896,10 @@ static UIView *GHWebLoginMakeCard(void) {
         [self failMobileWithMessage:GHL(@"Время на подтверждение истекло.")];
         return;
     }
+    if (GHLegacyRuntimeIsActive()) {
+        [self nativeMobilePoll];
+        return;
+    }
 
     NSString *script = [NSString stringWithFormat:
         @"(function(u,t){var r=window.__ghMobilePoll;window.__ghMobilePoll=null;"
@@ -1881,7 +1911,40 @@ static UIView *GHWebLoginMakeCard(void) {
          "x.onreadystatechange=function(){if(x.readyState==4){window.__ghMobilePollBusy=0;window.__ghMobilePoll=x.status+' '+x.responseText;}};"
          "x.send('authenticity_token='+encodeURIComponent(t));}"
          "return r||'';})(%@[0],%@[0])", GHWebLoginJSON(@[self.mobilePollURL]), GHWebLoginJSON(@[self.mobileToken])];
-    NSString *result = [self.webView stringByEvaluatingJavaScriptFromString:script];
+    [self handleMobilePollResult:[self.webView stringByEvaluatingJavaScriptFromString:script]];
+}
+
+- (void)nativeMobilePoll {
+    if (self.mobilePollBusy) return;
+    self.mobilePollBusy = YES;
+
+    NSURL *url = [[NSURL URLWithString:self.mobilePollURL relativeToURL:[GHWebSession baseURL]] absoluteURL];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    request.HTTPMethod = @"POST";
+    [request setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
+    [request setValue:@"XMLHttpRequest" forHTTPHeaderField:@"X-Requested-With"];
+    [request setValue:@"true" forHTTPHeaderField:@"GitHub-Verified-Fetch"];
+    [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+    [request setValue:@"https://github.com" forHTTPHeaderField:@"Origin"];
+    [request setValue:@"https://github.com/sessions/two-factor/mobile" forHTTPHeaderField:@"Referer"];
+    NSString *token = (__bridge_transfer NSString *)CFURLCreateStringByAddingPercentEscapes(NULL, (__bridge CFStringRef)(self.mobileToken ?: @""), NULL,
+                                                                                             CFSTR(":/?#[]@!$&'()*+,;="), kCFStringEncodingUTF8);
+    request.HTTPBody = [[@"authenticity_token=" stringByAppendingString:token] dataUsingEncoding:NSUTF8StringEncoding];
+
+    __weak typeof(self) weakSelf = self;
+    [NSURLConnection sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
+                           completionHandler:^(NSURLResponse *response, NSData *data, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf.mobilePollBusy = NO;
+        if (strongSelf.step != GHWebLoginStepMobile || error != nil) return;
+        NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 0;
+        NSString *body = [[NSString alloc] initWithData:data ?: [NSData data] encoding:NSUTF8StringEncoding] ?: @"";
+        [strongSelf handleMobilePollResult:[NSString stringWithFormat:@"%ld %@", (long)status, body]];
+    }];
+}
+
+- (void)handleMobilePollResult:(NSString *)result {
     if (result.length == 0) return;
 
     NSRange space = [result rangeOfString:@" "];

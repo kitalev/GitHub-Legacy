@@ -102,6 +102,10 @@ static NSString * const kDarkModeDefaultsKey = @"GHDarkModeEnabled";
         }
     } else if ([root isKindOfClass:[UINavigationController class]]) {
         styleNav((UINavigationController *)root);
+    } else if ([root respondsToSelector:@selector(gh_themedNavigationControllers)]) {
+        for (id vc in [root performSelector:@selector(gh_themedNavigationControllers)]) {
+            if ([vc isKindOfClass:[UINavigationController class]]) styleNav(vc);
+        }
     }
 
     UIStatusBarStyle statusBarStyle = self.darkModeEnabled ? UIStatusBarStyleLightContent : UIStatusBarStyleDefault;

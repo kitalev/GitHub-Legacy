@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import "GHListPager.h"
 
 @class GHProfileHeaderView;
 
@@ -32,5 +33,7 @@
 - (void)fetchOrganizationsForLogin:(NSString *)login;
 - (void)handleStarredResponse:(id)jsonObject error:(NSError *)error;
 - (void)handleReposResponse:(id)jsonObject error:(NSError *)error;
+
+- (GHListPageLoader)repositoriesPageLoader;
 
 @end

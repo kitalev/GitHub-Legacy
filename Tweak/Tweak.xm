@@ -22,6 +22,34 @@ static BOOL GHIsGitHubURL(NSURL *url) {
     return YES;
 }
 
+static BOOL gGHKeyboardVisible = NO;
+
+@interface GHRedirectHelper : NSObject
+@end
+
+@implementation GHRedirectHelper
+
++ (void)openAppURL:(NSURL *)appURL {
+    UIApplication *application = [UIApplication sharedApplication];
+    SEL modernOpen = NSSelectorFromString(@"openURL:options:completionHandler:");
+    if ([application respondsToSelector:modernOpen]) {
+        typedef void (*GHOpenURLFunction)(id, SEL, NSURL *, NSDictionary *, id);
+        ((GHOpenURLFunction)[application methodForSelector:modernOpen])(application, modernOpen, appURL, [NSDictionary dictionary], nil);
+    } else {
+        [application openURL:appURL];
+    }
+}
+
++ (void)keyboardWillShow:(NSNotification *)note {
+    gGHKeyboardVisible = YES;
+}
+
++ (void)keyboardWillHide:(NSNotification *)note {
+    gGHKeyboardVisible = NO;
+}
+
+@end
+
 static NSString * const kGHSafariRedirectPrefsPath = @"/var/mobile/Library/Preferences/com.githublegacy.safariredirect.plist";
 static NSString * const kGHSafariRedirectEnabledKey = @"Enabled";
 
@@ -43,16 +71,7 @@ static void GHHandOffToApp(NSURL *url) {
 
     NSString *encoded = [urlString stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding];
     NSURL *appURL = [NSURL URLWithString:[NSString stringWithFormat:@"githublegacy://open?url=%@", encoded]];
-    dispatch_async(dispatch_get_main_queue(), ^{
-        UIApplication *application = [UIApplication sharedApplication];
-        SEL modernOpen = NSSelectorFromString(@"openURL:options:completionHandler:");
-        if ([application respondsToSelector:modernOpen]) {
-            typedef void (*GHOpenURLFunction)(id, SEL, NSURL *, NSDictionary *, id);
-            ((GHOpenURLFunction)[application methodForSelector:modernOpen])(application, modernOpen, appURL, @{}, nil);
-        } else {
-            [application openURL:appURL];
-        }
-    });
+    [GHRedirectHelper performSelectorOnMainThread:@selector(openAppURL:) withObject:appURL waitUntilDone:NO];
 }
 
 static void GHMarkHandedOff(id tabDocument, NSURL *url) {
@@ -74,18 +93,16 @@ static BOOL GHFrameInfoIsMainFrame(id frameInfo) {
     return getter(frameInfo, @selector(isMainFrame));
 }
 
-static BOOL gGHKeyboardVisible = NO;
-
 static void GHStartObservingKeyboard(void) {
     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-    [center addObserverForName:UIKeyboardWillShowNotification
-                        object:nil
-                         queue:nil
-                    usingBlock:^(NSNotification *note) { gGHKeyboardVisible = YES; }];
-    [center addObserverForName:UIKeyboardWillHideNotification
-                        object:nil
-                         queue:nil
-                    usingBlock:^(NSNotification *note) { gGHKeyboardVisible = NO; }];
+    [center addObserver:[GHRedirectHelper class]
+               selector:@selector(keyboardWillShow:)
+                   name:UIKeyboardWillShowNotification
+                 object:nil];
+    [center addObserver:[GHRedirectHelper class]
+               selector:@selector(keyboardWillHide:)
+                   name:UIKeyboardWillHideNotification
+                 object:nil];
 }
 
 static BOOL GHUsesModernNavigationDelegate(void) {

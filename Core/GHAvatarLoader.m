@@ -1,6 +1,8 @@
 #import "GHAvatarLoader.h"
 #import <objc/runtime.h>
 #import <QuartzCore/QuartzCore.h>
+#import "GHLegacyRuntime.h"
+#import "GHDiskCache.h"
 
 static void * const kGHAvatarURLAssociationKey = (void *)&kGHAvatarURLAssociationKey;
 
@@ -11,6 +13,7 @@ static CGFloat const kGHAvatarDiameter = 30.0;
 @property (nonatomic, strong) NSMutableDictionary *pendingRequests;
 @property (nonatomic, strong) NSOperationQueue *responseQueue;
 @property (nonatomic, assign) CGFloat renderScale;
+@property (nonatomic, copy) NSString *diskDirectory;
 @end
 
 @implementation GHAvatarLoader
@@ -33,6 +36,8 @@ static CGFloat const kGHAvatarDiameter = 30.0;
         _responseQueue = [[NSOperationQueue alloc] init];
         _responseQueue.maxConcurrentOperationCount = 1;
         _renderScale = [UIScreen mainScreen].scale * 2.0;
+        _diskDirectory = GHDiskCacheDirectory(@"Avatars");
+        GHDiskCachePruneInBackground(_diskDirectory, 8 * 1024 * 1024);
     }
     return self;
 }
@@ -123,27 +128,74 @@ static CGFloat const kGHAvatarDiameter = 30.0;
     }
     self.pendingRequests[urlString] = [NSMutableArray arrayWithObject:[waiter copy]];
 
-    NSURLRequest *request = [NSURLRequest requestWithURL:url];
     __weak typeof(self) weakSelf = self;
-    [NSURLConnection sendAsynchronousRequest:request
-                                        queue:self.responseQueue
-                            completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
+    [self.responseQueue addOperationWithBlock:^{
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
 
-        UIImage *circularImage = nil;
-        if (!connectionError && data.length > 0) {
-            UIImage *rawImage = [UIImage imageWithData:data];
-            if (rawImage) circularImage = [strongSelf circularAvatarFromImage:rawImage];
+        UIImage *diskImage = [strongSelf diskCachedAvatarForURLString:urlString];
+        if (diskImage) {
+            [strongSelf finishLoadingURLString:urlString image:diskImage];
+            return;
         }
 
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (circularImage) [strongSelf.imageCache setObject:circularImage forKey:urlString];
-            NSArray *pending = strongSelf.pendingRequests[urlString];
-            [strongSelf.pendingRequests removeObjectForKey:urlString];
-            for (void (^pendingWaiter)(UIImage *) in pending) pendingWaiter(circularImage);
-        });
+        NSURLRequest *request = [NSURLRequest requestWithURL:url];
+        [NSURLConnection sendAsynchronousRequest:request
+                                            queue:strongSelf.responseQueue
+                                completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
+            __strong typeof(weakSelf) innerSelf = weakSelf;
+            if (!innerSelf) return;
+
+            __block UIImage *circularImage = nil;
+            __block NSData *pngData = nil;
+            if (!connectionError && data.length > 0) {
+                GHLegacyPerformUIKitDrawing(^{
+                    UIImage *rawImage = [UIImage imageWithData:data];
+                    if (rawImage) circularImage = [innerSelf circularAvatarFromImage:rawImage];
+                    if (circularImage) pngData = UIImagePNGRepresentation(circularImage);
+                });
+            }
+            if (pngData.length > 0) {
+                [pngData writeToFile:[innerSelf diskPathForURLString:urlString] atomically:YES];
+            }
+            [innerSelf finishLoadingURLString:urlString image:circularImage];
+        }];
     }];
+}
+
+- (void)finishLoadingURLString:(NSString *)urlString image:(UIImage *)circularImage {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (circularImage) [self.imageCache setObject:circularImage forKey:urlString];
+        NSArray *pending = self.pendingRequests[urlString];
+        [self.pendingRequests removeObjectForKey:urlString];
+        for (void (^pendingWaiter)(UIImage *) in pending) pendingWaiter(circularImage);
+    });
+}
+
+#pragma mark - Disk cache
+
+- (NSString *)diskPathForURLString:(NSString *)urlString {
+    return [[self.diskDirectory stringByAppendingPathComponent:GHDiskCacheKey(urlString)]
+            stringByAppendingPathExtension:@"png"];
+}
+
+- (UIImage *)diskCachedAvatarForURLString:(NSString *)urlString {
+    NSString *path = [self diskPathForURLString:urlString];
+    NSDate *created = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL][NSFileCreationDate];
+    if (created == nil || -[created timeIntervalSinceNow] > 7 * 24 * 3600) return nil;
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (data.length == 0) return nil;
+
+    __block UIImage *image = nil;
+    GHLegacyPerformUIKitDrawing(^{
+        UIImage *decoded = [UIImage imageWithData:data];
+        CGImageRef cgImage = decoded.CGImage;
+        if (cgImage == NULL) return;
+        CGFloat scale = MAX((CGFloat)CGImageGetWidth(cgImage) / kGHAvatarDiameter, 1.0);
+        image = [UIImage imageWithCGImage:cgImage scale:scale orientation:UIImageOrientationUp];
+    });
+    if (image) GHDiskCacheTouch(path);
+    return image;
 }
 
 - (void)nudgeLayoutForImageView:(UIImageView *)imageView {

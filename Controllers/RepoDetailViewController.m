@@ -1,5 +1,6 @@
 #import "RepoDetailViewController.h"
 #import "GHCompat.h"
+#import "GHEmojiShortcodes.h"
 #import "GHLegacyRefreshControl.h"
 #import "GHAPIClient.h"
 #import "ReleaseDetailViewController.h"
@@ -96,7 +97,7 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
 
     NSString *name = GHReleaseSafeString(release, @"name");
     NSString *tag = GHReleaseSafeString(release, @"tag_name");
-    self.nameLabel.text = name.length > 0 ? name : (tag.length > 0 ? tag : GHL(@"Без названия"));
+    self.nameLabel.text = GHTextByReplacingEmojiShortcodes(name.length > 0 ? name : (tag.length > 0 ? tag : GHL(@"Без названия")));
     self.nameLabel.textColor = GHPrimaryTextColor();
 
     NSString *dateString = GHReleaseSafeString(release, @"published_at");

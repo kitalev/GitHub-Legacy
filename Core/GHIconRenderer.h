@@ -22,6 +22,15 @@
 + (UIImage *)smileyIconWithColor:(UIColor *)color size:(CGFloat)size;
 
 + (UIImage *)successBadgeWithColor:(UIColor *)color size:(CGFloat)size;
++ (UIImage *)failureBadgeWithColor:(UIColor *)color size:(CGFloat)size;
++ (UIImage *)pendingBadgeWithColor:(UIColor *)color size:(CGFloat)size;
++ (UIImage *)skippedBadgeWithColor:(UIColor *)color size:(CGFloat)size;
++ (UIImage *)checkStatusIconForState:(NSString *)state size:(CGFloat)size;
++ (UIImage *)bellIconWithColor:(UIColor *)color size:(CGFloat)size;
++ (UIImage *)actionsIconWithColor:(UIColor *)color size:(CGFloat)size;
++ (UIImage *)sidebarIconWithColor:(UIColor *)color size:(CGFloat)size;
++ (UIImage *)stopwatchIconWithColor:(UIColor *)color size:(CGFloat)size;
++ (UIImage *)calendarIconWithColor:(UIColor *)color size:(CGFloat)size;
 + (UIImage *)devicesIconWithColor:(UIColor *)color size:(CGFloat)size;
 + (UIImage *)keyIconWithColor:(UIColor *)color size:(CGFloat)size;
 

@@ -323,6 +323,23 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
     [self.tableView reloadData];
 }
 
+- (GHListPageLoader)repositoriesPageLoader {
+    return nil;
+}
+
+- (NSString *)repositoriesCountText {
+    NSInteger loaded = (NSInteger)self.repos.count;
+    if (loaded < GHAPIListPageSize) return [NSString stringWithFormat:@"%ld", (long)loaded];
+
+    id publicRepos = self.userInfo[@"public_repos"];
+    id privateRepos = self.userInfo[@"total_private_repos"];
+    NSInteger total = 0;
+    if ([publicRepos respondsToSelector:@selector(integerValue)]) total += [publicRepos integerValue];
+    if ([privateRepos respondsToSelector:@selector(integerValue)]) total += [privateRepos integerValue];
+    if (total > loaded) return [NSString stringWithFormat:@"%ld", (long)total];
+    return [NSString stringWithFormat:@"%ld+", (long)loaded];
+}
+
 #pragma mark - Navigation
 
 - (void)pushUserListShowingFollowers:(BOOL)showingFollowers {
@@ -459,7 +476,7 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
     switch (row) {
         case GHProfileMenuRowRepositories:
             cell.textLabel.text = GHL(@"Репозитории");
-            cell.detailTextLabel.text = self.reposLoaded ? [NSString stringWithFormat:@"%lu", (unsigned long)self.repos.count] : @"";
+            cell.detailTextLabel.text = self.reposLoaded ? [self repositoriesCountText] : @"";
             break;
         case GHProfileMenuRowOrganizations:
             cell.textLabel.text = GHL(@"Организации");
@@ -467,7 +484,9 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
             break;
         default:
             cell.textLabel.text = GHL(@"Избранное");
-            cell.detailTextLabel.text = self.starredCountLoaded ? [NSString stringWithFormat:@"%ld", (long)self.starredCount] : @"";
+            cell.detailTextLabel.text = self.starredCountLoaded
+                ? [NSString stringWithFormat:(self.starredCount >= GHAPIListPageSize ? @"%ld+" : @"%ld"), (long)self.starredCount]
+                : @"";
             break;
     }
     GHApplyDisclosureIndicator(cell);
@@ -484,6 +503,7 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
         case GHProfileMenuRowRepositories: {
             ProfileRepoListViewController *listVC = [[ProfileRepoListViewController alloc] init];
             listVC.repos = self.repos;
+            listVC.pageLoader = [self repositoriesPageLoader];
             [self.navigationController pushViewController:listVC animated:YES];
             break;
         }

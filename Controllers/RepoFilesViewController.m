@@ -330,8 +330,8 @@ static NSString * const kFileCellID = @"RepoFileCell";
     [body appendString:@"</div>"];
     BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
     [body appendFormat:@"<style>"
-        ".binary-card{border:1px solid %@;border-radius:6px;padding:16px;margin:4px 0;text-align:center;}"
-        ".binary-meta{font-family:Menlo,monospace;font-size:13px;color:%@;}"
+        ".binary-card{border:1px solid %@;-webkit-border-radius:6px;border-radius:6px;padding:16px;margin:4px 0;text-align:center;}"
+        ".binary-meta{font-family:Menlo,'Courier New',monospace;font-size:13px;color:%@;}"
         ".binary-note{font-size:14px;margin-top:8px;}"
         ".binary-raw{display:inline-block;margin-top:14px;font-weight:bold;}"
         "</style>",
@@ -468,7 +468,7 @@ static const NSInteger kCodeChunkSize = 300;
         @"html,body{-webkit-text-size-adjust:100%;overflow-x:hidden;}"
 
         "body{font-family:-apple-system,Helvetica;font-size:14px;color:#1f2328;margin:0;padding:0;}"
-        ".code-block{position:relative;font-family:Menlo,monospace;font-size:12px;line-height:1.6;}"
+        ".code-block{position:relative;font-family:Menlo,'Courier New',monospace;font-size:12px;line-height:1.6;}"
         ".code-gutter{position:absolute;left:0;top:0;width:53px;"
         "-webkit-box-sizing:border-box;box-sizing:border-box;"
         "background:#f6f8fa;color:#59636e;text-align:right;border-right:1px solid #d0d7de;"

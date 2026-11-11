@@ -2,6 +2,7 @@
 #import "GHJSONSerialization.h"
 #import "GHAuthManager.h"
 #import "GHLocalization.h"
+#import "GHDiskCache.h"
 
 static NSString * const kGHBaseURL = @"https://api.github.com";
 
@@ -58,6 +59,30 @@ static GHStatusCompletionBlock GHStatusCompletionOnMain(GHStatusCompletionBlock 
 }
 
 - (void)getJSONFromPath:(NSString *)path accept:(NSString *)accept completion:(GHJSONCompletionBlock)completion {
+    [self getJSONFromPath:path accept:accept revalidate:YES completion:GHJSONCompletionOnMain(completion)];
+}
+
+#pragma mark - Conditional requests (ETag)
+
+static NSString *GHAPICacheDirectory(void) {
+    static NSString *directory = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        directory = GHDiskCacheDirectory(@"APIResponses");
+        GHDiskCachePruneInBackground(directory, 10 * 1024 * 1024);
+    });
+    return directory;
+}
+
+static NSString *GHAPICacheBasePath(NSString *urlString, NSString *accept, NSString *token) {
+    NSString *identity = [NSString stringWithFormat:@"%@\n%@\n%@", urlString, accept ?: @"", token ?: @""];
+    return [GHAPICacheDirectory() stringByAppendingPathComponent:GHDiskCacheKey(identity)];
+}
+
+- (void)getJSONFromPath:(NSString *)path
+                 accept:(NSString *)accept
+             revalidate:(BOOL)revalidate
+             completion:(GHJSONCompletionBlock)mainCompletion {
     NSString *urlString = [NSString stringWithFormat:@"%@%@", kGHBaseURL, path];
     NSURL *url = [NSURL URLWithString:urlString];
 
@@ -66,13 +91,24 @@ static GHStatusCompletionBlock GHStatusCompletionOnMain(GHStatusCompletionBlock 
 
     [request setValue:@"GitHubLegacy-iOS6" forHTTPHeaderField:@"User-Agent"];
     [request setTimeoutInterval:15.0];
+    request.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
 
     NSString *token = [GHAuthManager sharedManager].accessToken;
     if (token.length > 0) {
         [request setValue:[NSString stringWithFormat:@"Bearer %@", token] forHTTPHeaderField:@"Authorization"];
     }
 
-    GHJSONCompletionBlock mainCompletion = GHJSONCompletionOnMain(completion);
+    NSString *cacheBase = GHAPICacheBasePath(urlString, accept, token);
+    NSString *bodyPath = [cacheBase stringByAppendingPathExtension:@"json"];
+    NSString *etagPath = [cacheBase stringByAppendingPathExtension:@"etag"];
+    if (revalidate) {
+        NSString *etag = [NSString stringWithContentsOfFile:etagPath encoding:NSUTF8StringEncoding error:NULL];
+        if (etag.length > 0 && [[NSFileManager defaultManager] fileExistsAtPath:bodyPath]) {
+            [request setValue:etag forHTTPHeaderField:@"If-None-Match"];
+        }
+    }
+    BOOL conditional = ([request valueForHTTPHeaderField:@"If-None-Match"] != nil);
+
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
@@ -82,6 +118,30 @@ static GHStatusCompletionBlock GHStatusCompletionOnMain(GHStatusCompletionBlock 
         }
 
         NSHTTPURLResponse *httpResponse = (NSHTTPURLResponse *)response;
+        if (httpResponse.statusCode == 304 || (conditional && httpResponse.statusCode == 200 && data.length == 0)) {
+            NSData *cached = [NSData dataWithContentsOfFile:bodyPath];
+            if (cached.length == 0) {
+                [self getJSONFromPath:path accept:accept revalidate:NO completion:mainCompletion];
+                return;
+            }
+            GHDiskCacheTouch(bodyPath);
+            NSError *jsonError = nil;
+            id jsonObject = [GHJSONSerialization JSONObjectWithData:cached options:0 error:&jsonError];
+            if (mainCompletion) mainCompletion(jsonObject, jsonError);
+            return;
+        }
+
+        if (httpResponse.statusCode == 200 && data.length > 0) {
+            NSString *etag = [httpResponse.allHeaderFields[@"Etag"] description];
+            if (etag.length == 0) etag = [httpResponse.allHeaderFields[@"ETag"] description];
+            if (etag.length > 0) {
+                [[NSFileManager defaultManager] removeItemAtPath:etagPath error:NULL];
+                if ([data writeToFile:bodyPath atomically:YES]) {
+                    [etag writeToFile:etagPath atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+                }
+            }
+        }
+
         if (httpResponse.statusCode >= 400) {
 
             NSString *githubMessage = nil;
@@ -168,7 +228,180 @@ static GHStatusCompletionBlock GHStatusCompletionOnMain(GHStatusCompletionBlock 
 }
 
 - (void)starredRepositoriesWithCompletion:(GHJSONCompletionBlock)completion {
-    [self getJSONFromPath:@"/user/starred?per_page=50" completion:completion];
+    [self starredRepositoriesPage:1 completion:completion];
+}
+
+- (void)emojisWithCompletion:(GHJSONCompletionBlock)completion {
+    [self getJSONFromPath:@"/emojis" completion:completion];
+}
+
+- (void)notificationsShowingAll:(BOOL)all page:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
+    NSString *path = [NSString stringWithFormat:@"/notifications?all=%@", all ? @"true" : @"false"];
+    [self getListFromPath:path page:page completion:completion];
+}
+
+- (void)markNotificationThreadRead:(NSString *)threadID completion:(GHStatusCompletionBlock)completion {
+    NSString *path = [NSString stringWithFormat:@"/notifications/threads/%@", threadID];
+    [self performStatusRequestWithMethod:@"PATCH" path:path completion:completion];
+}
+
+- (void)markAllNotificationsReadWithCompletion:(GHStatusCompletionBlock)completion {
+    [self performStatusRequestWithMethod:@"PUT" path:@"/notifications" completion:completion];
+}
+
+- (void)createCommentForOwner:(NSString *)owner
+                         repo:(NSString *)repo
+                       number:(NSInteger)number
+                         body:(NSString *)body
+                   completion:(GHJSONCompletionBlock)completion {
+    NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/issues/%ld/comments", owner, repo, (long)number];
+    [self postJSONToPath:path parameters:@{@"body": body ?: @""} completion:completion];
+}
+
+- (void)workflowRunsForOwner:(NSString *)owner repo:(NSString *)repo page:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
+    NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/actions/runs", owner, repo];
+    [self getListFromPath:path page:page completion:completion];
+}
+
+- (void)workflowsForOwner:(NSString *)owner repo:(NSString *)repo completion:(GHJSONCompletionBlock)completion {
+    NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/actions/workflows?per_page=1", owner, repo];
+    [self getJSONFromPath:path completion:completion];
+}
+
+- (void)workflowRunForOwner:(NSString *)owner repo:(NSString *)repo runID:(long long)runID completion:(GHJSONCompletionBlock)completion {
+    NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/actions/runs/%lld", owner, repo, runID];
+    [self getJSONFromPath:path completion:completion];
+}
+
+- (void)jobsForOwner:(NSString *)owner repo:(NSString *)repo runID:(long long)runID completion:(GHJSONCompletionBlock)completion {
+    NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/actions/runs/%lld/jobs?per_page=100", owner, repo, runID];
+    [self getJSONFromPath:path completion:completion];
+}
+
+- (void)checkStatesForOwner:(NSString *)owner repo:(NSString *)repo shas:(NSArray *)shas completion:(GHJSONCompletionBlock)completion {
+    NSMutableString *fields = [NSMutableString string];
+    NSMutableArray *requested = [NSMutableArray array];
+    NSCharacterSet *hex = [[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"] invertedSet];
+    for (NSString *sha in shas) {
+        if (![sha isKindOfClass:[NSString class]] || sha.length == 0 || [sha rangeOfCharacterFromSet:hex].location != NSNotFound) continue;
+        [fields appendFormat:@"c%lu: object(oid: \"%@\") { ... on Commit { statusCheckRollup { state } } } ",
+                             (unsigned long)requested.count, sha];
+        [requested addObject:sha];
+    }
+    if (requested.count == 0) {
+        if (completion) completion(@{}, nil);
+        return;
+    }
+    NSString *safeOwner = [owner stringByReplacingOccurrencesOfString:@"\"" withString:@""];
+    NSString *safeRepo = [repo stringByReplacingOccurrencesOfString:@"\"" withString:@""];
+    NSString *query = [NSString stringWithFormat:@"query { repository(owner: \"%@\", name: \"%@\") { %@} }", safeOwner, safeRepo, fields];
+    [self graphQLQuery:query completion:^(id jsonObject, NSError *error) {
+        if (error) {
+            if (completion) completion(nil, error);
+            return;
+        }
+        NSDictionary *data = [jsonObject isKindOfClass:[NSDictionary class]] ? jsonObject[@"data"] : nil;
+        if (![data isKindOfClass:[NSDictionary class]] && [jsonObject isKindOfClass:[NSDictionary class]]) data = jsonObject;
+        NSDictionary *repository = [data isKindOfClass:[NSDictionary class]] ? data[@"repository"] : nil;
+        NSMutableDictionary *states = [NSMutableDictionary dictionary];
+        if ([repository isKindOfClass:[NSDictionary class]]) {
+            for (NSUInteger i = 0; i < requested.count; i++) {
+                NSDictionary *commit = repository[[NSString stringWithFormat:@"c%lu", (unsigned long)i]];
+                NSDictionary *rollup = [commit isKindOfClass:[NSDictionary class]] ? commit[@"statusCheckRollup"] : nil;
+                NSString *state = [rollup isKindOfClass:[NSDictionary class]] ? rollup[@"state"] : nil;
+                if ([state isKindOfClass:[NSString class]]) states[requested[i]] = state;
+            }
+        }
+        if (completion) completion(states, nil);
+    }];
+}
+
+- (void)postJSONToPath:(NSString *)path parameters:(NSDictionary *)parameters completion:(GHJSONCompletionBlock)completion {
+    if ([GHAuthManager sharedManager].accessToken.length == 0) {
+        NSError *authError = [NSError errorWithDomain:@"GHAPIClient"
+                                                   code:401
+                                               userInfo:@{NSLocalizedDescriptionKey: GHL(@"Войдите в аккаунт в настройках.")}];
+        if (completion) completion(nil, authError);
+        return;
+    }
+
+    NSMutableURLRequest *request = [self requestWithMethod:@"POST" path:path accept:@"application/vnd.github.v3+json"];
+    [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    [request setTimeoutInterval:30.0];
+
+    NSError *encodeError = nil;
+    NSData *bodyData = [GHJSONSerialization dataWithJSONObject:parameters ?: @{} options:0 error:&encodeError];
+    if (encodeError) {
+        if (completion) completion(nil, encodeError);
+        return;
+    }
+    request.HTTPBody = bodyData;
+
+    GHJSONCompletionBlock mainCompletion = GHJSONCompletionOnMain(completion);
+    [NSURLConnection sendAsynchronousRequest:request
+                                        queue:GHAPIResponseQueue()
+                            completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
+        if (connectionError) {
+            if (mainCompletion) mainCompletion(nil, connectionError);
+            return;
+        }
+        NSHTTPURLResponse *httpResponse = (NSHTTPURLResponse *)response;
+        if (httpResponse.statusCode >= 400) {
+            if (mainCompletion) mainCompletion(nil, [self errorForHTTPResponse:httpResponse data:data]);
+            return;
+        }
+        NSError *jsonError = nil;
+        id jsonObject = data.length > 0 ? [GHJSONSerialization JSONObjectWithData:data options:0 error:&jsonError] : nil;
+        if (mainCompletion) mainCompletion(jsonObject, jsonError);
+    }];
+}
+
+#pragma mark - Paged lists
+
+const NSInteger GHAPIListPageSize = 50;
+
+- (void)getListFromPath:(NSString *)path page:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
+    NSString *separator = [path rangeOfString:@"?"].location == NSNotFound ? @"?" : @"&";
+    NSString *pagedPath = [NSString stringWithFormat:@"%@%@per_page=%ld&page=%ld",
+                           path, separator, (long)GHAPIListPageSize, (long)MAX(page, (NSInteger)1)];
+    [self getJSONFromPath:pagedPath completion:completion];
+}
+
+- (void)starredRepositoriesPage:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
+    [self getListFromPath:@"/user/starred" page:page completion:completion];
+}
+
+- (void)starredRepositoriesForUser:(NSString *)login page:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
+    [self getListFromPath:[NSString stringWithFormat:@"/users/%@/starred", login] page:page completion:completion];
+}
+
+- (void)repositoriesForCurrentUserPage:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
+    [self getListFromPath:@"/user/repos?sort=updated&affiliation=owner,collaborator" page:page completion:completion];
+}
+
+- (void)repositoriesForUser:(NSString *)login page:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
+    [self getListFromPath:[NSString stringWithFormat:@"/users/%@/repos?sort=updated", login] page:page completion:completion];
+}
+
+- (void)followersForUser:(NSString *)login page:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
+    [self getListFromPath:[NSString stringWithFormat:@"/users/%@/followers", login] page:page completion:completion];
+}
+
+- (void)followingForUser:(NSString *)login page:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
+    [self getListFromPath:[NSString stringWithFormat:@"/users/%@/following", login] page:page completion:completion];
+}
+
+- (void)organizationsForUser:(NSString *)login page:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
+    [self getListFromPath:[NSString stringWithFormat:@"/users/%@/orgs", login] page:page completion:completion];
+}
+
+- (void)starredRepositoriesByRecentPushWithCompletion:(GHJSONCompletionBlock)completion {
+    [self getJSONFromPath:@"/user/starred?per_page=100&sort=updated&direction=desc" completion:completion];
+}
+
+- (void)newestReleaseForOwner:(NSString *)owner repo:(NSString *)repo completion:(GHJSONCompletionBlock)completion {
+    NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/releases?per_page=1", owner, repo];
+    [self getJSONFromPath:path completion:completion];
 }
 
 - (void)readmeForOwner:(NSString *)owner repo:(NSString *)repo completion:(GHJSONCompletionBlock)completion {
@@ -377,22 +610,19 @@ static GHStatusCompletionBlock GHStatusCompletionOnMain(GHStatusCompletionBlock 
 }
 
 - (void)repositoriesForCurrentUserWithCompletion:(GHJSONCompletionBlock)completion {
-    [self getJSONFromPath:@"/user/repos?sort=updated&per_page=50&affiliation=owner,collaborator" completion:completion];
+    [self repositoriesForCurrentUserPage:1 completion:completion];
 }
 
 - (void)followersForUser:(NSString *)login completion:(GHJSONCompletionBlock)completion {
-    NSString *path = [NSString stringWithFormat:@"/users/%@/followers?per_page=50", login];
-    [self getJSONFromPath:path completion:completion];
+    [self followersForUser:login page:1 completion:completion];
 }
 
 - (void)followingForUser:(NSString *)login completion:(GHJSONCompletionBlock)completion {
-    NSString *path = [NSString stringWithFormat:@"/users/%@/following?per_page=50", login];
-    [self getJSONFromPath:path completion:completion];
+    [self followingForUser:login page:1 completion:completion];
 }
 
 - (void)organizationsForUser:(NSString *)login completion:(GHJSONCompletionBlock)completion {
-    NSString *path = [NSString stringWithFormat:@"/users/%@/orgs?per_page=100", login];
-    [self getJSONFromPath:path completion:completion];
+    [self organizationsForUser:login page:1 completion:completion];
 }
 
 - (void)checkFollowingUser:(NSString *)login completion:(GHStatusCompletionBlock)completion {
@@ -416,13 +646,11 @@ static GHStatusCompletionBlock GHStatusCompletionOnMain(GHStatusCompletionBlock 
 }
 
 - (void)repositoriesForUser:(NSString *)login completion:(GHJSONCompletionBlock)completion {
-    NSString *path = [NSString stringWithFormat:@"/users/%@/repos?sort=updated&per_page=50", login];
-    [self getJSONFromPath:path completion:completion];
+    [self repositoriesForUser:login page:1 completion:completion];
 }
 
 - (void)starredRepositoriesForUser:(NSString *)login completion:(GHJSONCompletionBlock)completion {
-    NSString *path = [NSString stringWithFormat:@"/users/%@/starred?per_page=50", login];
-    [self getJSONFromPath:path completion:completion];
+    [self starredRepositoriesForUser:login page:1 completion:completion];
 }
 
 - (void)performStatusRequestWithMethod:(NSString *)method path:(NSString *)path completion:(GHStatusCompletionBlock)completion {

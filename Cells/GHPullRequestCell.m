@@ -4,6 +4,7 @@
 #import "GHThemeManager.h"
 #import "GHLocalization.h"
 #import "GHCompat.h"
+#import "GHEmojiShortcodes.h"
 
 static const CGFloat kMargin = 16;
 static const CGFloat kVerticalMargin = 14;
@@ -156,6 +157,7 @@ static UIImage *GHDrawDraftPillImage(NSString *text, UIColor *textColor, UIColor
 static NSString *GHTitleText(NSDictionary *pullRequest) {
     NSString *title = GHSafeString(pullRequest, @"title");
     if (title.length == 0) title = GHL(@"(без заголовка)");
+    title = GHTextByReplacingEmojiShortcodes(title);
     id number = pullRequest[@"number"];
     if ([number respondsToSelector:@selector(integerValue)]) {
         return [NSString stringWithFormat:@"%@ #%ld", title, (long)[number integerValue]];

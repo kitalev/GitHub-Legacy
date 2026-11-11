@@ -1,4 +1,7 @@
 #import "IssueDetailViewController.h"
+#import "CommentComposeViewController.h"
+#import "GHAuthManager.h"
+#import "GHIconRenderer.h"
 #import "GHCompat.h"
 #import "AppDelegate.h"
 #import "GHThemeManager.h"
@@ -81,6 +84,7 @@
     self.title = [NSString stringWithFormat:@"Issue #%@", number];
 
     [self installWebView];
+    [self installCommentButton];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                               selector:@selector(handleAppDidEnterBackground)
@@ -138,6 +142,30 @@
     [self.refreshControl removeFromSuperview];
     [self.webView removeFromSuperview];
     self.webView = nil;
+}
+
+- (void)installCommentButton {
+    if (![GHAuthManager sharedManager].isAuthenticated) return;
+    UIColor *iconColor = [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)] ? GHTintColor() : [UIColor whiteColor];
+    UIImage *icon = [GHIconRenderer commentIconWithColor:iconColor size:22];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithImage:icon
+                                                                              style:UIBarButtonItemStylePlain
+                                                                             target:self
+                                                                             action:@selector(openCommentComposer)];
+}
+
+- (void)openCommentComposer {
+    NSInteger number = [[self safeNumberForKey:@"number" inDict:self.issue] integerValue];
+    if (number <= 0 || self.ownerLogin.length == 0 || self.repoName.length == 0) return;
+    CommentComposeViewController *composeVC = [[CommentComposeViewController alloc] init];
+    composeVC.ownerLogin = self.ownerLogin;
+    composeVC.repoName = self.repoName;
+    composeVC.number = number;
+    __weak typeof(self) weakSelf = self;
+    composeVC.postedHandler = ^(NSDictionary *comment) {
+        [weakSelf loadCommentsThenRender];
+    };
+    [self.navigationController pushViewController:composeVC animated:YES];
 }
 
 - (void)handleAppDidEnterBackground {

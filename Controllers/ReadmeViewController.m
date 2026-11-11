@@ -26,7 +26,7 @@ static NSString * const kGHFindScript =
      "for(var i=0;i<old.length;i++){var s=old[i];var p=s.parentNode;if(!p)continue;p.replaceChild(document.createTextNode(s.textContent),s);p.normalize();}"
      "window.__ghFind=[];window.__ghFindIndex=-1;"
      "if(!document.getElementById('gh-find-style')){var st=document.createElement('style');st.id='gh-find-style';"
-     "st.textContent='span.gh-find{background:rgba(255,212,0,0.45);border-radius:2px;}span.gh-find.gh-cur{background:#ff9632;color:#000;}';"
+     "st.textContent='span.gh-find{background:rgba(255,212,0,0.45);-webkit-border-radius:2px;border-radius:2px;}span.gh-find.gh-cur{background:#ff9632;color:#000;}';"
      "(document.head||document.body).appendChild(st);}"
      "if(!q||!document.body)return '0';"
      "var lq=q.toLowerCase();var nodes=[];"

@@ -111,6 +111,14 @@
     }];
 }
 
+- (GHListPageLoader)repositoriesPageLoader {
+    NSString *login = [self.login copy];
+    if (login.length == 0) return nil;
+    return ^(NSInteger page, GHJSONCompletionBlock completion) {
+        [[GHAPIClient sharedClient] repositoriesForUser:login page:page completion:completion];
+    };
+}
+
 #pragma mark - Follow
 
 - (void)updateFollowButtonAppearance {

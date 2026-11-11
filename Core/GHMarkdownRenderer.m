@@ -1,9 +1,17 @@
 #import "GHMarkdownRenderer.h"
 #import "GHThemeManager.h"
 #import "GHLocalization.h"
+#import "GHLegacyRuntime.h"
+#import "GHEmojiShortcodes.h"
 #import <UIKit/UIKit.h>
 
 static const NSUInteger kStackTableColumnThreshold = 3;
+
+static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern, NSString *replacement) {
+    NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:NULL];
+    if (!regex) return string;
+    return [regex stringByReplacingMatchesInString:string options:0 range:NSMakeRange(0, string.length) withTemplate:replacement];
+}
 
 @implementation GHMarkdownRenderer
 
@@ -169,10 +177,7 @@ static const NSUInteger kStackTableColumnThreshold = 3;
 + (NSString *)anchorSlugFromHeadingHTML:(NSString *)headingHTML {
     if (headingHTML.length == 0) return @"";
 
-    NSString *text = [headingHTML stringByReplacingOccurrencesOfString:@"<[^>]+>"
-                                                           withString:@""
-                                                              options:NSRegularExpressionSearch
-                                                                range:NSMakeRange(0, headingHTML.length)];
+    NSString *text = GHStringByReplacingPattern(headingHTML, @"<[^>]+>", @"");
     text = [text stringByReplacingOccurrencesOfString:@"&amp;" withString:@"&"];
     text = [text stringByReplacingOccurrencesOfString:@"&lt;" withString:@"<"];
     text = [text stringByReplacingOccurrencesOfString:@"&gt;" withString:@">"];
@@ -281,10 +286,7 @@ static const NSUInteger kStackTableColumnThreshold = 3;
         return [cellHTML substringWithRange:[altMatch rangeAtIndex:1]];
     }
 
-    NSString *stripped = [cellHTML stringByReplacingOccurrencesOfString:@"<[^>]+>"
-                                                                withString:@""
-                                                                   options:NSRegularExpressionSearch
-                                                                     range:NSMakeRange(0, cellHTML.length)];
+    NSString *stripped = GHStringByReplacingPattern(cellHTML, @"<[^>]+>", @"");
     return [stripped stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
@@ -452,6 +454,8 @@ static const NSUInteger kStackTableColumnThreshold = 3;
                                                          options:0
                                                            range:NSMakeRange(0, text.length)
                                                     withTemplate:@"$1"];
+
+    text = GHHTMLByReplacingEmojiShortcodes(text);
 
     NSMutableDictionary *linkDefinitions = [NSMutableDictionary dictionary];
     text = [self replaceMatchesInString:text
@@ -631,10 +635,7 @@ static const NSUInteger kStackTableColumnThreshold = 3;
             NSArray *lines = [block componentsSeparatedByString:@"\n"];
             NSMutableArray *cleaned = [NSMutableArray array];
             for (NSString *line in lines) {
-                NSString *stripped = [line stringByReplacingOccurrencesOfString:@"^>\\s?"
-                                                                       withString:@""
-                                                                          options:NSRegularExpressionSearch
-                                                                            range:NSMakeRange(0, line.length)];
+                NSString *stripped = GHStringByReplacingPattern(line, @"^>\\s?", @"");
                 [cleaned addObject:stripped];
             }
             return [NSString stringWithFormat:@"<blockquote>%@</blockquote>", [cleaned componentsJoinedByString:@"<br/>"]];
@@ -892,7 +893,7 @@ static const NSUInteger kStackTableColumnThreshold = 3;
     if (diagnostics.count > 0) {
         NSMutableString *diagBlock = [NSMutableString string];
         [diagBlock appendString:@"<div style=\"margin:16px 0;padding:10px;border:1px solid #b34;"
-                                 "border-radius:6px;font-size:12px;line-height:1.5;opacity:0.85\">"];
+                                 "-webkit-border-radius:6px;border-radius:6px;font-size:12px;line-height:1.5;opacity:0.85\">"];
         [diagBlock appendString:@"<b>Картинки: не удалось загрузить</b><br/>"];
         for (NSString *line in diagnostics) {
             [diagBlock appendFormat:@"%@<br/>", [self escapeHTML:line]];
@@ -971,6 +972,15 @@ static const NSUInteger kStackTableColumnThreshold = 3;
 
 + (NSData *)downscaledJPEGDataFromImageData:(NSData *)imageData {
     if (imageData.length == 0) return nil;
+
+    __block NSData *result = nil;
+    GHLegacyPerformUIKitDrawing(^{
+        result = [self unsafeDownscaledJPEGDataFromImageData:imageData];
+    });
+    return result;
+}
+
++ (NSData *)unsafeDownscaledJPEGDataFromImageData:(NSData *)imageData {
 
     UIImage *image = [UIImage imageWithData:imageData];
     if (image == nil || image.size.width <= 0 || image.size.height <= 0) return nil;
@@ -1116,7 +1126,8 @@ static const NSUInteger kStackTableColumnThreshold = 3;
     if (!imgSrcRegex) return html;
 
     NSArray *skippedHosts = @[@"wsrv.nl", @"weserv.nl", @"avatars.githubusercontent.com", @"shields.io",
-                              @"badgen.net", @"deepwiki.com", @"starchart.cc", @"jsdelivr.com"];
+                              @"badgen.net", @"deepwiki.com", @"starchart.cc", @"jsdelivr.com",
+                              @"githubassets.com"];
 
     NSMutableString *result = [NSMutableString stringWithCapacity:html.length];
     __block NSUInteger lastLocation = 0;
@@ -1187,8 +1198,8 @@ static const NSUInteger kStackTableColumnThreshold = 3;
         "h3{font-size:17px;}"
         "p{margin:8px 0;}"
         "a{color:#0366d6;text-decoration:none;word-wrap:break-word;overflow-wrap:break-word;}"
-        "code{background:#f2f2f2;padding:1px 4px;border-radius:3px;font-family:Menlo,monospace;font-size:13px;word-wrap:break-word;overflow-wrap:break-word;}"
-        "pre{background:#f6f8fa;padding:10px;border-radius:5px;overflow-x:auto;max-width:100%;box-sizing:border-box;}"
+        "code{background:#f2f2f2;padding:1px 4px;-webkit-border-radius:3px;border-radius:3px;font-family:Menlo,'Courier New',monospace;font-size:13px;word-wrap:break-word;overflow-wrap:break-word;}"
+        "pre{background:#f6f8fa;padding:10px;-webkit-border-radius:5px;border-radius:5px;overflow-x:auto;max-width:100%;box-sizing:border-box;}"
 
         "pre code{background:transparent;padding:0;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:break-word;word-break:break-word;}"
         "blockquote{border-left:3px solid #ddd;margin:8px 0;padding:2px 12px;color:#555;}"
@@ -1209,7 +1220,7 @@ static const NSUInteger kStackTableColumnThreshold = 3;
         ".table-scroll th,.table-scroll td{min-width:110px;}"
 
         ".table-stack{margin:10px 0;}"
-        ".table-stack-row{border:1px solid #ddd;border-radius:6px;padding:8px 10px;margin:0 0 8px;}"
+        ".table-stack-row{border:1px solid #ddd;-webkit-border-radius:6px;border-radius:6px;padding:8px 10px;margin:0 0 8px;}"
         ".table-stack-cell{padding:4px 0;}"
         ".table-stack-cell:not(:last-child){border-bottom:1px solid #eee;}"
         ".table-stack-label{display:block;font-size:11px;text-transform:uppercase;"
@@ -1220,7 +1231,7 @@ static const NSUInteger kStackTableColumnThreshold = 3;
 
         ".show-more{display:block;width:100%;min-height:44px;line-height:20px;padding:11px 28px;margin:6px 0 4px;text-align:center;"
         "color:#408cff !important;font-size:15px;font-weight:bold;text-decoration:none;"
-        "border-radius:12px;border:1px solid #d9d9d9;background:#fff;-webkit-tap-highlight-color:rgba(0,122,255,0.15);}"
+        "-webkit-border-radius:12px;border-radius:12px;border:1px solid #d9d9d9;background:#fff;-webkit-tap-highlight-color:rgba(0,122,255,0.15);}"
         ".show-more-chev{display:inline-block;width:6px;height:6px;margin:0 2px 0 7px;vertical-align:1px;"
         "border-top:2px solid #408cff;border-right:2px solid #408cff;-webkit-transform:rotate(45deg);}"
 
@@ -1236,13 +1247,13 @@ static const NSUInteger kStackTableColumnThreshold = 3;
         ".issue-title{margin:0 0 6px;}"
         ".issue-meta{font-size:13px;color:#666;}"
 
-        ".avatar{width:18px;height:18px;border-radius:50%;vertical-align:middle;margin-right:5px;}"
+        ".avatar{width:18px;height:18px;-webkit-border-radius:9px;border-radius:9px;vertical-align:middle;margin-right:5px;}"
 
         ".commit-ref{text-decoration:none;}"
-        ".commit-ref code{background:#eee;border-radius:4px;padding:1px 5px;font-size:0.9em;color:#0366d6;}"
+        ".commit-ref code{background:#eee;-webkit-border-radius:4px;border-radius:4px;padding:1px 5px;font-size:0.9em;color:#0366d6;}"
 
         ".comments-heading{font-weight:bold;font-size:15px;margin:18px 0 8px;padding-top:12px;border-top:1px solid #eee;}"
-        ".comment{background:#f6f8fa;border:1px solid #eee;border-radius:6px;padding:10px 12px;margin:0 0 10px;}"
+        ".comment{background:#f6f8fa;border:1px solid #eee;-webkit-border-radius:6px;border-radius:6px;padding:10px 12px;margin:0 0 10px;}"
         ".comment-meta{font-size:12px;color:#666;font-weight:bold;margin-bottom:6px;}"
         ".comment-body{font-size:14px;}"
         ".comment-body p:first-child{margin-top:0;}"
@@ -1250,11 +1261,11 @@ static const NSUInteger kStackTableColumnThreshold = 3;
         ".comments-error{color:#cb2431;font-size:13px;padding:10px 0;}"
 
         ".pr-branches{font-size:13px;color:#555;background:#f6f8fa;border:1px solid #eee;"
-        "border-radius:6px;padding:6px 10px;margin:6px 0 0;word-wrap:break-word;overflow-wrap:break-word;}"
+        "-webkit-border-radius:6px;border-radius:6px;padding:6px 10px;margin:6px 0 0;word-wrap:break-word;overflow-wrap:break-word;}"
 
         ".issue-labels{display:inline;}"
         ".issue-label{display:inline-block;padding:2px 8px;margin:0 0 0 6px;"
-        "vertical-align:middle;border-radius:10px;font-size:11px;font-weight:bold;line-height:1.6;"
+        "vertical-align:middle;-webkit-border-radius:10px;border-radius:10px;font-size:11px;font-weight:bold;line-height:1.6;"
         "white-space:nowrap;}";
 
     NSString *darkCss =
@@ -1316,7 +1327,7 @@ static const NSUInteger kStackTableColumnThreshold = 3;
          "}"
          "});";
 
-    NSString *js = [[initialThemeJS stringByAppendingString:imageFallbackJS] stringByAppendingString:[self legacyOverflowScrollScript]];
+    NSString *js = [[[initialThemeJS stringByAppendingString:imageFallbackJS] stringByAppendingString:[self legacyOverflowScrollScript]] stringByAppendingString:[self legacyEmojiScript]];
 
     return [NSString stringWithFormat:
         @"<!DOCTYPE html><html><head>"
@@ -1335,6 +1346,43 @@ static const NSUInteger kStackTableColumnThreshold = 3;
         darkModeEnabled ? @"all" : @"print",
         darkModeEnabled ? @"false" : @"true",
         darkModeEnabled ? @"false" : @"true"];
+}
+
++ (NSString *)legacyEmojiScript {
+    if ([[[UIDevice currentDevice] systemVersion] floatValue] >= 5.0f) return @"";
+    return
+        @"document.addEventListener('DOMContentLoaded',function(){"
+        "var BASE='https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/';"
+        "var SKIN='(?:\\uD83C[\\uDFFB-\\uDFFF])?';"
+        "var PIC='(?:[\\uD83C-\\uD83E][\\uDC00-\\uDFFF]|[\\u2600-\\u27BF\\u2B05-\\u2B55\\u2194-\\u21AA\\u2934\\u2935\\u231A\\u231B\\u23E9-\\u23FA"
+        "\\u25AA-\\u25FE\\u3030\\u303D\\u3297\\u3299\\u203C\\u2049\\u2122\\u2139\\u24C2\\u00A9\\u00AE]\\uFE0F"
+        "|[\\u231A\\u231B\\u23E9-\\u23EC\\u23F0\\u23F3\\u25FD\\u25FE\\u2614\\u2615\\u2648-\\u2653\\u267F\\u2693\\u26A1\\u26AA\\u26AB"
+        "\\u26BD\\u26BE\\u26C4\\u26C5\\u26CE\\u26D4\\u26EA\\u26F2\\u26F3\\u26F5\\u26FA\\u26FD\\u2705\\u270A\\u270B\\u2728\\u274C\\u274E"
+        "\\u2753-\\u2755\\u2757\\u2795-\\u2797\\u27B0\\u27BF\\u2B1B\\u2B1C\\u2B50\\u2B55])';"
+        "var JOINED='(?:[\\uD83C-\\uD83E][\\uDC00-\\uDFFF]|[\\u2600-\\u27BF\\u2B50\\u2B55])\\uFE0F?'+SKIN;"
+        "var RE=new RegExp('(?:\\uD83C[\\uDDE6-\\uDDFF]){2}|[0-9#*]\\uFE0F?\\u20E3|'+PIC+'\\uFE0F?'+SKIN+'(?:\\u200D'+JOINED+')*','g');"
+        "function name(s){var out=[],zwj=s.indexOf('\\u200D')>=0;"
+        "for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);"
+        "if(c>=0xD800&&c<=0xDBFF&&i+1<s.length){c=((c-0xD800)<<10)+(s.charCodeAt(++i)-0xDC00)+0x10000;}"
+        "if(c===0xFE0F&&!zwj)continue;out.push(c.toString(16));}"
+        "return out.join('-');}"
+        "function restore(){if(this.parentNode)this.parentNode.replaceChild(document.createTextNode(this.alt),this);}"
+        "function swap(node){var text=node.nodeValue;RE.lastIndex=0;if(!RE.test(text))return;RE.lastIndex=0;"
+        "var frag=document.createDocumentFragment(),last=0,m;"
+        "while((m=RE.exec(text))){"
+        "if(m.index>last)frag.appendChild(document.createTextNode(text.slice(last,m.index)));"
+        "var img=document.createElement('img');img.className='emoji';img.alt=m[0];"
+        "img.style.cssText='display:inline;width:1.2em;height:1.2em;margin:0 0.05em;padding:0;border:0;"
+        "vertical-align:-0.2em;background:none;box-shadow:none;max-width:none;';"
+        "img.onerror=restore;img.src=BASE+name(m[0])+'.png';frag.appendChild(img);last=RE.lastIndex;}"
+        "if(last<text.length)frag.appendChild(document.createTextNode(text.slice(last)));"
+        "node.parentNode.replaceChild(frag,node);}"
+        "function walk(node){"
+        "if(node.nodeType===3){swap(node);return;}"
+        "if(node.nodeType!==1||/^(PRE|CODE|SCRIPT|STYLE|TEXTAREA)$/.test(node.nodeName))return;"
+        "for(var c=node.firstChild;c;){var next=c.nextSibling;walk(c);c=next;}}"
+        "if(document.body)walk(document.body);"
+        "});";
 }
 
 + (NSString *)legacyOverflowScrollScript {
@@ -1400,7 +1448,7 @@ static const NSUInteger kStackTableColumnThreshold = 3;
         "pre{white-space:pre-wrap;word-wrap:break-word;overflow-wrap:break-word;margin:0;"
         "font-family:-apple-system,Helvetica;font-size:14px;}"
         ".notice{background:#fff8db;border:1px solid #f0e2a4;color:#6b5900;padding:8px 10px;"
-        "border-radius:4px;font-size:12px;margin-bottom:12px;}";
+        "-webkit-border-radius:4px;border-radius:4px;font-size:12px;margin-bottom:12px;}";
 
     BOOL isDark = [GHThemeManager sharedManager].darkModeEnabled;
     NSString *darkCss = @"body{background:#121212;color:#e6e6e6;}";

@@ -189,16 +189,20 @@ static void GHPush(UINavigationController *self, SEL _cmd, UIViewController *con
 
 static IMP gGHOrigLayoutSublayers;
 
-static void GHLayoutSublayersOfLayer(UIView *self, SEL _cmd, CALayer *layer) {
-    UIViewController *controller = nil;
-    if (layer == self.layer) {
-        id next = [self nextResponder];
-        if ([next isKindOfClass:[UIViewController class]] && [next isViewLoaded] && [next view] == self) {
-            controller = next;
-        }
-    }
+static UIViewController *GHControllerOwningLayer(CALayer *layer) {
+    id delegate = layer.delegate;
+    if (![delegate isKindOfClass:[UIView class]]) return nil;
+    UIView *view = delegate;
+    if (view.layer != layer) return nil;
+    id next = [view nextResponder];
+    if ([next isKindOfClass:[UIViewController class]] && [next isViewLoaded] && [next view] == view) return next;
+    return nil;
+}
+
+static void GHLayerLayoutSublayers(CALayer *self, SEL _cmd) {
+    UIViewController *controller = GHControllerOwningLayer(self);
     [controller viewWillLayoutSubviews];
-    ((void (*)(id, SEL, CALayer *))gGHOrigLayoutSublayers)(self, _cmd, layer);
+    ((void (*)(id, SEL))gGHOrigLayoutSublayers)(self, _cmd);
     [controller viewDidLayoutSubviews];
 }
 
@@ -426,7 +430,7 @@ static id GHHTTPResponseInit(NSHTTPURLResponse *self, SEL _cmd, NSURL *url, NSIn
     }
 
     if (!nativeLayoutCallbacks) {
-        gGHOrigLayoutSublayers = GHSwizzle([UIView class], @selector(layoutSublayersOfLayer:), (IMP)GHLayoutSublayersOfLayer);
+        gGHOrigLayoutSublayers = GHSwizzle([CALayer class], @selector(layoutSublayers), (IMP)GHLayerLayoutSublayers);
     }
 
     Class navigationItem = [UINavigationItem class];

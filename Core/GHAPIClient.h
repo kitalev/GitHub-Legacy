@@ -55,6 +55,36 @@ typedef void (^GHTextCompletionBlock)(NSString *text, NSError *error);
 
 - (void)starredRepositoriesWithCompletion:(GHJSONCompletionBlock)completion;
 
+- (void)emojisWithCompletion:(GHJSONCompletionBlock)completion;
+
+- (void)notificationsShowingAll:(BOOL)all page:(NSInteger)page completion:(GHJSONCompletionBlock)completion;
+- (void)markNotificationThreadRead:(NSString *)threadID completion:(GHStatusCompletionBlock)completion;
+- (void)markAllNotificationsReadWithCompletion:(GHStatusCompletionBlock)completion;
+
+- (void)createCommentForOwner:(NSString *)owner
+                         repo:(NSString *)repo
+                       number:(NSInteger)number
+                         body:(NSString *)body
+                   completion:(GHJSONCompletionBlock)completion;
+
+- (void)workflowRunsForOwner:(NSString *)owner repo:(NSString *)repo page:(NSInteger)page completion:(GHJSONCompletionBlock)completion;
+- (void)workflowsForOwner:(NSString *)owner repo:(NSString *)repo completion:(GHJSONCompletionBlock)completion;
+- (void)workflowRunForOwner:(NSString *)owner repo:(NSString *)repo runID:(long long)runID completion:(GHJSONCompletionBlock)completion;
+- (void)jobsForOwner:(NSString *)owner repo:(NSString *)repo runID:(long long)runID completion:(GHJSONCompletionBlock)completion;
+- (void)checkStatesForOwner:(NSString *)owner repo:(NSString *)repo shas:(NSArray *)shas completion:(GHJSONCompletionBlock)completion;
+
+FOUNDATION_EXTERN const NSInteger GHAPIListPageSize;
+
+- (void)starredRepositoriesPage:(NSInteger)page completion:(GHJSONCompletionBlock)completion;
+- (void)starredRepositoriesForUser:(NSString *)login page:(NSInteger)page completion:(GHJSONCompletionBlock)completion;
+- (void)repositoriesForCurrentUserPage:(NSInteger)page completion:(GHJSONCompletionBlock)completion;
+- (void)repositoriesForUser:(NSString *)login page:(NSInteger)page completion:(GHJSONCompletionBlock)completion;
+- (void)followersForUser:(NSString *)login page:(NSInteger)page completion:(GHJSONCompletionBlock)completion;
+- (void)followingForUser:(NSString *)login page:(NSInteger)page completion:(GHJSONCompletionBlock)completion;
+- (void)organizationsForUser:(NSString *)login page:(NSInteger)page completion:(GHJSONCompletionBlock)completion;
+- (void)starredRepositoriesByRecentPushWithCompletion:(GHJSONCompletionBlock)completion;
+- (void)newestReleaseForOwner:(NSString *)owner repo:(NSString *)repo completion:(GHJSONCompletionBlock)completion;
+
 - (void)readmeForOwner:(NSString *)owner
                    repo:(NSString *)repo
              completion:(GHJSONCompletionBlock)completion;

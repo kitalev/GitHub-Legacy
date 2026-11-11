@@ -88,25 +88,25 @@
 
     NSMutableString *css = [NSMutableString stringWithString:@"<style>"];
     [css appendFormat:@".gh-repo-line{font-size:15px;color:%@;margin:4px 0 10px;}", secondary];
-    [css appendString:@".gh-repo-avatar{width:22px;height:22px;border-radius:11px;vertical-align:middle;margin-right:8px;}"];
+    [css appendString:@".gh-repo-avatar{display:inline-block;-webkit-background-size:22px 22px;background-size:22px 22px;background-color:rgba(128,128,128,0.2);width:22px;height:22px;-webkit-border-radius:11px;border-radius:11px;vertical-align:middle;margin-right:8px;}"];
     [css appendString:@".gh-title{font-size:24px;line-height:1.25;font-weight:bold;margin:0 0 12px;}"];
     [css appendString:@".gh-state-row{margin:0 0 6px;line-height:2;}"];
-    [css appendString:@".gh-state{display:inline-block;color:#fff;font-size:14px;font-weight:bold;padding:3px 12px;border-radius:14px;line-height:1.5;vertical-align:middle;}"];
+    [css appendString:@".gh-state{display:inline-block;color:#fff;font-size:14px;font-weight:bold;padding:3px 12px;-webkit-border-radius:14px;border-radius:14px;line-height:1.5;vertical-align:middle;}"];
     [css appendString:@".gh-state-row .issue-label{font-size:13px;vertical-align:middle;}"];
-    [css appendFormat:@".gh-branch{display:inline-block;font-family:Menlo,Courier,monospace;font-size:13px;color:%@;background:%@;border-radius:6px;padding:3px 8px;margin-left:6px;vertical-align:middle;line-height:1.5;word-break:break-all;}", link, branchBackground];
+    [css appendFormat:@".gh-branch{display:inline-block;font-family:Menlo,Courier,monospace;font-size:13px;color:%@;background:%@;-webkit-border-radius:6px;border-radius:6px;padding:3px 8px;margin-left:6px;vertical-align:middle;line-height:1.5;word-break:break-all;}", link, branchBackground];
     [css appendFormat:@".gh-post{margin:0 -16px;padding:16px 16px 18px;border-top:1px solid %@;}", border];
     [css appendString:@".gh-post-head{display:table;width:100%;margin-bottom:12px;}"];
     [css appendString:@".gh-post-avatar{display:table-cell;width:48px;vertical-align:middle;}"];
-    [css appendString:@".gh-post-avatar img{width:40px;height:40px;border-radius:20px;display:block;}"];
+    [css appendString:@".gh-post-avatar .gh-avatar-img{-webkit-background-size:40px 40px;background-size:40px 40px;background-color:rgba(128,128,128,0.2);width:40px;height:40px;-webkit-border-radius:20px;border-radius:20px;display:block;}"];
     [css appendString:@".gh-post-meta{display:table-cell;vertical-align:middle;}"];
     [css appendString:@".gh-post-author{font-weight:bold;font-size:16px;}"];
     [css appendFormat:@".gh-post-time{color:%@;font-size:15px;}", secondary];
-    [css appendFormat:@".gh-badge{display:inline-block;font-size:12px;color:%@;background:%@;border-radius:10px;padding:1px 9px;margin-top:3px;}", secondary, badgeBackground];
+    [css appendFormat:@".gh-badge{display:inline-block;font-size:12px;color:%@;background:%@;-webkit-border-radius:10px;border-radius:10px;padding:1px 9px;margin-top:3px;}", secondary, badgeBackground];
     [css appendString:@".gh-post-body p:first-child{margin-top:0;}.gh-post-body p:last-child{margin-bottom:0;}"];
     [css appendFormat:@".gh-empty{color:%@;font-style:italic;}", secondary];
     [css appendFormat:@".gh-event{margin:0 -16px;padding:12px 16px;border-top:1px solid %@;background:%@;display:table;width:100%%;box-sizing:border-box;}", border, bandBackground];
     [css appendString:@".gh-event-icon,.gh-row-icon{display:table-cell;width:36px;vertical-align:middle;}"];
-    [css appendFormat:@".gh-event-icon span,.gh-row-icon span{display:block;width:26px;height:26px;border-radius:13px;text-align:center;line-height:26px;font-size:13px;font-weight:bold;color:%@;background:%@;}", secondary, badgeBackground];
+    [css appendFormat:@".gh-event-icon span,.gh-row-icon span{display:block;width:26px;height:26px;-webkit-border-radius:13px;border-radius:13px;text-align:center;line-height:26px;font-size:13px;font-weight:bold;color:%@;background:%@;}", secondary, badgeBackground];
     [css appendFormat:@".gh-event-text{display:table-cell;vertical-align:middle;font-size:14px;color:%@;}", secondary];
     [css appendString:@".gh-event-text .gh-actor{font-weight:bold;}"];
     [css appendFormat:@".gh-event-text a,.gh-row-text a{color:%@;text-decoration:none;}", link];
@@ -130,7 +130,7 @@
 - (NSString *)repoLineHTMLWithNumber:(NSNumber *)number {
     if (self.ownerLogin.length == 0 || self.repoName.length == 0) return @"";
     NSString *ownerAvatar = [NSString stringWithFormat:@"https://github.com/%@.png?size=44", self.ownerLogin];
-    return [NSString stringWithFormat:@"<div class=\"gh-repo-line\"><img class=\"gh-repo-avatar\" src=\"%@\"/>%@ / %@ #%@</div>",
+    return [NSString stringWithFormat:@"<div class=\"gh-repo-line\"><span class=\"gh-repo-avatar\" style=\"background-image:url('%@');\"></span>%@ / %@ #%@</div>",
             [self escapeAttribute:ownerAvatar], [self escape:self.ownerLogin], [self escape:self.repoName], number ?: @0];
 }
 
@@ -188,7 +188,7 @@
     NSString *badge = [self associationBadgeForValue:association];
 
     NSMutableString *html = [NSMutableString stringWithString:@"<div class=\"gh-post\"><div class=\"gh-post-head\"><div class=\"gh-post-avatar\">"];
-    if (avatarURL.length > 0) [html appendFormat:@"<img src=\"%@\"/>", [self escapeAttribute:avatarURL]];
+    if (avatarURL.length > 0) [html appendFormat:@"<span class=\"gh-avatar-img\" style=\"background-image:url('%@');\"></span>", [self escapeAttribute:avatarURL]];
     [html appendString:@"</div><div class=\"gh-post-meta\">"];
     [html appendFormat:@"<span class=\"gh-post-author\">%@</span>", [self escape:login]];
     if (when.length > 0) [html appendFormat:@"<span class=\"gh-post-time\"> · %@</span>", [self escape:when]];

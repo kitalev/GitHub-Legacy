@@ -4,6 +4,7 @@
 #import "GHThemeManager.h"
 #import "GHLocalization.h"
 #import "GHCompat.h"
+#import "GHEmojiShortcodes.h"
 
 static const CGFloat kMargin = 16;
 static const CGFloat kVerticalMargin = 14;
@@ -110,6 +111,7 @@ static UIImage *GHStateIconForIssue(NSDictionary *issue) {
 static NSString *GHTitleText(NSDictionary *issue) {
     NSString *title = GHSafeString(issue, @"title");
     if (title.length == 0) title = GHL(@"(без заголовка)");
+    title = GHTextByReplacingEmojiShortcodes(title);
     id number = issue[@"number"];
     if ([number respondsToSelector:@selector(integerValue)]) {
         return [NSString stringWithFormat:@"%@ #%ld", title, (long)[number integerValue]];

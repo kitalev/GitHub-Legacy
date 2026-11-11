@@ -1128,6 +1128,188 @@ static void GHStrokeSegment(CGPoint from, CGPoint to, CGFloat line) {
     return result;
 }
 
++ (UIImage *)bellIconWithColor:(UIColor *)color size:(CGFloat)size {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
+    [color setFill];
+
+    CGFloat cx = size / 2.0;
+    CGFloat top = size * 0.14;
+    CGFloat shoulder = size * 0.36;
+    CGFloat rimY = size * 0.72;
+    CGFloat halfTop = size * 0.20;
+    CGFloat halfRim = size * 0.38;
+
+    UIBezierPath *bell = [UIBezierPath bezierPath];
+    [bell moveToPoint:CGPointMake(cx - halfRim, rimY)];
+    [bell addCurveToPoint:CGPointMake(cx - halfTop, shoulder)
+            controlPoint1:CGPointMake(cx - halfRim * 0.62, rimY - size * 0.08)
+            controlPoint2:CGPointMake(cx - halfTop, rimY - size * 0.12)];
+    [bell addCurveToPoint:CGPointMake(cx + halfTop, shoulder)
+            controlPoint1:CGPointMake(cx - halfTop, top)
+            controlPoint2:CGPointMake(cx + halfTop, top)];
+    [bell addCurveToPoint:CGPointMake(cx + halfRim, rimY)
+            controlPoint1:CGPointMake(cx + halfTop, rimY - size * 0.12)
+            controlPoint2:CGPointMake(cx + halfRim * 0.62, rimY - size * 0.08)];
+    [bell closePath];
+    [bell fill];
+
+    CGFloat knob = size * 0.07;
+    [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(cx - knob, top - knob * 1.2, knob * 2, knob * 2)] fill];
+
+    CGFloat clapper = size * 0.10;
+    [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(cx - clapper, rimY + size * 0.03, clapper * 2, clapper * 2)] fill];
+
+    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return result;
+}
+
++ (UIImage *)actionsIconWithColor:(UIColor *)color size:(CGFloat)size {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
+    CGFloat line = MAX(1.2, size * 0.09);
+    CGFloat inset = line / 2.0 + size * 0.06;
+    UIBezierPath *ring = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(inset, inset, size - inset * 2, size - inset * 2)];
+    ring.lineWidth = line;
+    [color setStroke];
+    [ring stroke];
+
+    UIBezierPath *play = [UIBezierPath bezierPath];
+    [play moveToPoint:CGPointMake(size * 0.41, size * 0.32)];
+    [play addLineToPoint:CGPointMake(size * 0.69, size * 0.50)];
+    [play addLineToPoint:CGPointMake(size * 0.41, size * 0.68)];
+    [play closePath];
+    play.lineJoinStyle = kCGLineJoinRound;
+    play.lineWidth = line * 0.6;
+    [color setFill];
+    [play fill];
+    [play stroke];
+
+    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return result;
+}
+
++ (UIImage *)sidebarIconWithColor:(UIColor *)color size:(CGFloat)size {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
+    CGFloat line = MAX(1.4, size * 0.08);
+    [color setStroke];
+    CGRect box = CGRectMake(size * 0.08, size * 0.18, size * 0.84, size * 0.64);
+    UIBezierPath *frame = [UIBezierPath bezierPathWithRoundedRect:box cornerRadius:size * 0.10];
+    frame.lineWidth = line;
+    [frame stroke];
+    GHStrokeSegment(CGPointMake(size * 0.38, box.origin.y), CGPointMake(size * 0.38, CGRectGetMaxY(box)), line);
+    GHStrokeSegment(CGPointMake(size * 0.17, size * 0.34), CGPointMake(size * 0.28, size * 0.34), line);
+    GHStrokeSegment(CGPointMake(size * 0.17, size * 0.46), CGPointMake(size * 0.28, size * 0.46), line);
+    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return result;
+}
+
++ (UIImage *)stopwatchIconWithColor:(UIColor *)color size:(CGFloat)size {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
+    CGFloat line = MAX(1.2, size * 0.08);
+    [color setStroke];
+    CGPoint center = CGPointMake(size * 0.50, size * 0.56);
+    CGFloat r = size * 0.34;
+    GHStrokeRing(center, r, line);
+    GHStrokeSegment(CGPointMake(size * 0.38, size * 0.08), CGPointMake(size * 0.62, size * 0.08), line);
+    GHStrokeSegment(CGPointMake(size * 0.50, size * 0.08), CGPointMake(size * 0.50, center.y - r), line);
+    GHStrokeSegment(center, CGPointMake(size * 0.62, size * 0.42), line);
+    GHStrokeSegment(CGPointMake(size * 0.80, size * 0.20), CGPointMake(size * 0.86, size * 0.26), line);
+    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return result;
+}
+
++ (UIImage *)calendarIconWithColor:(UIColor *)color size:(CGFloat)size {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
+    CGFloat line = MAX(1.2, size * 0.08);
+    [color setStroke];
+    CGRect box = CGRectMake(size * 0.12, size * 0.18, size * 0.76, size * 0.70);
+    UIBezierPath *frame = [UIBezierPath bezierPathWithRoundedRect:box cornerRadius:size * 0.10];
+    frame.lineWidth = line;
+    [frame stroke];
+    GHStrokeSegment(CGPointMake(box.origin.x, size * 0.40), CGPointMake(CGRectGetMaxX(box), size * 0.40), line);
+    GHStrokeSegment(CGPointMake(size * 0.34, size * 0.08), CGPointMake(size * 0.34, size * 0.26), line);
+    GHStrokeSegment(CGPointMake(size * 0.66, size * 0.08), CGPointMake(size * 0.66, size * 0.26), line);
+    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return result;
+}
+
++ (UIImage *)failureBadgeWithColor:(UIColor *)color size:(CGFloat)size {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
+    [color setFill];
+    [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, size, size)] fill];
+
+    UIBezierPath *cross = [UIBezierPath bezierPath];
+    [cross moveToPoint:CGPointMake(size * 0.34, size * 0.34)];
+    [cross addLineToPoint:CGPointMake(size * 0.66, size * 0.66)];
+    [cross moveToPoint:CGPointMake(size * 0.66, size * 0.34)];
+    [cross addLineToPoint:CGPointMake(size * 0.34, size * 0.66)];
+    cross.lineWidth = size * 0.09;
+    cross.lineCapStyle = kCGLineCapRound;
+    [[UIColor whiteColor] setStroke];
+    [cross stroke];
+
+    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return result;
+}
+
++ (UIImage *)pendingBadgeWithColor:(UIColor *)color size:(CGFloat)size {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
+    CGFloat line = MAX(1.0, size * 0.12);
+    UIBezierPath *ring = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(line / 2.0, line / 2.0, size - line, size - line)];
+    ring.lineWidth = line;
+    [color setStroke];
+    [ring stroke];
+
+    CGFloat dot = size * 0.30;
+    [color setFill];
+    [[UIBezierPath bezierPathWithOvalInRect:CGRectMake((size - dot) / 2.0, (size - dot) / 2.0, dot, dot)] fill];
+
+    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return result;
+}
+
++ (UIImage *)skippedBadgeWithColor:(UIColor *)color size:(CGFloat)size {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
+    CGFloat line = MAX(1.0, size * 0.12);
+    UIBezierPath *ring = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(line / 2.0, line / 2.0, size - line, size - line)];
+    ring.lineWidth = line;
+    [color setStroke];
+    [ring stroke];
+
+    UIBezierPath *slash = [UIBezierPath bezierPath];
+    [slash moveToPoint:CGPointMake(size * 0.30, size * 0.70)];
+    [slash addLineToPoint:CGPointMake(size * 0.70, size * 0.30)];
+    slash.lineWidth = line;
+    slash.lineCapStyle = kCGLineCapRound;
+    [slash stroke];
+
+    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return result;
+}
+
++ (UIImage *)checkStatusIconForState:(NSString *)state size:(CGFloat)size {
+    NSString *value = [state isKindOfClass:[NSString class]] ? state.lowercaseString : @"";
+    if ([value isEqualToString:@"success"]) {
+        return [self successBadgeWithColor:[UIColor colorWithRed:0.16 green:0.65 blue:0.27 alpha:1.0] size:size];
+    }
+    if ([value isEqualToString:@"failure"] || [value isEqualToString:@"error"] || [value isEqualToString:@"timed_out"] ||
+        [value isEqualToString:@"startup_failure"] || [value isEqualToString:@"action_required"]) {
+        return [self failureBadgeWithColor:[UIColor colorWithRed:0.82 green:0.21 blue:0.20 alpha:1.0] size:size];
+    }
+    if ([value isEqualToString:@"cancelled"] || [value isEqualToString:@"skipped"] || [value isEqualToString:@"neutral"] ||
+        [value isEqualToString:@"stale"]) {
+        return [self skippedBadgeWithColor:[UIColor colorWithRed:0.55 green:0.58 blue:0.62 alpha:1.0] size:size];
+    }
+    return [self pendingBadgeWithColor:[UIColor colorWithRed:0.86 green:0.62 blue:0.05 alpha:1.0] size:size];
+}
+
 + (UIImage *)fileZipIconWithColor:(UIColor *)color size:(CGFloat)size {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
     CGFloat line = MAX(1.2, size * 0.08);

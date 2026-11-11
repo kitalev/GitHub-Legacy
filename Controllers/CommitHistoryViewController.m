@@ -1,11 +1,14 @@
 #import "CommitHistoryViewController.h"
 #import "GHCompat.h"
+#import "GHEmojiShortcodes.h"
 #import "GHLegacyRefreshControl.h"
 #import "CommitDetailViewController.h"
 #import "GHAPIClient.h"
 #import "GHAvatarLoader.h"
 #import "GHThemeManager.h"
 #import "GHLocalization.h"
+#import "GHIconRenderer.h"
+#import "GHAuthManager.h"
 #import <QuartzCore/QuartzCore.h>
 
 static NSString * const kCommitCellID = @"CommitCell";
@@ -20,6 +23,7 @@ static const CGFloat kCommitMetaHeight = 20;
 @property (nonatomic, strong) UILabel *authorLabel;
 @property (nonatomic, strong) UILabel *dateLabel;
 @property (nonatomic, strong) UILabel *shaLabel;
+@property (nonatomic, strong) UIImageView *statusView;
 + (CGFloat)heightForTitle:(NSString *)title width:(CGFloat)width;
 @end
 
@@ -63,6 +67,8 @@ static const CGFloat kCommitMetaHeight = 20;
         self.dateLabel.textAlignment = NSTextAlignmentRight;
         self.shaLabel = [self labelWithFont:[UIFont fontWithName:@"Courier" size:14] ?: [UIFont systemFontOfSize:13]];
         self.shaLabel.textAlignment = NSTextAlignmentRight;
+        self.statusView = [[UIImageView alloc] init];
+        [self.contentView addSubview:self.statusView];
     }
     return self;
 }
@@ -78,10 +84,17 @@ static const CGFloat kCommitMetaHeight = 20;
 
     CGFloat shaWidth = ceil([self.shaLabel.text sizeWithFont:self.shaLabel.font].width);
     self.shaLabel.frame = CGRectMake(width - kCommitMargin - shaWidth, y, shaWidth, kCommitMetaHeight);
+    CGFloat metaRight = width - kCommitMargin - shaWidth;
+    if (self.statusView.image) {
+        self.statusView.frame = CGRectMake(metaRight - 6 - 14, y + (kCommitMetaHeight - 14) / 2.0, 14, 14);
+        metaRight -= 6 + 14;
+    } else {
+        self.statusView.frame = CGRectZero;
+    }
 
     self.avatarView.frame = CGRectMake(kCommitMargin, y, 20, 20);
     CGFloat x = kCommitMargin + 28;
-    CGFloat maxRight = width - kCommitMargin - shaWidth - 12;
+    CGFloat maxRight = metaRight - 12;
     CGFloat dateWidth = ceil([self.dateLabel.text sizeWithFont:self.dateLabel.font].width);
     CGFloat authorWidth = MIN(ceil([self.authorLabel.text sizeWithFont:self.authorLabel.font].width), MAX(maxRight - x - dateWidth - 6, 0));
     self.authorLabel.frame = CGRectMake(x, y, authorWidth, kCommitMetaHeight);
@@ -100,6 +113,7 @@ static const NSInteger kCommitsPerPage = 30;
 @property (nonatomic, assign) NSInteger nextPage;
 @property (nonatomic, assign) BOOL hasMoreCommits;
 @property (nonatomic, assign) BOOL loadingMore;
+@property (nonatomic, strong) NSMutableDictionary *checkStates;
 @end
 
 @implementation CommitHistoryViewController
@@ -130,6 +144,7 @@ static const NSInteger kCommitsPerPage = 30;
     if (self) {
         self.title = GHL(@"Коммиты");
         _commits = [NSMutableArray array];
+        _checkStates = [NSMutableDictionary dictionary];
     }
     return self;
 }
@@ -211,6 +226,7 @@ static const NSInteger kCommitsPerPage = 30;
         strongSelf.hasMoreCommits = page.count >= kCommitsPerPage;
         strongSelf.nextPage = 2;
         [strongSelf.tableView reloadData];
+        [strongSelf loadCheckStatesForCommits:page];
     }];
 }
 
@@ -239,14 +255,31 @@ static const NSInteger kCommitsPerPage = 30;
         strongSelf.hasMoreCommits = newPage.count >= kCommitsPerPage;
         strongSelf.nextPage = page + 1;
         [strongSelf.tableView reloadData];
+        [strongSelf loadCheckStatesForCommits:newPage];
+    }];
+}
+
+- (void)loadCheckStatesForCommits:(NSArray *)commits {
+    if (![GHAuthManager sharedManager].isAuthenticated || commits.count == 0) return;
+    NSMutableArray *shas = [NSMutableArray array];
+    for (id entry in commits) {
+        NSString *sha = [entry isKindOfClass:[NSDictionary class]] ? [self safeStringForKey:@"sha" inDict:entry] : nil;
+        if (sha.length > 0) [shas addObject:sha];
+    }
+    __weak typeof(self) weakSelf = self;
+    [[GHAPIClient sharedClient] checkStatesForOwner:self.ownerLogin repo:self.repoName shas:shas completion:^(id jsonObject, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (strongSelf == nil || ![jsonObject isKindOfClass:[NSDictionary class]] || [(NSDictionary *)jsonObject count] == 0) return;
+        [strongSelf.checkStates addEntriesFromDictionary:jsonObject];
+        [strongSelf.tableView reloadData];
     }];
 }
 
 - (NSString *)firstLineOfMessage:(NSString *)message {
     if (message.length == 0) return GHL(@"(без сообщения)");
     NSRange newlineRange = [message rangeOfString:@"\n"];
-    if (newlineRange.location == NSNotFound) return message;
-    return [message substringToIndex:newlineRange.location];
+    if (newlineRange.location == NSNotFound) return GHTextByReplacingEmojiShortcodes(message);
+    return GHTextByReplacingEmojiShortcodes([message substringToIndex:newlineRange.location]);
 }
 
 - (NSString *)relativeDateStringFromISOString:(NSString *)isoString {
@@ -306,6 +339,9 @@ static const NSInteger kCommitsPerPage = 30;
 
     cell.shaLabel.text = sha.length >= 7 ? [sha substringToIndex:7] : sha;
     cell.shaLabel.textColor = GHSecondaryTextColor();
+
+    NSString *checkState = self.checkStates[sha];
+    cell.statusView.image = checkState ? [GHIconRenderer checkStatusIconForState:checkState size:14] : nil;
 
     cell.avatarView.image = nil;
     cell.avatarView.backgroundColor = GHSeparatorColor();

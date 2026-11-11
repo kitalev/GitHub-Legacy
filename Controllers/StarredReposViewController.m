@@ -9,11 +9,13 @@
 #import "GHIconRenderer.h"
 #import "SettingsViewController.h"
 #import "GHLocalization.h"
+#import "GHListPager.h"
 
 @interface StarredReposViewController ()
 @property (nonatomic, strong) NSMutableArray *repos;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 @property (nonatomic, strong) UIButton *settingsButton;
+@property (nonatomic, strong) GHListPager *pager;
 @end
 
 @implementation StarredReposViewController
@@ -63,6 +65,40 @@
                                                   name:kGHLanguageDidChangeNotification
                                                 object:nil];
     [self applyTheme];
+
+    __weak typeof(self) weakSelf = self;
+    self.pager = [[GHListPager alloc] initWithTableView:self.tableView
+                                                 loader:^(NSInteger page, GHJSONCompletionBlock completion) {
+        [weakSelf loadPage:page completion:completion];
+    } appender:^(NSArray *items) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        [strongSelf.repos addObjectsFromArray:items];
+        [strongSelf.tableView reloadData];
+    }];
+}
+
+- (void)loadPage:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
+    if (self.viewedLogin.length > 0) {
+        [[GHAPIClient sharedClient] starredRepositoriesForUser:self.viewedLogin page:page completion:completion];
+    } else {
+        [[GHAPIClient sharedClient] starredRepositoriesPage:page completion:completion];
+    }
+}
+
+- (void)applyFirstPage:(NSArray *)items {
+    BOOL unchanged = (self.repos.count >= items.count && items.count > 0);
+    for (NSUInteger i = 0; unchanged && i < items.count; i++) {
+        id oldID = [self.repos[i] isKindOfClass:[NSDictionary class]] ? self.repos[i][@"id"] : nil;
+        id newID = [items[i] isKindOfClass:[NSDictionary class]] ? items[i][@"id"] : nil;
+        if (oldID == nil || ![oldID isEqual:newID]) unchanged = NO;
+    }
+    if (unchanged) {
+        [self.repos replaceObjectsInRange:NSMakeRange(0, items.count) withObjectsFromArray:items];
+    } else {
+        [self.repos removeAllObjects];
+        [self.repos addObjectsFromArray:items];
+        [self.pager resetWithFirstPage:items];
+    }
 }
 
 - (void)handleLanguageDidChange {
@@ -106,13 +142,12 @@
     if (self.viewedLogin.length > 0) {
         [self.spinner startAnimating];
         __weak typeof(self) weakSelf = self;
-        [[GHAPIClient sharedClient] starredRepositoriesForUser:self.viewedLogin completion:^(id jsonObject, NSError *error) {
+        [self loadPage:1 completion:^(id jsonObject, NSError *error) {
             __strong typeof(weakSelf) strongSelf = weakSelf;
             [strongSelf.spinner stopAnimating];
             if (GHPullToRefreshAvailable()) { [strongSelf.refreshControl endRefreshing]; } else { [strongSelf.gh_legacyRefreshControl endRefreshing]; }
             if (!error && [jsonObject isKindOfClass:[NSArray class]]) {
-                [strongSelf.repos removeAllObjects];
-                [strongSelf.repos addObjectsFromArray:jsonObject];
+                [strongSelf applyFirstPage:jsonObject];
                 [strongSelf.tableView reloadData];
             }
         }];
@@ -128,7 +163,7 @@
 
     [self.spinner startAnimating];
     __weak typeof(self) weakSelf = self;
-    [[GHAPIClient sharedClient] starredRepositoriesWithCompletion:^(id jsonObject, NSError *error) {
+    [self loadPage:1 completion:^(id jsonObject, NSError *error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         [strongSelf.spinner stopAnimating];
         if (GHPullToRefreshAvailable()) { [strongSelf.refreshControl endRefreshing]; } else { [strongSelf.gh_legacyRefreshControl endRefreshing]; }
@@ -143,10 +178,7 @@
             return;
         }
 
-        [strongSelf.repos removeAllObjects];
-        if ([jsonObject isKindOfClass:[NSArray class]]) {
-            [strongSelf.repos addObjectsFromArray:jsonObject];
-        }
+        [strongSelf applyFirstPage:[jsonObject isKindOfClass:[NSArray class]] ? jsonObject : @[]];
         [strongSelf.tableView reloadData];
     }];
 }
@@ -187,6 +219,10 @@
 }
 
 #pragma mark - UITableViewDelegate
+
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    [self.pager loadMoreIfNeededForRow:indexPath.row ofCount:self.repos.count];
+}
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     return [GHStarredRepoCell heightForRepo:self.repos[indexPath.row] width:tableView.bounds.size.width];

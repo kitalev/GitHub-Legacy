@@ -1,4 +1,5 @@
 #import "RepoOverviewViewController.h"
+#import "ActionsRunsViewController.h"
 #import "GHJSONSerialization.h"
 #import "GHCompat.h"
 #import "GHLegacyRefreshControl.h"
@@ -43,7 +44,8 @@ typedef NS_ENUM(NSInteger, GHRepoRowKind) {
     GHRepoRowKindLicense,
     GHRepoRowKindBranch,
     GHRepoRowKindFiles,
-    GHRepoRowKindCommits
+    GHRepoRowKindCommits,
+    GHRepoRowKindActions
 };
 
 static NSString *GHRepoRelativeDate(NSString *isoString) {
@@ -91,6 +93,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 @property (nonatomic, strong) GHRepoHeaderView *headerView;
 @property (nonatomic, strong) NSDictionary *latestRelease;
 @property (nonatomic, assign) BOOL repoHasNoPullRequests;
+@property (nonatomic, assign) BOOL repoHasActions;
 @property (nonatomic, copy) NSString *readmeFileName;
 @end
 
@@ -203,6 +206,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     [self fetchStarStatusIfNeeded];
     [self fetchLatestRelease];
     [self fetchPullRequestPresence];
+    [self fetchActionsPresence];
 
     if (GHPullToRefreshAvailable()) {
         self.refreshControl = [[UIRefreshControl alloc] init];
@@ -354,6 +358,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
         [strongSelf fetchStarStatusIfNeeded];
         [strongSelf fetchLatestRelease];
         [strongSelf fetchPullRequestPresence];
+        [strongSelf fetchActionsPresence];
     }];
 }
 
@@ -1086,12 +1091,37 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     }];
 }
 
+- (void)fetchActionsPresence {
+    NSString *ownerLogin = [self ownerLogin];
+    NSString *repoName = [self repoName];
+    if (ownerLogin.length == 0 || repoName.length == 0) return;
+
+    __weak typeof(self) weakSelf = self;
+    [[GHAPIClient sharedClient] workflowsForOwner:ownerLogin repo:repoName completion:^(id jsonObject, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        if (![jsonObject isKindOfClass:[NSDictionary class]]) {
+            BOOL missing = [error.domain isEqualToString:@"GHAPIClient"] && error.code == 404;
+            if (!missing || !strongSelf.repoHasActions) return;
+            strongSelf.repoHasActions = NO;
+            [strongSelf.tableView reloadData];
+            return;
+        }
+        id total = jsonObject[@"total_count"];
+        BOOL hasActions = [total respondsToSelector:@selector(integerValue)] && [total integerValue] > 0;
+        if (hasActions == strongSelf.repoHasActions) return;
+        strongSelf.repoHasActions = hasActions;
+        [strongSelf.tableView reloadData];
+    }];
+}
+
 #pragma mark - Rows
 
 - (NSArray *)actionRowKinds {
     NSMutableArray *rows = [NSMutableArray array];
     if ([self repoHasIssues]) [rows addObject:@(GHRepoRowKindIssues)];
     if (!self.repoHasNoPullRequests) [rows addObject:@(GHRepoRowKindPullRequests)];
+    if (self.repoHasActions) [rows addObject:@(GHRepoRowKindActions)];
     [rows addObject:@(GHRepoRowKindReleases)];
     if (self.latestRelease) [rows addObject:@(GHRepoRowKindLatestRelease)];
     NSArray *expandedRows = [self expandedRowKinds];
@@ -1205,6 +1235,9 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
             return [self tileForIcon:[GHIconRenderer codeIconWithColor:white size:18] color:[self neutralTileColor]];
         case GHRepoRowKindCommits:
             return [self tileForIcon:[GHIconRenderer commitIconWithColor:white size:18] color:[self neutralTileColor]];
+        case GHRepoRowKindActions:
+            return [self tileForIcon:[GHIconRenderer actionsIconWithColor:white size:18]
+                               color:[UIColor colorWithRed:0.89 green:0.70 blue:0.13 alpha:1.0]];
         default:
             return nil;
     }
@@ -1423,6 +1456,10 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
             cell.textLabel.text = GHL(@"Коммиты");
             GHApplyDisclosureIndicator(cell);
             break;
+        case GHRepoRowKindActions:
+            cell.textLabel.text = @"Actions";
+            GHApplyDisclosureIndicator(cell);
+            break;
         default:
             break;
     }
@@ -1514,6 +1551,13 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
             commitsVC.ownerLogin = [self ownerLogin];
             commitsVC.repoName = [self repoName];
             [self.navigationController pushViewController:commitsVC animated:YES];
+            return;
+        }
+        case GHRepoRowKindActions: {
+            ActionsRunsViewController *actionsVC = [[ActionsRunsViewController alloc] init];
+            actionsVC.ownerLogin = [self ownerLogin];
+            actionsVC.repoName = [self repoName];
+            [self.navigationController pushViewController:actionsVC animated:YES];
             return;
         }
         default:

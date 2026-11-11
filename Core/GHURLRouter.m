@@ -1,4 +1,5 @@
 
+#import "ActionsRunsViewController.h"
 #import "GHURLRouter.h"
 
 #import "CommitDetailViewController.h"
@@ -233,6 +234,11 @@
         forksVC.ownerLogin = forksOwner;
         forksVC.repoName = forksRepo;
         [viewController.navigationController pushViewController:forksVC animated:YES];
+        return YES;
+    }
+
+    if ([ActionsRunsViewController actionsInfoFromURL:url ownerLogin:NULL repoName:NULL runID:NULL]) {
+        [ActionsRunsViewController openActionsURL:url fromViewController:viewController];
         return YES;
     }
 

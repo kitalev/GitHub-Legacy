@@ -142,7 +142,12 @@ GH_ARC_EXPORT id objc_retainAutoreleasedReturnValue(id object) {
 GH_ARC_EXPORT id objc_retainBlock(id block) {
     GH_NATIVE(id (*)(id), objc_retainBlock);
     if (objc_retainBlock_native) return objc_retainBlock_native(block);
+#ifdef GH_ARCLITE_NO_BLOCK_IMPORT
+    GH_NATIVE(void *(*)(const void *), _Block_copy);
+    return _Block_copy_native ? (id)_Block_copy_native(block) : block;
+#else
     return (id)_Block_copy(block);
+#endif
 }
 
 GH_ARC_EXPORT void objc_storeStrong(id *location, id object) {

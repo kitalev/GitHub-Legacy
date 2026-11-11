@@ -10,7 +10,7 @@
 #import "WebLoginViewController.h"
 #import "GHQRCode.h"
 
-static NSString * const kGHDeviceLoginScope = @"repo user:follow";
+static NSString * const kGHDeviceLoginScope = @"repo user:follow notifications";
 static NSString * const kGHDeviceLoginURL = @"https://github.com/login/device";
 static const CGFloat kGHDeviceLoginQRSize = 168;
 

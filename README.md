@@ -27,6 +27,7 @@ A lightweight native GitHub client for iOS 4 and newer: repositories, READMEs, i
 - Star repositories and follow users, with a dedicated tab for starred-repo release news
 - Sign in with username and password, a Google account, GitHub device login, or a token
 - Light and dark themes, with an in-app English/Russian language switch
+- Emoji on iOS versions before 5, which have no Unicode emoji font: READMEs, issues and commits show them as [Twemoji](https://github.com/jdecked/twemoji) images
 
 ## Supported devices
 
@@ -128,3 +129,5 @@ dpkg -r com.githublegacy.app
 ## License
 
 [MIT](LICENSE)
+
+Emoji images: [Twemoji](https://github.com/jdecked/twemoji), © Twitter, Inc and other contributors, licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/). They are loaded from jsDelivr only on iOS versions before 5.

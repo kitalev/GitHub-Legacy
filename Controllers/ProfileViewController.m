@@ -154,4 +154,10 @@
     }];
 }
 
+- (GHListPageLoader)repositoriesPageLoader {
+    return ^(NSInteger page, GHJSONCompletionBlock completion) {
+        [[GHAPIClient sharedClient] repositoriesForCurrentUserPage:page completion:completion];
+    };
+}
+
 @end

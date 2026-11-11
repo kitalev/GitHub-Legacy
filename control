@@ -1,11 +1,11 @@
 Package: com.githublegacy.app
 Name: GitHub Legacy
-Version: 2.0
+Version: 2.1
 Architecture: iphoneos-arm
-Description: A lightweight GitHub client for iOS 4+ devices - browse repositories, read READMEs, and download releases.
+Description: A lightweight GitHub client for iOS 3.1+ devices - browse repositories, read READMEs, and download releases.
 Maintainer: kitalev
 Author: kitalev
 Section: Applications
-Depends: firmware (>= 4.0)
+Depends: firmware (>= 3.1)
 Recommends: mobilesubstrate
 Icon: file:///Applications/GitHubLegacy.app/Icon@2x.png

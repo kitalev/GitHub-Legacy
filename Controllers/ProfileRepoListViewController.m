@@ -1,10 +1,12 @@
 #import "ProfileRepoListViewController.h"
 #import "GHCompat.h"
+#import "GHEmojiShortcodes.h"
 #import "RepoOverviewViewController.h"
 #import "GHThemeManager.h"
 #import "GHLocalization.h"
 #import "GHIconRenderer.h"
 #import "GHStarredRepoCell.h"
+#import "GHLegacyRefreshControl.h"
 #import <QuartzCore/QuartzCore.h>
 
 static NSString * const kRepoCellID = @"RepoCell";
@@ -64,7 +66,7 @@ static UIImage *GHProfileLockIcon(UIColor *color, CGFloat size) {
 
 + (NSString *)descriptionForRepo:(NSDictionary *)repo {
     id d = repo[@"description"];
-    return [d isKindOfClass:[NSString class]] ? d : nil;
+    return [d isKindOfClass:[NSString class]] ? GHTextByReplacingEmojiShortcodes(d) : nil;
 }
 
 + (CGFloat)descriptionHeightForText:(NSString *)text width:(CGFloat)width {
@@ -246,6 +248,7 @@ static UIImage *GHProfileLockIcon(UIColor *color, CGFloat size) {
 
 @interface ProfileRepoListViewController ()
 @property (nonatomic, copy) NSString *dominantOwner;
+@property (nonatomic, strong) GHListPager *pager;
 @end
 
 @implementation ProfileRepoListViewController
@@ -259,7 +262,7 @@ static UIImage *GHProfileLockIcon(UIColor *color, CGFloat size) {
 }
 
 - (void)setRepos:(NSArray *)repos {
-    _repos = repos;
+    _repos = [repos copy];
     NSMutableDictionary *counts = [NSMutableDictionary dictionary];
     NSString *best = nil;
     NSInteger bestCount = 0;
@@ -287,6 +290,39 @@ static UIImage *GHProfileLockIcon(UIColor *color, CGFloat size) {
                                                   name:kGHThemeDidChangeNotification
                                                 object:nil];
     [self applyTheme];
+
+    if (self.pageLoader == nil) return;
+
+    __weak typeof(self) weakSelf = self;
+    GHListPageLoader loader = self.pageLoader;
+    self.pager = [[GHListPager alloc] initWithTableView:self.tableView
+                                                 loader:loader
+                                               appender:^(NSArray *items) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        strongSelf.repos = [strongSelf.repos arrayByAddingObjectsFromArray:items];
+        [strongSelf.tableView reloadData];
+    }];
+    [self.pager resetWithFirstPage:self.repos];
+
+    if (GHPullToRefreshAvailable()) {
+        self.refreshControl = [[UIRefreshControl alloc] init];
+        [self.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+    } else {
+        self.gh_legacyRefreshControl = [GHLegacyRefreshControl gh_attachToScrollView:self.tableView];
+        [self.gh_legacyRefreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+    }
+}
+
+- (void)reload {
+    __weak typeof(self) weakSelf = self;
+    self.pageLoader(1, ^(id jsonObject, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (GHPullToRefreshAvailable()) { [strongSelf.refreshControl endRefreshing]; } else { [strongSelf.gh_legacyRefreshControl endRefreshing]; }
+        if (error || ![jsonObject isKindOfClass:[NSArray class]]) return;
+        strongSelf.repos = jsonObject;
+        [strongSelf.pager resetWithFirstPage:jsonObject];
+        [strongSelf.tableView reloadData];
+    });
 }
 
 - (void)dealloc {
@@ -328,6 +364,10 @@ static UIImage *GHProfileLockIcon(UIColor *color, CGFloat size) {
 }
 
 #pragma mark - UITableViewDelegate
+
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    [self.pager loadMoreIfNeededForRow:indexPath.row ofCount:self.repos.count];
+}
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (self.repos.count == 0) return 44;

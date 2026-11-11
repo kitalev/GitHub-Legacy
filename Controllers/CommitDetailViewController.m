@@ -11,6 +11,8 @@
 #import "GHMarkdownRenderer.h"
 #import "GHLegacyRefreshControl.h"
 #import "PublicProfileViewController.h"
+#import "GHLegacyRuntime.h"
+#import "GHEmojiShortcodes.h"
 
 @interface CommitDetailViewController () <UIScrollViewDelegate>
 @property (nonatomic, strong) UIWebView *webView;
@@ -33,6 +35,8 @@
 @property (nonatomic, strong) NSArray *fileSectionMetrics;
 @property (nonatomic, assign) NSInteger stickyFileIndex;
 @property (nonatomic, strong) UIView *stickyChevronView;
+@property (nonatomic, strong) NSTimer *stickyPollTimer;
+@property (nonatomic, assign) CGFloat stickyPolledOffset;
 @end
 
 @implementation CommitDetailViewController
@@ -248,9 +252,10 @@
     delLabel.textColor = [UIColor colorWithRed:0.796 green:0.141 blue:0.192 alpha:1.0];
     [header addSubview:delLabel];
 
-    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self
-                                                                          action:@selector(handleStickyHeaderTap)];
-    [header addGestureRecognizer:tap];
+    UIControl *tapArea = [[UIControl alloc] initWithFrame:header.bounds];
+    tapArea.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [tapArea addTarget:self action:@selector(handleStickyHeaderTap) forControlEvents:UIControlEventTouchUpInside];
+    [header addSubview:tapArea];
 
     self.stickyChevronView = chevron;
     self.stickyNameLabel = nameLabel;
@@ -261,6 +266,47 @@
     [self.view addSubview:header];
 
     self.webView.scrollView.delegate = self;
+    if (self.view.window != nil) [self gh_startStickyPolling];
+}
+
+- (CGFloat)gh_stickyScrollOffset {
+    UIScrollView *scrollView = self.webView.scrollView;
+    if ([scrollView respondsToSelector:@selector(contentOffset)]) return scrollView.contentOffset.y;
+    return [[self.webView stringByEvaluatingJavaScriptFromString:@"window.pageYOffset"] floatValue];
+}
+
+- (void)gh_startStickyPolling {
+    if (!GHLegacyRuntimeIsActive() || self.stickyHeaderView == nil || self.stickyPollTimer != nil) return;
+    self.stickyPolledOffset = -1;
+    self.stickyPollTimer = [NSTimer timerWithTimeInterval:1.0 / 30.0
+                                                   target:self
+                                                 selector:@selector(gh_stickyPoll)
+                                                 userInfo:nil
+                                                  repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:self.stickyPollTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)gh_stopStickyPolling {
+    [self.stickyPollTimer invalidate];
+    self.stickyPollTimer = nil;
+}
+
+- (void)gh_stickyPoll {
+    if (self.webView == nil || self.fileSectionMetrics.count == 0) return;
+    CGFloat offset = [self gh_stickyScrollOffset];
+    if (offset == self.stickyPolledOffset) return;
+    self.stickyPolledOffset = offset;
+    [self updateStickyHeader];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [self gh_startStickyPolling];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [self gh_stopStickyPolling];
 }
 
 - (void)refreshFileSectionMetrics {
@@ -355,7 +401,7 @@
         return;
     }
 
-    CGFloat offsetY = self.webView.scrollView.contentOffset.y;
+    CGFloat offsetY = [self gh_stickyScrollOffset];
 
     NSInteger activeIndex = NSNotFound;
     CGFloat pushUp = 0;
@@ -492,7 +538,12 @@
         self.stickyHeaderView.hidden = YES;
     }
 
-    [self.webView.scrollView setContentOffset:CGPointMake(0, top) animated:NO];
+    UIScrollView *scrollView = self.webView.scrollView;
+    if ([scrollView respondsToSelector:@selector(setContentOffset:animated:)]) {
+        [scrollView setContentOffset:CGPointMake(0, top) animated:NO];
+    } else {
+        [self.webView stringByEvaluatingJavaScriptFromString:[NSString stringWithFormat:@"window.scrollTo(0,%ld);", (long)top]];
+    }
     self.gh_suppressStickyHeaderUpdates = NO;
 }
 
@@ -510,6 +561,7 @@
 - (void)destroyWebView {
     if (self.webView == nil) return;
     self.gh_suppressStickyHeaderUpdates = NO;
+    [self gh_stopStickyPolling];
     [NSObject cancelPreviousPerformRequestsWithTarget:self
                                              selector:@selector(refreshFileSectionMetrics)
                                                object:nil];
@@ -879,8 +931,9 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
         return [NSString stringWithFormat:@"<span class=\"avatar\" style=\"width:%ldpx;height:%ldpx;\"></span>", (long)size, (long)size];
     }
     NSString *sep = [url rangeOfString:@"?"].location == NSNotFound ? @"?" : @"&";
-    return [NSString stringWithFormat:@"<img class=\"avatar\" style=\"width:%ldpx;height:%ldpx;\" src=\"%@%@s=%ld\"/>",
-            (long)size, (long)size, [self escapeHTML:url], sep, (long)size * 2];
+    return [NSString stringWithFormat:@"<span class=\"avatar\" style=\"width:%ldpx;height:%ldpx;-webkit-border-radius:%ldpx;border-radius:%ldpx;-webkit-background-size:%ldpx %ldpx;background-size:%ldpx %ldpx;background-image:url('%@%@s=%ld');\"></span>",
+            (long)size, (long)size, (long)size / 2, (long)size / 2, (long)size, (long)size, (long)size, (long)size,
+            [self escapeHTML:url], sep, (long)size * 2];
 }
 
 - (NSString *)personRowHTMLWithLogin:(NSString *)login name:(NSString *)name avatarURL:(NSString *)avatarURL {
@@ -954,9 +1007,9 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
                          [self escapeHTML:[self relativeDateFromISOString:date]],
                          [self avatarHTML:authorAvatar size:26],
                          [self escapeHTML:who], GHCommitL(@"автор", @"authored"),
-                         [self escapeHTML:titleLine.length > 0 ? titleLine : GHL(@"(без сообщения)")]];
+                         GHHTMLByReplacingEmojiShortcodes([self escapeHTML:titleLine.length > 0 ? titleLine : GHL(@"(без сообщения)")])];
     if (bodyText.length > 0) {
-        [body appendFormat:@"<pre class=\"commit-body\">%@</pre>", [self escapeHTML:bodyText]];
+        [body appendFormat:@"<pre class=\"commit-body\">%@</pre>", GHHTMLByReplacingEmojiShortcodes([self escapeHTML:bodyText])];
     }
     [body appendString:@"</div><div class=\"gap\"></div>"];
 
@@ -1060,7 +1113,7 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
         ".tabs{display:table;width:100%;table-layout:fixed;border-bottom:1px solid #ddd;}"
         ".tab{display:table-cell;text-align:center;padding:13px 0 11px 0;font-size:14px;font-weight:bold;color:#666;border-bottom:3px solid transparent;cursor:pointer;}"
         ".tab.active{color:#000;border-bottom-color:#0969da;}"
-        ".avatar{display:inline-block;border-radius:50%;background:#ddd;vertical-align:middle;}"
+        ".avatar{display:inline-block;-webkit-border-radius:50%;border-radius:50%;background:#ddd;vertical-align:middle;}"
         ".commit-header{padding:14px 16px 16px 16px;}"
         ".author-row{font-size:15px;line-height:26px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}"
         ".author-row .avatar{margin-right:8px;}"
@@ -1068,7 +1121,7 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
         ".author-verb{color:#666;}"
         ".author-date{float:right;color:#666;margin-left:8px;}"
         ".commit-title{font-size:17px;font-weight:bold;margin-top:10px;word-wrap:break-word;}"
-        ".commit-body{white-space:pre-wrap;word-wrap:break-word;font-family:Menlo,monospace;font-size:13px;line-height:1.5;margin:6px 0 0 0;}"
+        ".commit-body{white-space:pre-wrap;word-wrap:break-word;font-family:Menlo,'Courier New',monospace;font-size:13px;line-height:1.5;margin:6px 0 0 0;}"
         ".gap{height:10px;background:#f0f1f3;border-top:1px solid #ddd;border-bottom:1px solid #ddd;}"
         ".summary{padding:12px 16px;}"
         ".summary-title{font-size:17px;font-weight:bold;}"
@@ -1080,8 +1133,8 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
         ".detail-row{display:block;padding:10px 16px;font-size:16px;overflow:hidden;line-height:24px;}"
         ".detail-row.person{line-height:40px;}"
         ".detail-row .avatar{margin-right:12px;}"
-        ".mono{font-family:Menlo,monospace;font-size:15px;}"
-        ".commit-icon{display:inline-block;width:6px;height:6px;border:2px solid #666;border-radius:6px;margin:0 16px 0 4px;vertical-align:middle;position:relative;}"
+        ".mono{font-family:Menlo,'Courier New',monospace;font-size:15px;}"
+        ".commit-icon{display:inline-block;width:6px;height:6px;border:2px solid #666;-webkit-border-radius:6px;border-radius:6px;margin:0 16px 0 4px;vertical-align:middle;position:relative;}"
         ".commit-icon:before,.commit-icon:after{content:'';position:absolute;top:2px;width:6px;height:2px;background:#666;}"
         ".commit-icon:before{left:-8px;}"
         ".commit-icon:after{right:-8px;}"
@@ -1095,9 +1148,9 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
         ".toggle-icon{position:absolute;left:13px;top:12px;width:7px;height:7px;border-right:2px solid #6a737d;border-bottom:2px solid #6a737d;"
         "-webkit-transform:rotate(45deg);transform:rotate(45deg);"
         "-webkit-transition:-webkit-transform 0.25s ease;transition:transform 0.25s ease;}"
-        ".file-name{font-family:Menlo,monospace;font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:96px;}"
+        ".file-name{font-family:Menlo,'Courier New',monospace;font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:96px;}"
         ".file-status{display:block;font-family:-apple-system,Helvetica;font-weight:normal;font-size:12px;line-height:16px;color:#666;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}"
-        ".st-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:middle;background:#bf8700;}"
+        ".st-dot{display:inline-block;width:7px;height:7px;-webkit-border-radius:4px;border-radius:4px;margin-right:5px;vertical-align:middle;background:#bf8700;}"
         ".st-dot.st-add{background:#1a7f37;}"
         ".st-dot.st-del{background:#cf222e;}"
         ".file-stats{position:absolute;right:12px;top:0;line-height:42px;font-weight:normal;font-size:13px;white-space:nowrap;}"
@@ -1106,7 +1159,7 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
 
         ".file-content{opacity:1;}"
 
-        ".diff-block{position:relative;overflow:hidden;font-family:Menlo,monospace;font-size:12px;line-height:1.6;border-top:1px solid #eee;}"
+        ".diff-block{position:relative;overflow:hidden;font-family:Menlo,'Courier New',monospace;font-size:12px;line-height:1.6;border-top:1px solid #eee;}"
         ".diff-gutter{position:absolute;left:0;top:0;width:77px;"
         "-webkit-box-sizing:border-box;box-sizing:border-box;"
         "background:#f6f8fa;color:#999;text-align:right;border-right:1px solid #eee;"
@@ -1125,7 +1178,7 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
         ".diff-ctx{color:#333;}"
         ".no-diff,.no-files{padding:10px 12px;color:#666;font-size:13px;}"
         ".image-preview{padding:12px;text-align:center;background:#f6f8fa;}"
-        ".image-preview img{max-width:100%;max-height:280px;height:auto;border:1px solid #ddd;border-radius:4px;background:#fff;}"
+        ".image-preview img{max-width:100%;max-height:280px;height:auto;border:1px solid #ddd;-webkit-border-radius:4px;border-radius:4px;background:#fff;}"
         ".show-more{padding:10px 12px;text-align:center;color:#0366d6;font-size:13px;font-weight:bold;background:#f6f8fa;border-top:1px solid #eee;border-bottom:1px solid #ddd;cursor:pointer;}"
         ".show-more:active{background:#eaeef1;}";
 
@@ -1134,6 +1187,12 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
             @"html,body{-webkit-text-size-adjust:100%;-webkit-overflow-scrolling:touch;}"
                                               withString:
             @"html,body{-webkit-text-size-adjust:100%;}"];
+    }
+
+    if (GHLegacyRuntimeIsActive()) {
+        css = [css stringByAppendingString:
+            @".file-name,.mono{font-family:Helvetica;}"
+            ".file-name{font-size:14px;}"];
     }
 
     if ([GHThemeManager sharedManager].darkModeEnabled) {
@@ -1268,7 +1327,7 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
         "<style>%@</style>"
         "<script>%@</script>"
         "</head><body>%@</body></html>",
-        css, [js stringByAppendingString:[GHMarkdownRenderer legacyOverflowScrollScript]], body];
+        css, [[js stringByAppendingString:[GHMarkdownRenderer legacyOverflowScrollScript]] stringByAppendingString:[GHMarkdownRenderer legacyEmojiScript]], body];
 }
 
 @end

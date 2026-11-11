@@ -12,6 +12,10 @@
 #import "GHURLRouter.h"
 #import "GHAuthManager.h"
 #import "NewIssueViewController.h"
+#import "GHTwemojiURLProtocol.h"
+#import "NotificationsViewController.h"
+#import "GHEmojiShortcodes.h"
+#import "GHSidebarViewController.h"
 
 NSString * const kGHAppDidEnterBackgroundNotification = @"GHAppDidEnterBackgroundNotification";
 NSString * const kGHAppWillEnterForegroundNotification = @"GHAppWillEnterForegroundNotification";
@@ -23,11 +27,18 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
 @property (nonatomic, strong) UITabBarItem *searchTabItem;
 @property (nonatomic, strong) UITabBarItem *starredTabItem;
 @property (nonatomic, strong) UITabBarItem *profileTabItem;
+@property (nonatomic, strong) UITabBarItem *notificationsTabItem;
+@property (nonatomic, strong) NotificationsViewController *notificationsViewController;
+@property (nonatomic, strong) GHSidebarViewController *sidebarViewController;
+@property (nonatomic, strong) UINavigationController *exploreNavigationController;
+@property (nonatomic, strong) UINavigationController *profileNavigationController;
 @end
 
 @implementation AppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
+    [GHTwemojiURLProtocol registerIfNeeded];
+    GHEmojiShortcodesRefresh();
 
     self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
 
@@ -52,19 +63,38 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
     starredVC.tabBarItem = self.starredTabItem;
     UINavigationController *starredNav = [[UINavigationController alloc] initWithRootViewController:starredVC];
 
+    NotificationsViewController *notificationsVC = [[NotificationsViewController alloc] init];
+    UIImage *notificationsIcon = [GHIconRenderer bellIconWithColor:iconColor size:iconSize];
+    self.notificationsTabItem = [[UITabBarItem alloc] initWithTitle:GHL(@"Уведомления") image:notificationsIcon tag:4];
+    notificationsVC.tabBarItem = self.notificationsTabItem;
+    BOOL pad = [[UIDevice currentDevice] respondsToSelector:@selector(userInterfaceIdiom)]
+        && [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad
+        && NSClassFromString(@"UISplitViewController") != Nil;
+    UINavigationController *notificationsNav = pad ? [[UINavigationController alloc] initWithRootViewController:notificationsVC] : nil;
+    self.notificationsViewController = notificationsVC;
+
     ProfileViewController *profileVC = [[ProfileViewController alloc] init];
     UIImage *profileIcon = [GHIconRenderer personIconWithColor:iconColor size:iconSize];
     self.profileTabItem = [[UITabBarItem alloc] initWithTitle:GHL(@"Профиль") image:profileIcon tag:3];
     profileVC.tabBarItem = self.profileTabItem;
     UINavigationController *profileNav = [[UINavigationController alloc] initWithRootViewController:profileVC];
 
-    self.tabBarController = [[UITabBarController alloc] init];
-    self.tabBarController.viewControllers = @[exploreNav, searchNav, starredNav, profileNav];
+    self.exploreNavigationController = exploreNav;
+    self.profileNavigationController = profileNav;
 
-    self.window.rootViewController = self.tabBarController;
+    if (pad) {
+        self.sidebarViewController = [[GHSidebarViewController alloc] initWithSectionControllers:@[exploreNav, searchNav, starredNav, notificationsNav, profileNav]];
+        self.window.rootViewController = self.sidebarViewController.splitController;
+    } else {
+        self.tabBarController = [[UITabBarController alloc] init];
+        exploreVC.notificationsViewController = notificationsVC;
+        self.tabBarController.viewControllers = @[exploreNav, searchNav, starredNav, profileNav];
+        self.window.rootViewController = self.tabBarController;
+    }
     [self.window makeKeyAndVisible];
 
     [[GHThemeManager sharedManager] applyToWindow:self.window];
+    [self.notificationsViewController refreshUnreadBadge];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                               selector:@selector(languageDidChange)
@@ -120,20 +150,37 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
     if ([GHURLRouter userProfileInfoFromURL:githubURL login:&login]) {
         NSString *currentLogin = [GHAuthManager sharedManager].currentUserLogin;
         if (currentLogin.length > 0 && [login caseInsensitiveCompare:currentLogin] == NSOrderedSame) {
-            NSUInteger profileTabIndex = self.tabBarController.viewControllers.count - 1;
-            UINavigationController *profileNav = self.tabBarController.viewControllers[profileTabIndex];
+            UINavigationController *profileNav = self.profileNavigationController;
             [profileNav popToRootViewControllerAnimated:NO];
-            self.tabBarController.selectedIndex = profileTabIndex;
+            [self selectNavigationController:profileNav];
             return;
         }
     }
 
-    UINavigationController *exploreNav = self.tabBarController.viewControllers.firstObject;
+    UINavigationController *exploreNav = self.exploreNavigationController;
     UIViewController *target = exploreNav.viewControllers.firstObject ?: exploreNav;
 
     if ([GHURLRouter routeGitHubURL:githubURL fromViewController:target]) {
-        self.tabBarController.selectedIndex = 0;
+        [self selectNavigationController:exploreNav];
     }
+}
+
+- (void)selectNavigationController:(UINavigationController *)navigationController {
+    if (navigationController == nil) return;
+    if (self.sidebarViewController) {
+        NSUInteger index = [self.sidebarViewController.sectionControllers indexOfObject:navigationController];
+        if (index != NSNotFound && index != self.sidebarViewController.selectedIndex) [self.sidebarViewController selectIndex:index];
+        return;
+    }
+    if ([self.tabBarController.viewControllers containsObject:navigationController]) {
+        self.tabBarController.selectedViewController = navigationController;
+    }
+}
+
+- (UINavigationController *)currentNavigationController {
+    if (self.sidebarViewController) return [self.sidebarViewController selectedNavigationController];
+    UIViewController *selected = self.tabBarController.selectedViewController;
+    return [selected isKindOfClass:[UINavigationController class]] ? (UINavigationController *)selected : nil;
 }
 
 - (void)applicationDidBecomeActive:(UIApplication *)application {
@@ -173,8 +220,8 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
 
     CGFloat scrollY = [state[@"scrollY"] isKindOfClass:[NSNumber class]] ? (CGFloat)[state[@"scrollY"] doubleValue] : 0;
 
-    UINavigationController *nav = (UINavigationController *)self.tabBarController.selectedViewController;
-    if (![nav isKindOfClass:[UINavigationController class]]) return;
+    UINavigationController *nav = [self currentNavigationController];
+    if (nav == nil) return;
     if (nav.viewControllers.count > 1) return;
 
     RepoOverviewViewController *overviewVC = [[RepoOverviewViewController alloc] init];
@@ -247,6 +294,8 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
     self.searchTabItem.title = GHL(@"Поиск");
     self.starredTabItem.title = GHL(@"Избранное");
     self.profileTabItem.title = GHL(@"Профиль");
+    self.notificationsTabItem.title = GHL(@"Уведомления");
+    [self.sidebarViewController reloadTitles];
 }
 
 - (void)dealloc {

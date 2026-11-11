@@ -1,4 +1,7 @@
 #import "PullRequestDetailViewController.h"
+#import "CommentComposeViewController.h"
+#import "GHAuthManager.h"
+#import "GHIconRenderer.h"
 #import "GHCompat.h"
 #import "AppDelegate.h"
 #import "GHThemeManager.h"
@@ -19,6 +22,8 @@
 
 @property (nonatomic, copy) NSString *lastLoadedHTML;
 @property (nonatomic, assign) NSUInteger renderGeneration;
+@property (nonatomic, strong) UIRefreshControl *refreshControl;
+@property (nonatomic, assign) BOOL refetchPullRequest;
 @end
 
 @implementation PullRequestDetailViewController
@@ -110,6 +115,7 @@
     self.title = [NSString stringWithFormat:@"PR #%@", number];
 
     [self installWebView];
+    [self installCommentButton];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                               selector:@selector(handleAppDidEnterBackground)
@@ -147,6 +153,23 @@
     self.webView.backgroundColor = GHWebViewBackgroundColor();
     self.webView.scalesPageToFit = NO;
     [self.view addSubview:self.webView];
+
+    if (GHPullToRefreshAvailable() && [self.webView respondsToSelector:@selector(scrollView)]) {
+        if (self.refreshControl == nil) {
+            self.refreshControl = [[UIRefreshControl alloc] init];
+            [self.refreshControl addTarget:self action:@selector(handlePullToRefresh) forControlEvents:UIControlEventValueChanged];
+        }
+        [self.webView.scrollView addSubview:self.refreshControl];
+    }
+}
+
+- (void)handlePullToRefresh {
+    if (self.ownerLogin.length == 0 || self.repoName.length == 0) {
+        [self.refreshControl endRefreshing];
+        return;
+    }
+    self.refetchPullRequest = YES;
+    [self loadDetailsThenRender];
 }
 
 - (void)destroyWebView {
@@ -154,8 +177,33 @@
     self.webView.delegate = nil;
     [self.webView stopLoading];
     [self.webView loadHTMLString:@"" baseURL:nil];
+    [self.refreshControl removeFromSuperview];
     [self.webView removeFromSuperview];
     self.webView = nil;
+}
+
+- (void)installCommentButton {
+    if (![GHAuthManager sharedManager].isAuthenticated) return;
+    UIColor *iconColor = [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)] ? GHTintColor() : [UIColor whiteColor];
+    UIImage *icon = [GHIconRenderer commentIconWithColor:iconColor size:22];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithImage:icon
+                                                                              style:UIBarButtonItemStylePlain
+                                                                             target:self
+                                                                             action:@selector(openCommentComposer)];
+}
+
+- (void)openCommentComposer {
+    NSInteger number = [[self safeNumberForKey:@"number" inDict:self.pullRequest] integerValue];
+    if (number <= 0 || self.ownerLogin.length == 0 || self.repoName.length == 0) return;
+    CommentComposeViewController *composeVC = [[CommentComposeViewController alloc] init];
+    composeVC.ownerLogin = self.ownerLogin;
+    composeVC.repoName = self.repoName;
+    composeVC.number = number;
+    __weak typeof(self) weakSelf = self;
+    composeVC.postedHandler = ^(NSDictionary *comment) {
+        [weakSelf loadDetailsThenRender];
+    };
+    [self.navigationController pushViewController:composeVC animated:YES];
 }
 
 - (void)handleAppDidEnterBackground {
@@ -407,6 +455,7 @@
             if (strongSelf.renderGeneration != generation) return;
             strongSelf.lastLoadedHTML = html;
             [strongSelf.webView loadHTMLString:html baseURL:[strongSelf contentBaseURL]];
+            [strongSelf.refreshControl endRefreshing];
         });
     });
 }
@@ -439,7 +488,8 @@
         }];
     };
 
-    BOOL hasFullDetails = [self.pullRequest[@"changed_files"] isKindOfClass:[NSNumber class]];
+    BOOL hasFullDetails = !self.refetchPullRequest && [self.pullRequest[@"changed_files"] isKindOfClass:[NSNumber class]];
+    self.refetchPullRequest = NO;
     if (hasFullDetails) {
         finishOne();
         loadChecks([self safeStringForKey:@"sha" inDict:[self safeDictForKey:@"head" inDict:self.pullRequest]]);

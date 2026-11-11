@@ -46,5 +46,6 @@
 + (NSString *)themeToggleScriptForDarkModeEnabled:(BOOL)darkModeEnabled;
 
 + (NSString *)legacyOverflowScrollScript;
++ (NSString *)legacyEmojiScript;
 
 @end
