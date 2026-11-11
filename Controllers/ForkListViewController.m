@@ -108,7 +108,6 @@ static NSString *GHForkL(NSString *ru, NSString *en) {
 
         self.languageDotView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
         self.languageDotView.layer.cornerRadius = 5;
-        self.languageDotView.layer.masksToBounds = YES;
         [self.contentView addSubview:self.languageDotView];
         self.languageLabel = [self labelWithFont:[UIFont systemFontOfSize:14]];
     }

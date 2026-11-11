@@ -273,8 +273,8 @@ static NSString * const kPullRequestCellID = @"PullRequestCell";
     [self loadStateIfNeeded:state];
 }
 
-static const NSInteger kMaxPullRequestPages = 10;
-static const NSInteger kPullRequestsPerPage = 100;
+static const NSInteger kMaxPullRequestPages = 20;
+static const NSInteger kPullRequestsPerPage = 50;  // must match per_page in GHAPIClient
 
 static const NSInteger kPullRequestsDisplayBatchSize = 25;
 

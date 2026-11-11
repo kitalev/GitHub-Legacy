@@ -67,7 +67,9 @@ static CGFloat const kGHAvatarDiameter = 30.0;
 
 - (void)styleAvatarImageView:(UIImageView *)imageView {
     imageView.contentMode = UIViewContentModeScaleAspectFit;
-    imageView.clipsToBounds = YES;
+    // The loaded image is already a circle on a transparent background. Masking the view on
+    // top of that costs an offscreen pass per avatar on every frame of a scroll.
+    imageView.clipsToBounds = NO;
 }
 
 - (UIImage *)placeholderAvatarImage {
@@ -107,7 +109,7 @@ static CGFloat const kGHAvatarDiameter = 30.0;
 
     imageView.image = [self placeholderAvatarImage];
 
-    NSURL *url = [NSURL URLWithString:urlString];
+    NSURL *url = [self downloadURLForURLString:urlString];
     if (!url) return;
 
     __weak UIImageView *weakImageView = imageView;
@@ -161,6 +163,19 @@ static CGFloat const kGHAvatarDiameter = 30.0;
             [innerSelf finishLoadingURLString:urlString image:circularImage];
         }];
     }];
+}
+
+// GitHub serves avatars at 460 px unless asked otherwise; the list needs 30 pt. Asking for
+// the right size makes the download and the decode many times cheaper.
+- (NSURL *)downloadURLForURLString:(NSString *)urlString {
+    NSURL *url = [NSURL URLWithString:urlString];
+    NSString *host = [url.host lowercaseString];
+    if (![host hasSuffix:@"githubusercontent.com"]) return url;
+    NSString *query = url.query;
+    if ([query hasPrefix:@"s="] || [query rangeOfString:@"&s="].location != NSNotFound) return url;
+    NSInteger pixels = (NSInteger)ceil(kGHAvatarDiameter * self.renderScale);
+    NSString *sized = [NSString stringWithFormat:@"%@%@s=%ld", urlString, query.length > 0 ? @"&" : @"?", (long)pixels];
+    return [NSURL URLWithString:sized] ?: url;
 }
 
 - (void)finishLoadingURLString:(NSString *)urlString image:(UIImage *)circularImage {

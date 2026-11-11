@@ -141,6 +141,7 @@ void GHLegacyGraphicsBeginImageContextWithOptions(CGSize size, BOOL opaque, CGFl
 }
 
 - (void)main {
+    if (![NSThread isMainThread]) [NSThread setThreadPriority:0.3];
     if (_block) _block();
 }
 

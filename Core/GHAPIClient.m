@@ -640,7 +640,7 @@ const NSInteger GHAPIListPageSize = 50;
 - (void)issuesForOwner:(NSString *)owner repo:(NSString *)repo state:(NSString *)state page:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
     NSString *safeState = state.length > 0 ? state : @"open";
     NSInteger safePage = page > 0 ? page : 1;
-    NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/issues?state=%@&per_page=100&page=%ld&sort=created&direction=desc", owner, repo, safeState, (long)safePage];
+    NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/issues?state=%@&per_page=50&page=%ld&sort=created&direction=desc", owner, repo, safeState, (long)safePage];
     [self getJSONFromPath:path completion:completion];
 }
 
@@ -667,7 +667,7 @@ const NSInteger GHAPIListPageSize = 50;
 - (void)pullRequestsForOwner:(NSString *)owner repo:(NSString *)repo state:(NSString *)state page:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
     NSString *safeState = state.length > 0 ? state : @"open";
     NSInteger safePage = page > 0 ? page : 1;
-    NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/pulls?state=%@&per_page=100&page=%ld&sort=created&direction=desc", owner, repo, safeState, (long)safePage];
+    NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/pulls?state=%@&per_page=50&page=%ld&sort=created&direction=desc", owner, repo, safeState, (long)safePage];
     [self getJSONFromPath:path completion:completion];
 }
 

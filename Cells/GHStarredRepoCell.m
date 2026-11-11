@@ -92,7 +92,6 @@ UIColor *GHColorForLanguage(NSString *language) {
 
         self.languageDotView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
         self.languageDotView.layer.cornerRadius = 5;
-        self.languageDotView.layer.masksToBounds = YES;
         [self.contentView addSubview:self.languageDotView];
 
         self.languageLabel = [[UILabel alloc] init];

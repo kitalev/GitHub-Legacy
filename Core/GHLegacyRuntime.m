@@ -295,6 +295,8 @@ static struct GHLegacyQueue gGHGlobalQueue = { GHQueueGlobal };
 
 - (void)run {
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    // These devices have a single core: background work must not compete with the UI thread.
+    if (!pthread_main_np()) [NSThread setThreadPriority:0.3];
     if (_block) _block();
     [pool drain];
 }

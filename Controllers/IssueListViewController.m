@@ -592,8 +592,8 @@ static const NSInteger kLabelSheetTag = 2;
     [self loadStateIfNeeded:state];
 }
 
-static const NSInteger kMaxIssuePages = 10;
-static const NSInteger kIssuesPerPage = 100;
+static const NSInteger kMaxIssuePages = 20;
+static const NSInteger kIssuesPerPage = 50;  // must match per_page in GHAPIClient
 
 static const NSInteger kIssuesDisplayBatchSize = 25;
 
