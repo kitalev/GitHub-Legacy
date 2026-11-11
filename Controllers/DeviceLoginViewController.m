@@ -63,6 +63,10 @@ static UILabel *GHDeviceLoginMakeLabel(UIFont *font, NSTextAlignment alignment) 
 @property (nonatomic, assign) BOOL statusIsError;
 @property (nonatomic, assign) BOOL didAutoOpen;
 @property (nonatomic, assign) BOOL isViewVisible;
+@property (nonatomic, assign) BOOL pollInFlight;
+@property (nonatomic, assign) NSTimeInterval lastPollAt;
+@property (nonatomic, assign) NSInteger pollInterval;
+@property (nonatomic, assign) NSInteger pollFailures;
 @end
 
 @implementation DeviceLoginViewController
@@ -488,7 +492,9 @@ static UILabel *GHDeviceLoginMakeLabel(UIFont *font, NSTextAlignment alignment) 
                                                                      userInfo:nil
                                                                       repeats:YES];
         [strongSelf layoutContent];
-        [strongSelf schedulePollWithInterval:MAX(interval, 5)];
+        strongSelf.pollInterval = MAX(interval, 5);
+        strongSelf.pollFailures = 0;
+        [strongSelf schedulePollWithInterval:strongSelf.pollInterval];
         if (strongSelf.opensInApp && !strongSelf.didAutoOpen && strongSelf.isViewVisible) {
             strongSelf.didAutoOpen = YES;
             [strongSelf openHereTapped];
@@ -515,6 +521,15 @@ static UILabel *GHDeviceLoginMakeLabel(UIFont *font, NSTextAlignment alignment) 
     self.expiryLabel.text = [NSString stringWithFormat:GHL(@"Код действует ещё %ld:%02ld"), (long)(total / 60), (long)(total % 60)];
 }
 
+// The sign-in page says the device is approved: make sure a poll is on its way, without
+// asking sooner than GitHub's interval allows (that only earns a "slow down").
+- (void)ensurePolling {
+    if (self.deviceCode.length == 0 || self.pollTimer != nil || self.pollInFlight) return;
+    NSTimeInterval sinceLast = [NSDate timeIntervalSinceReferenceDate] - self.lastPollAt;
+    NSInteger wait = (NSInteger)ceil(MAX(1.0, (NSTimeInterval)MAX(self.pollInterval, (NSInteger)5) - sinceLast));
+    [self schedulePollWithInterval:wait];
+}
+
 - (void)schedulePollWithInterval:(NSInteger)interval {
     [self.pollTimer invalidate];
     self.pollTimer = [NSTimer scheduledTimerWithTimeInterval:interval
@@ -529,19 +544,34 @@ static UILabel *GHDeviceLoginMakeLabel(UIFont *font, NSTextAlignment alignment) 
     if (self.deviceCode.length == 0) return;
 
     NSString *polledCode = self.deviceCode;
+    self.pollInFlight = YES;
     __weak typeof(self) weakSelf = self;
     [GHDeviceLogin pollAccessTokenWithDeviceCode:polledCode
                                        completion:^(GHDevicePollResult result, NSString *accessToken, NSInteger newInterval, NSError *error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
+        strongSelf.pollInFlight = NO;
+        strongSelf.lastPollAt = [NSDate timeIntervalSinceReferenceDate];
         if (![strongSelf.deviceCode isEqualToString:polledCode]) return;
+
+        // A dropped connection must not end the wait: the code is still valid, ask again.
+        BOOL networkFailure = result == GHDevicePollResultError && [error.domain isEqualToString:NSURLErrorDomain];
+        if (networkFailure && strongSelf.pollFailures < 20) {
+            strongSelf.pollFailures++;
+            [strongSelf schedulePollWithInterval:MAX(strongSelf.pollInterval, (NSInteger)5)];
+            return;
+        }
+        if (result != GHDevicePollResultError) strongSelf.pollFailures = 0;
 
         switch (result) {
             case GHDevicePollResultPending:
-                [strongSelf schedulePollWithInterval:5];
+                [strongSelf schedulePollWithInterval:MAX(strongSelf.pollInterval, (NSInteger)5)];
                 break;
             case GHDevicePollResultSlowDown:
-                [strongSelf schedulePollWithInterval:MAX(newInterval, 10)];
+                // GitHub raises its minimum interval with every "slow down"; keep to the new one
+                // from here on, or each later poll is refused and the wait keeps growing.
+                strongSelf.pollInterval = MAX(newInterval, strongSelf.pollInterval + 5);
+                [strongSelf schedulePollWithInterval:strongSelf.pollInterval];
                 break;
             case GHDevicePollResultExpired:
                 [strongSelf showError:GHL(@"Код истёк. Получите новый.") offerClientIDReset:NO];
@@ -570,6 +600,10 @@ static UILabel *GHDeviceLoginMakeLabel(UIFont *font, NSTextAlignment alignment) 
     webVC.deviceUserCode = self.codeLabel.text;
     webVC.prefersGoogle = self.usesGoogle;
     if (self.usesGoogle) webVC.title = GHL(@"Вход через Google");
+    __weak typeof(self) weakSelf = self;
+    webVC.onDeviceApproved = ^{
+        [weakSelf ensurePolling];
+    };
     [self.navigationController pushViewController:webVC animated:YES];
 }
 
@@ -623,6 +657,11 @@ static UILabel *GHDeviceLoginMakeLabel(UIFont *font, NSTextAlignment alignment) 
 }
 
 - (void)showError:(NSString *)message offerClientIDReset:(BOOL)offerClientIDReset {
+    // The sign-in page may be covering this screen; without this it would spin forever.
+    if (self.deviceCode.length > 0 && self.navigationController.topViewController != self
+        && [self.navigationController.viewControllers containsObject:self]) {
+        [self.navigationController popToViewController:self animated:YES];
+    }
     [self stopTimers];
     [self.spinner stopAnimating];
     self.deviceCode = nil;

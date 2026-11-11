@@ -1555,6 +1555,7 @@ static UIView *GHWebLoginMakeCard(void) {
             || [text rangeOfString:@"all set"].location != NSNotFound;
         if (success) {
             [self showLoadingWithMessage:GHL(@"Устройство подтверждено. Завершаем вход…")];
+            if (self.onDeviceApproved) self.onDeviceApproved();
             return;
         }
         if ([self autoSubmitContinueFormInPage:page]) return;
