@@ -25,13 +25,34 @@ static BOOL GHSidebarModernSplit(void) {
     return [UISplitViewController instancesRespondToSelector:@selector(displayModeButtonItem)];
 }
 
+// iOS 5-7: UISplitViewController there cannot reliably hide and re-show its master in
+// landscape, so those systems get a plain container that lays the two panes out itself.
+static BOOL GHSidebarUsesContainer(void) {
+    return !GHSidebarModernSplit() && [UIViewController instancesRespondToSelector:@selector(addChildViewController:)];
+}
+
 static BOOL GHSidebarFlatBars(void) {
     return [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)];
 }
 
+@interface GHSidebarContainerController : UIViewController
+@property (nonatomic, weak) GHSidebarViewController *sidebar;
+@property (nonatomic, strong) UIViewController *masterController;
+@property (nonatomic, strong) UIViewController *detailController;
+@property (nonatomic, strong) UIControl *dimView;
+@property (nonatomic, strong) UIView *dividerView;
+@property (nonatomic, assign) BOOL overlayVisible;
+@property (nonatomic, assign) BOOL knowsOrientation;
+- (id)initWithMaster:(UIViewController *)master detail:(UIViewController *)detail;
+- (void)setDetailController:(UIViewController *)detail;
+- (void)layoutPanesAnimated:(BOOL)animated;
+- (void)setOverlayVisible:(BOOL)visible animated:(BOOL)animated;
+@end
+
 @interface GHSidebarViewController () <UINavigationControllerDelegate>
 @property (nonatomic, assign, readwrite) NSUInteger selectedIndex;
-@property (nonatomic, strong, readwrite) GHSplitViewController *splitController;
+@property (nonatomic, strong) GHSplitViewController *systemSplit;
+@property (nonatomic, strong) GHSidebarContainerController *container;
 @property (nonatomic, strong, readwrite) UINavigationController *sidebarNavigationController;
 @property (nonatomic, strong) NSMutableDictionary *segmentControls;
 @property (nonatomic, strong) NSMutableArray *toggleItems;
@@ -41,6 +62,123 @@ static BOOL GHSidebarFlatBars(void) {
 @property (nonatomic, strong) UIBarButtonItem *systemMenuItem;
 @property (nonatomic, strong) id masterPopover;
 - (void)updateForSize:(CGSize)size;
+@end
+
+static const CGFloat kGHSidebarWidth = 320;
+
+@implementation GHSidebarContainerController
+
+- (id)initWithMaster:(UIViewController *)master detail:(UIViewController *)detail {
+    self = [super init];
+    if (self) {
+        _masterController = master;
+        _detailController = detail;
+    }
+    return self;
+}
+
+- (NSArray *)gh_themedNavigationControllers {
+    NSMutableArray *controllers = [NSMutableArray array];
+    if (self.masterController) [controllers addObject:self.masterController];
+    if (self.sidebar.sectionControllers) [controllers addObjectsFromArray:self.sidebar.sectionControllers];
+    return controllers;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor blackColor];
+
+    [self addChildViewController:self.detailController];
+    self.detailController.view.autoresizingMask = UIViewAutoresizingNone;
+    [self.view addSubview:self.detailController.view];
+    [self.detailController didMoveToParentViewController:self];
+
+    self.dimView = [[UIControl alloc] initWithFrame:self.view.bounds];
+    self.dimView.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.35];
+    self.dimView.alpha = 0;
+    [self.dimView addTarget:self action:@selector(dimTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:self.dimView];
+
+    [self addChildViewController:self.masterController];
+    self.masterController.view.autoresizingMask = UIViewAutoresizingNone;
+    [self.view addSubview:self.masterController.view];
+    [self.masterController didMoveToParentViewController:self];
+
+    self.dividerView = [[UIView alloc] initWithFrame:CGRectZero];
+    self.dividerView.backgroundColor = [UIColor blackColor];
+    [self.view addSubview:self.dividerView];
+}
+
+- (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)interfaceOrientation {
+    return YES;
+}
+
+- (void)dimTapped {
+    [self setOverlayVisible:NO animated:YES];
+}
+
+- (void)setDetailController:(UIViewController *)detail {
+    if (detail == nil || detail == _detailController) return;
+    UIViewController *previous = _detailController;
+    _detailController = detail;
+    if (![self isViewLoaded]) return;
+
+    [previous willMoveToParentViewController:nil];
+    [previous.view removeFromSuperview];
+    [previous removeFromParentViewController];
+
+    [self addChildViewController:detail];
+    detail.view.autoresizingMask = UIViewAutoresizingNone;
+    [self.view insertSubview:detail.view belowSubview:self.dimView];
+    [detail didMoveToParentViewController:self];
+    [self layoutPanes];
+}
+
+- (void)layoutPanes {
+    CGRect bounds = self.view.bounds;
+    BOOL portrait = bounds.size.width < bounds.size.height;
+    BOOL docked = !portrait && !self.sidebar.hiddenInLandscape;
+    BOOL overlay = portrait && self.overlayVisible;
+
+    CGFloat masterX = (docked || overlay) ? 0 : -(kGHSidebarWidth + 1);
+    self.masterController.view.frame = CGRectMake(masterX, 0, kGHSidebarWidth, bounds.size.height);
+    self.dividerView.frame = CGRectMake(masterX + kGHSidebarWidth, 0, 1, bounds.size.height);
+    self.detailController.view.frame = docked
+        ? CGRectMake(kGHSidebarWidth + 1, 0, bounds.size.width - kGHSidebarWidth - 1, bounds.size.height)
+        : bounds;
+    self.dimView.frame = bounds;
+    self.dimView.alpha = overlay ? 1 : 0;
+}
+
+- (void)layoutPanesAnimated:(BOOL)animated {
+    if (![self isViewLoaded]) return;
+    if (!animated) {
+        [self layoutPanes];
+        return;
+    }
+    [UIView animateWithDuration:0.25 animations:^{
+        [self layoutPanes];
+    }];
+}
+
+- (void)setOverlayVisible:(BOOL)visible animated:(BOOL)animated {
+    if (_overlayVisible == visible) return;
+    _overlayVisible = visible;
+    [self layoutPanesAnimated:animated];
+}
+
+- (void)viewWillLayoutSubviews {
+    [super viewWillLayoutSubviews];
+    CGRect bounds = self.view.bounds;
+    BOOL portrait = bounds.size.width < bounds.size.height;
+    if (!self.knowsOrientation || portrait != self.sidebar.portrait) {
+        self.knowsOrientation = YES;
+        _overlayVisible = NO;
+        [self.sidebar updateForSize:bounds.size];
+    }
+    [self layoutPanes];
+}
+
 @end
 
 @interface GHSplitViewController ()
@@ -79,13 +217,18 @@ static BOOL GHSidebarFlatBars(void) {
         self.title = @"GitHub";
 
         _sidebarNavigationController = [[UINavigationController alloc] initWithRootViewController:self];
-        _splitController = [[GHSplitViewController alloc] init];
-        _splitController.sidebar = self;
-        _splitController.delegate = self;
         UIViewController *initial = _sectionControllers.count > 0 ? _sectionControllers[0] : [[UIViewController alloc] init];
-        _splitController.viewControllers = @[_sidebarNavigationController, initial];
-        if ([_splitController respondsToSelector:@selector(setPresentsWithGesture:)]) {
-            _splitController.presentsWithGesture = NO;
+        if (GHSidebarUsesContainer()) {
+            _container = [[GHSidebarContainerController alloc] initWithMaster:_sidebarNavigationController detail:initial];
+            _container.sidebar = self;
+        } else {
+            _systemSplit = [[GHSplitViewController alloc] init];
+            _systemSplit.sidebar = self;
+            _systemSplit.delegate = self;
+            _systemSplit.viewControllers = @[_sidebarNavigationController, initial];
+            if ([_systemSplit respondsToSelector:@selector(setPresentsWithGesture:)]) {
+                _systemSplit.presentsWithGesture = NO;
+            }
         }
 
         for (NSUInteger i = 0; i < _sectionControllers.count; i++) {
@@ -202,14 +345,18 @@ static BOOL GHSidebarFlatBars(void) {
 
 #pragma mark - Sidebar visibility
 
+- (UIViewController *)splitController {
+    return self.container ?: self.systemSplit;
+}
+
 - (BOOL)sidebarCollapsed {
-    if (GHSidebarModernSplit()) return self.portrait || self.hiddenInLandscape;
+    if (self.container || GHSidebarModernSplit()) return self.portrait || self.hiddenInLandscape;
     return self.systemMenuItem != nil;
 }
 
 - (void)applyState {
-    if (GHSidebarModernSplit()) {
-        self.splitController.preferredDisplayMode = [self sidebarCollapsed]
+    if (self.systemSplit && GHSidebarModernSplit()) {
+        self.systemSplit.preferredDisplayMode = [self sidebarCollapsed]
             ? UISplitViewControllerDisplayModePrimaryHidden
             : UISplitViewControllerDisplayModeAllVisible;
     }
@@ -223,28 +370,21 @@ static BOOL GHSidebarFlatBars(void) {
     [self applyState];
 }
 
-- (BOOL)legacySplitCanHideInLandscape {
-    return [[[UIDevice currentDevice] systemVersion] floatValue] >= 5.0f;
-}
-
-- (void)reevaluateLegacySplit {
-    GHSplitViewController *split = self.splitController;
-    if ([self.masterPopover respondsToSelector:@selector(isPopoverVisible)] && [self.masterPopover isPopoverVisible]) {
-        [self.masterPopover dismissPopoverAnimated:NO];
-    }
-    // Pre-iOS 8 split views only re-ask the delegate whether to hide the master when a
-    // rotation starts, so a rotation to the current orientation is announced. It is not
-    // closed with didRotate: with that call the sidebar could be hidden but not shown again.
-    split.delegate = nil;
-    split.delegate = self;
-    [split.view setNeedsLayout];
-    [split willRotateToInterfaceOrientation:[UIApplication sharedApplication].statusBarOrientation duration:0];
-    [split.view layoutIfNeeded];
-}
-
 - (void)toggleSidebar {
+    if (self.container) {
+        if (self.portrait) {
+            [self.container setOverlayVisible:!self.container.overlayVisible animated:YES];
+        } else {
+            self.hiddenInLandscape = !self.hiddenInLandscape;
+            for (NSUInteger i = 0; i < self.sectionControllers.count; i++) {
+                [self updateTitleViewForSectionAtIndex:i];
+            }
+            [self.container layoutPanesAnimated:YES];
+        }
+        return;
+    }
     if (GHSidebarModernSplit()) {
-        GHSplitViewController *split = self.splitController;
+        GHSplitViewController *split = self.systemSplit;
         UISplitViewControllerDisplayMode mode;
         if (self.portrait) {
             mode = split.displayMode == UISplitViewControllerDisplayModePrimaryOverlay
@@ -263,18 +403,8 @@ static BOOL GHSidebarFlatBars(void) {
         return;
     }
 
-    BOOL landscape = UIInterfaceOrientationIsLandscape([UIApplication sharedApplication].statusBarOrientation);
-    if (self.systemMenuItem == nil) {
-        if (!landscape || ![self legacySplitCanHideInLandscape]) return;
-        self.hiddenInLandscape = YES;
-        [self reevaluateLegacySplit];
-        return;
-    }
-    if (landscape && self.hiddenInLandscape) {
-        self.hiddenInLandscape = NO;
-        [self reevaluateLegacySplit];
-        return;
-    }
+    // iOS 3.2-4: the system split view docks the sidebar in landscape and offers it as a popover in portrait.
+    if (self.systemMenuItem == nil) return;
     if ([self.masterPopover respondsToSelector:@selector(isPopoverVisible)] && [self.masterPopover isPopoverVisible]) {
         [self.masterPopover dismissPopoverAnimated:YES];
         return;
@@ -286,9 +416,13 @@ static BOOL GHSidebarFlatBars(void) {
 }
 
 - (void)hideOverlaySidebar {
+    if (self.container) {
+        [self.container setOverlayVisible:NO animated:YES];
+        return;
+    }
     if (GHSidebarModernSplit()) {
-        if (self.splitController.displayMode == UISplitViewControllerDisplayModePrimaryOverlay) {
-            GHSplitViewController *split = self.splitController;
+        if (self.systemSplit.displayMode == UISplitViewControllerDisplayModePrimaryOverlay) {
+            GHSplitViewController *split = self.systemSplit;
             [UIView animateWithDuration:0.25 animations:^{
                 split.preferredDisplayMode = UISplitViewControllerDisplayModePrimaryHidden;
             }];
@@ -371,7 +505,11 @@ static BOOL GHSidebarFlatBars(void) {
         return;
     }
     [self updateTitleViewForSectionAtIndex:index];
-    self.splitController.viewControllers = @[self.sidebarNavigationController, next];
+    if (self.container) {
+        [self.container setDetailController:next];
+    } else {
+        self.systemSplit.viewControllers = @[self.sidebarNavigationController, next];
+    }
 }
 
 #pragma mark - UINavigationControllerDelegate
@@ -440,7 +578,7 @@ static BOOL GHSidebarFlatBars(void) {
 - (BOOL)splitViewController:(UISplitViewController *)svc
    shouldHideViewController:(UIViewController *)vc
               inOrientation:(UIInterfaceOrientation)orientation {
-    return UIInterfaceOrientationIsPortrait(orientation) || self.hiddenInLandscape;
+    return UIInterfaceOrientationIsPortrait(orientation);
 }
 
 - (void)splitViewController:(UISplitViewController *)svc

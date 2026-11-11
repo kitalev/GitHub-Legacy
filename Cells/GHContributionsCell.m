@@ -36,6 +36,7 @@ static UIColor *GHContribColorForLevel(NSInteger level) {
 }
 
 static NSInteger GHContribLevel(id value) {
+    if ([value isKindOfClass:[NSNumber class]]) return MAX(0, MIN(4, [value integerValue]));
     if (![value isKindOfClass:[NSString class]]) return 0;
     if ([value isEqualToString:@"FIRST_QUARTILE"]) return 1;
     if ([value isEqualToString:@"SECOND_QUARTILE"]) return 2;

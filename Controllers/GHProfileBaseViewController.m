@@ -224,12 +224,16 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
     __weak typeof(self) weakSelf = self;
     [[GHAPIClient sharedClient] graphQLQuery:query completion:^(id jsonObject, NSError *error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf || error || ![login isEqualToString:[strongSelf profileLogin]]) return;
+        if (!strongSelf || ![login isEqualToString:[strongSelf profileLogin]]) return;
         NSDictionary *data = [strongSelf dictionaryIn:jsonObject forKey:@"data"] ?: ([jsonObject isKindOfClass:[NSDictionary class]] ? jsonObject : nil);
         NSDictionary *user = [strongSelf dictionaryIn:data forKey:@"u"];
         NSDictionary *calendarInfo = [strongSelf dictionaryIn:[strongSelf dictionaryIn:user forKey:@"y"] forKey:@"contributionCalendar"];
         id weeks = calendarInfo[@"weeks"];
-        if (![weeks isKindOfClass:[NSArray class]] || [weeks count] == 0) return;
+        if (error || ![weeks isKindOfClass:[NSArray class]] || [weeks count] == 0) {
+            // GraphQL needs a token; the public profile page has the same calendar.
+            [strongSelf fetchPublicContributionsForLogin:login];
+            return;
+        }
 
         strongSelf.contributionWeeks = weeks;
         strongSelf.contributionTotal = [[strongSelf numberIn:calendarInfo forKey:@"totalContributions"] integerValue];
@@ -238,6 +242,91 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
         strongSelf.activityItems = [strongSelf activityItemsFromCollection:[strongSelf dictionaryIn:user forKey:@"m"]];
         [strongSelf.tableView reloadData];
     }];
+}
+
+- (void)fetchPublicContributionsForLogin:(NSString *)login {
+    NSString *encoded = [login stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding];
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://github.com/users/%@/contributions", encoded]];
+    if (url == nil) return;
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    [request setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 9_3_6 like Mac OS X) AppleWebKit/601.1" forHTTPHeaderField:@"User-Agent"];
+    [request setTimeoutInterval:15.0];
+
+    __weak typeof(self) weakSelf = self;
+    [NSURLConnection sendAsynchronousRequest:request
+                                       queue:[NSOperationQueue mainQueue]
+                           completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
+        if (connectionError || data.length == 0) return;
+        if ([response isKindOfClass:[NSHTTPURLResponse class]] && [(NSHTTPURLResponse *)response statusCode] != 200) return;
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+            NSInteger total = 0;
+            NSArray *weeks = [GHProfileBaseViewController contributionWeeksFromHTML:html total:&total];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) strongSelf = weakSelf;
+                if (!strongSelf || weeks.count == 0 || ![login isEqualToString:[strongSelf profileLogin]]) return;
+                strongSelf.contributionWeeks = weeks;
+                strongSelf.contributionTotal = total;
+                strongSelf.activityItems = nil;
+                [strongSelf.tableView reloadData];
+            });
+        });
+    }];
+}
+
+static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
+    NSRange start = [tag rangeOfString:prefix];
+    if (start.location == NSNotFound) return nil;
+    NSUInteger from = NSMaxRange(start);
+    NSRange end = [tag rangeOfString:@"\"" options:0 range:NSMakeRange(from, tag.length - from)];
+    if (end.location == NSNotFound) return nil;
+    return [tag substringWithRange:NSMakeRange(from, end.location - from)];
+}
+
+// Each day is a <td data-ix="week" data-date="YYYY-MM-DD" id="contribution-day-component-weekday-week" data-level="0..4">.
++ (NSArray *)contributionWeeksFromHTML:(NSString *)html total:(NSInteger *)total {
+    if (html.length == 0) return nil;
+
+    NSRange heading = [html rangeOfString:@"js-contribution-activity-description"];
+    if (heading.location != NSNotFound && total != NULL) {
+        NSScanner *scanner = [NSScanner scannerWithString:html];
+        scanner.scanLocation = NSMaxRange(heading);
+        [scanner scanUpToString:@">" intoString:NULL];
+        [scanner scanString:@">" intoString:NULL];
+        NSString *digits = nil;
+        if ([scanner scanCharactersFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789,"] intoString:&digits]) {
+            *total = [[digits stringByReplacingOccurrencesOfString:@"," withString:@""] integerValue];
+        }
+    }
+
+    NSMutableDictionary *byWeek = [NSMutableDictionary dictionary];
+    NSArray *pieces = [html componentsSeparatedByString:@"<td "];
+    for (NSUInteger i = 1; i < pieces.count; i++) {
+        NSString *piece = pieces[i];
+        NSRange close = [piece rangeOfString:@">"];
+        if (close.location == NSNotFound) continue;
+        NSString *tag = [piece substringToIndex:close.location];
+        NSString *date = GHProfileAttribute(tag, @"data-date=\"");
+        NSString *week = GHProfileAttribute(tag, @"data-ix=\"");
+        NSString *level = GHProfileAttribute(tag, @"data-level=\"");
+        NSString *component = GHProfileAttribute(tag, @"contribution-day-component-");
+        if (date.length != 10 || week.length == 0 || component.length == 0) continue;
+
+        NSNumber *key = @([week integerValue]);
+        NSMutableDictionary *entry = byWeek[key];
+        if (entry == nil) {
+            entry = [NSMutableDictionary dictionaryWithObjectsAndKeys:date, @"firstDay", [NSMutableArray array], @"contributionDays", nil];
+            byWeek[key] = entry;
+        }
+        if ([date compare:entry[@"firstDay"]] == NSOrderedAscending) entry[@"firstDay"] = date;
+        [entry[@"contributionDays"] addObject:@{@"contributionLevel": @([level integerValue]), @"weekday": @([component integerValue])}];
+    }
+
+    NSMutableArray *weeks = [NSMutableArray array];
+    for (NSNumber *key in [[byWeek allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
+        [weeks addObject:byWeek[key]];
+    }
+    return weeks;
 }
 
 - (NSArray *)activityItemsFromCollection:(NSDictionary *)collection {
@@ -587,7 +676,9 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     if (![self showsProfileContent]) return 0;
-    return ([self hasPinnedSection] ? 2 : 1) + ([self hasContributionSections] ? 2 : 0);
+    NSInteger count = [self hasPinnedSection] ? 2 : 1;
+    if ([self hasContributionSections]) count += self.activityItems.count > 0 ? 2 : 1;
+    return count;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {

@@ -8,7 +8,8 @@
 
 @property (nonatomic, copy) NSArray *sectionControllers;
 @property (nonatomic, assign, readonly) NSUInteger selectedIndex;
-@property (nonatomic, strong, readonly) GHSplitViewController *splitController;
+// The controller to install as the window root: a system split view, or on iOS 5-7 our own container.
+@property (nonatomic, strong, readonly) UIViewController *splitController;
 @property (nonatomic, strong, readonly) UINavigationController *sidebarNavigationController;
 
 - (id)initWithSectionControllers:(NSArray *)sectionControllers;
