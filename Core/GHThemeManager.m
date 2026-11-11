@@ -275,7 +275,21 @@ static BOOL GHButtonsAreFlat(void) {
     return [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)];
 }
 
+static UIImage *GHDrawGlossyButtonImage(UIColor *top, UIColor *bottom, UIColor *border, CGFloat highlightAlpha);
+
 static UIImage *GHGlossyButtonImage(UIColor *top, UIColor *bottom, UIColor *border, CGFloat highlightAlpha) {
+    static NSMutableDictionary *images = nil;
+    if (images == nil) images = [NSMutableDictionary dictionary];
+    NSString *key = [NSString stringWithFormat:@"%@|%@|%@|%.2f", top, bottom, border, (double)highlightAlpha];
+    UIImage *image = images[key];
+    if (image == nil) {
+        image = GHDrawGlossyButtonImage(top, bottom, border, highlightAlpha);
+        if (image) images[key] = image;
+    }
+    return image;
+}
+
+static UIImage *GHDrawGlossyButtonImage(UIColor *top, UIColor *bottom, UIColor *border, CGFloat highlightAlpha) {
     CGFloat radius = 8;
     CGFloat height = 44;
     CGSize size = CGSizeMake(radius * 2 + 1, height);

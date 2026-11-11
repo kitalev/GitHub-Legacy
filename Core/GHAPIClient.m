@@ -79,6 +79,49 @@ static NSString *GHAPICacheBasePath(NSString *urlString, NSString *accept, NSStr
     return [GHAPICacheDirectory() stringByAppendingPathComponent:GHDiskCacheKey(identity)];
 }
 
+// Without a token GitHub allows 60 requests an hour, and there even a "not modified"
+// answer counts. So signed-out users get recent answers straight from disk.
+static const NSTimeInterval kGHAnonymousCacheLifetime = 10 * 60;
+
+static NSString *GHAPIHeader(NSHTTPURLResponse *response, NSString *name) {
+    NSDictionary *headers = response.allHeaderFields;
+    for (id key in headers) {
+        if ([key isKindOfClass:[NSString class]] && [key caseInsensitiveCompare:name] == NSOrderedSame) {
+            return [headers[key] description];
+        }
+    }
+    return nil;
+}
+
+static BOOL GHAPIIsRateLimited(NSHTTPURLResponse *response) {
+    if (response.statusCode != 403 && response.statusCode != 429) return NO;
+    return [GHAPIHeader(response, @"X-RateLimit-Remaining") isEqualToString:@"0"];
+}
+
+static NSError *GHAPIRateLimitError(NSHTTPURLResponse *response, BOOL signedIn) {
+    NSString *when = @"";
+    NSTimeInterval reset = [GHAPIHeader(response, @"X-RateLimit-Reset") doubleValue];
+    if (reset > 0) {
+        NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
+        formatter.dateStyle = NSDateFormatterNoStyle;
+        formatter.timeStyle = NSDateFormatterShortStyle;
+        when = [formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:reset]];
+    }
+    NSString *message;
+    if (signedIn) {
+        message = when.length > 0
+            ? [NSString stringWithFormat:GHL(@"Лимит запросов GitHub исчерпан. Он обновится в %@."), when]
+            : GHL(@"Лимит запросов GitHub исчерпан. Попробуйте позже.");
+    } else {
+        message = when.length > 0
+            ? [NSString stringWithFormat:GHL(@"Без входа GitHub даёт 60 запросов в час, и они закончились. Лимит обновится в %@. Войдите в аккаунт в настройках, чтобы получить 5000 запросов в час."), when]
+            : GHL(@"Без входа GitHub даёт 60 запросов в час, и они закончились. Войдите в аккаунт в настройках, чтобы получить 5000 запросов в час.");
+    }
+    return [NSError errorWithDomain:@"GHAPIClient"
+                               code:response.statusCode
+                           userInfo:@{NSLocalizedDescriptionKey: message, @"GHRateLimited": @YES}];
+}
+
 - (void)getJSONFromPath:(NSString *)path
                  accept:(NSString *)accept
              revalidate:(BOOL)revalidate
@@ -108,6 +151,24 @@ static NSString *GHAPICacheBasePath(NSString *urlString, NSString *accept, NSStr
         }
     }
     BOOL conditional = ([request valueForHTTPHeaderField:@"If-None-Match"] != nil);
+
+    if (conditional && token.length == 0) {
+        NSDate *saved = [[NSFileManager defaultManager] attributesOfItemAtPath:bodyPath error:NULL][NSFileModificationDate];
+        NSTimeInterval age = saved ? -[saved timeIntervalSinceNow] : -1;
+        if (age >= 0 && age < kGHAnonymousCacheLifetime) {
+            [GHAPIResponseQueue() addOperationWithBlock:^{
+                NSData *cached = [NSData dataWithContentsOfFile:bodyPath];
+                id jsonObject = cached.length > 0 ? [GHJSONSerialization JSONObjectWithData:cached options:0 error:nil] : nil;
+                if (jsonObject == nil) {
+                    [[NSFileManager defaultManager] removeItemAtPath:bodyPath error:NULL];
+                    [self getJSONFromPath:path accept:accept revalidate:NO completion:mainCompletion];
+                    return;
+                }
+                if (mainCompletion) mainCompletion(jsonObject, nil);
+            }];
+            return;
+        }
+    }
 
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
@@ -140,6 +201,14 @@ static NSString *GHAPICacheBasePath(NSString *urlString, NSString *accept, NSStr
                     [etag writeToFile:etagPath atomically:YES encoding:NSUTF8StringEncoding error:NULL];
                 }
             }
+        }
+
+        if (GHAPIIsRateLimited(httpResponse)) {
+            // Out of requests: an older saved answer is better than an error.
+            NSData *cached = [NSData dataWithContentsOfFile:bodyPath];
+            id staleObject = cached.length > 0 ? [GHJSONSerialization JSONObjectWithData:cached options:0 error:nil] : nil;
+            if (mainCompletion) mainCompletion(staleObject, staleObject ? nil : GHAPIRateLimitError(httpResponse, token.length > 0));
+            return;
         }
 
         if (httpResponse.statusCode >= 400) {
@@ -442,6 +511,9 @@ const NSInteger GHAPIListPageSize = 50;
 }
 
 - (NSError *)errorForHTTPResponse:(NSHTTPURLResponse *)httpResponse data:(NSData *)data {
+    if (GHAPIIsRateLimited(httpResponse)) {
+        return GHAPIRateLimitError(httpResponse, [GHAuthManager sharedManager].accessToken.length > 0);
+    }
     NSString *githubMessage = nil;
     NSMutableArray *details = [NSMutableArray array];
     id errorJSON = data.length > 0 ? [GHJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
