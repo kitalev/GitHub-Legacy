@@ -14,7 +14,7 @@
 
 ---
 
-Лёгкий нативный клиент GitHub для iOS 4 и новее: репозитории, README, issues, pull request'ы, коммиты и релизы — без Safari и без официального приложения, которое на старых версиях уже не запустить.
+Лёгкий нативный клиент GitHub для iOS 3.0 и новее: репозитории, README, issues, pull request'ы, коммиты и релизы — без Safari и без официального приложения, которое на старых версиях уже не запустить.
 
 ## Возможности
 
@@ -96,7 +96,7 @@ export THEOS=/opt/theos
 - `iPhoneOS9.3.sdk` в `$THEOS/sdks/` — Makefile собирает с ним и сам делает из него копию с поддержкой `armv6`;
 - `plistutil` (`sudo apt install libplist-utils`) — для перевода `Info.plist` в бинарный формат и смены идентификатора `.ipa`.
 
-`MinimumOSVersion` в `Info.plist` ограничивает приложение устройствами с iOS 4+ во время выполнения.
+`MinimumOSVersion` в `Info.plist` ограничивает приложение устройствами с iOS 3.0+ во время выполнения.
 
 ```bash
 # rootful .deb (iphoneos-arm: armv6 + armv7 + arm64)

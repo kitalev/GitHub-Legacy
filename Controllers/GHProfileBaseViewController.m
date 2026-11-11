@@ -10,6 +10,7 @@
 #import "GHURLRouter.h"
 #import "GHProfileHeaderView.h"
 #import "GHPinnedReposCell.h"
+#import "GHContributionsCell.h"
 #import "RepoOverviewViewController.h"
 #import "ProfileRepoListViewController.h"
 #import "GHUserListViewController.h"
@@ -17,6 +18,34 @@
 
 static NSString * const kGHProfilePinnedCellID = @"GHProfilePinnedCell";
 static NSString * const kGHProfileMenuCellID = @"GHProfileMenuCell";
+static NSString * const kGHProfileGraphCellID = @"GHProfileGraphCell";
+static NSString * const kGHProfileActivityCellID = @"GHProfileActivityCell";
+
+typedef NS_ENUM(NSInteger, GHProfileSectionKind) {
+    GHProfileSectionPinned = 0,
+    GHProfileSectionMenu,
+    GHProfileSectionGraph,
+    GHProfileSectionActivity
+};
+
+static BOOL GHProfileRussian(void) {
+    return [[GHLocalization sharedManager].languageCode isEqualToString:@"ru"];
+}
+
+// "3 commits" / "3 коммита": English has two forms, Russian three.
+static NSString *GHProfileCount(NSInteger count, NSString *enOne, NSString *enMany, NSString *ruOne, NSString *ruFew, NSString *ruMany) {
+    NSString *word;
+    if (GHProfileRussian()) {
+        NSInteger tens = labs(count) % 100, ones = labs(count) % 10;
+        if (tens >= 11 && tens <= 14) word = ruMany;
+        else if (ones == 1) word = ruOne;
+        else if (ones >= 2 && ones <= 4) word = ruFew;
+        else word = ruMany;
+    } else {
+        word = labs(count) == 1 ? enOne : enMany;
+    }
+    return [NSString stringWithFormat:@"%ld %@", (long)count, word];
+}
 
 typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
     GHProfileMenuRowRepositories = 0,
@@ -27,6 +56,11 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
 
 @interface GHProfileBaseViewController ()
 @property (nonatomic, copy) NSString *extrasLogin;
+@property (nonatomic, copy) NSArray *contributionWeeks;
+@property (nonatomic, assign) NSInteger contributionTotal;
+@property (nonatomic, copy) NSArray *activityItems;
+@property (nonatomic, assign) NSInteger activityMonth;
+@property (nonatomic, assign) NSInteger activityYear;
 @end
 
 @implementation GHProfileBaseViewController
@@ -133,6 +167,9 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
     self.extrasLogin = login;
     self.headerView.socialAccounts = nil;
     self.headerView.statusInfo = nil;
+    self.contributionWeeks = nil;
+    self.activityItems = nil;
+    [self fetchContributionsForLogin:login];
 
     NSString *escaped = [[login stringByReplacingOccurrencesOfString:@"\\" withString:@""] stringByReplacingOccurrencesOfString:@"\"" withString:@""];
     NSString *currentLogin = [GHAuthManager sharedManager].currentUserLogin;
@@ -163,6 +200,118 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
     [[GHAPIClient sharedClient] graphQLQuery:socialQuery completion:^(id jsonObject, NSError *error) {
         handle(jsonObject, error, NO);
     }];
+}
+
+#pragma mark - Contributions
+
+- (void)fetchContributionsForLogin:(NSString *)login {
+    NSString *escaped = [[login stringByReplacingOccurrencesOfString:@"\\" withString:@""] stringByReplacingOccurrencesOfString:@"\"" withString:@""];
+
+    NSCalendar *calendar = [[NSCalendar alloc] initWithCalendarIdentifier:NSGregorianCalendar];
+    calendar.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+    NSDateComponents *today = [calendar components:NSYearCalendarUnit | NSMonthCalendarUnit fromDate:[NSDate date]];
+    NSInteger year = today.year, month = today.month;
+    NSString *monthStart = [NSString stringWithFormat:@"%04ld-%02ld-01T00:00:00Z", (long)year, (long)month];
+
+    NSString *query = [NSString stringWithFormat:
+        @"{u:user(login:\"%@\"){"
+         "y:contributionsCollection{contributionCalendar{totalContributions weeks{firstDay contributionDays{contributionLevel weekday}}}}"
+         "m:contributionsCollection(from:\"%@\"){restrictedContributionsCount totalCommitContributions totalRepositoriesWithContributedCommits "
+         "totalIssueContributions totalPullRequestContributions totalPullRequestReviewContributions totalRepositoryContributions "
+         "commitContributionsByRepository(maxRepositories:10){repository{nameWithOwner} contributions{totalCount}}}"
+         "}}", escaped, monthStart];
+
+    __weak typeof(self) weakSelf = self;
+    [[GHAPIClient sharedClient] graphQLQuery:query completion:^(id jsonObject, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || error || ![login isEqualToString:[strongSelf profileLogin]]) return;
+        NSDictionary *data = [strongSelf dictionaryIn:jsonObject forKey:@"data"] ?: ([jsonObject isKindOfClass:[NSDictionary class]] ? jsonObject : nil);
+        NSDictionary *user = [strongSelf dictionaryIn:data forKey:@"u"];
+        NSDictionary *calendarInfo = [strongSelf dictionaryIn:[strongSelf dictionaryIn:user forKey:@"y"] forKey:@"contributionCalendar"];
+        id weeks = calendarInfo[@"weeks"];
+        if (![weeks isKindOfClass:[NSArray class]] || [weeks count] == 0) return;
+
+        strongSelf.contributionWeeks = weeks;
+        strongSelf.contributionTotal = [[strongSelf numberIn:calendarInfo forKey:@"totalContributions"] integerValue];
+        strongSelf.activityYear = year;
+        strongSelf.activityMonth = month;
+        strongSelf.activityItems = [strongSelf activityItemsFromCollection:[strongSelf dictionaryIn:user forKey:@"m"]];
+        [strongSelf.tableView reloadData];
+    }];
+}
+
+- (NSArray *)activityItemsFromCollection:(NSDictionary *)collection {
+    NSMutableArray *items = [NSMutableArray array];
+    BOOL russian = GHProfileRussian();
+
+    NSInteger commits = [[self numberIn:collection forKey:@"totalCommitContributions"] integerValue];
+    NSInteger commitRepos = [[self numberIn:collection forKey:@"totalRepositoriesWithContributedCommits"] integerValue];
+    if (commits > 0) {
+        NSString *commitText = GHProfileCount(commits, @"commit", @"commits", @"коммит", @"коммита", @"коммитов");
+        NSString *repoText = GHProfileCount(commitRepos, @"repository", @"repositories", @"репозитории", @"репозиториях", @"репозиториях");
+        [items addObject:@{@"icon": @"commit",
+                           @"text": [NSString stringWithFormat:(russian ? @"%@ в %@" : @"Created %@ in %@"), commitText, repoText]}];
+        id byRepo = collection[@"commitContributionsByRepository"];
+        if ([byRepo isKindOfClass:[NSArray class]]) {
+            for (id entry in byRepo) {
+                NSString *name = [self stringIn:[self dictionaryIn:entry forKey:@"repository"] forKey:@"nameWithOwner"];
+                NSInteger count = [[self numberIn:[self dictionaryIn:entry forKey:@"contributions"] forKey:@"totalCount"] integerValue];
+                if (name.length == 0) continue;
+                [items addObject:@{@"icon": @"repo", @"text": name, @"repo": name,
+                                   @"detail": GHProfileCount(count, @"commit", @"commits", @"коммит", @"коммита", @"коммитов")}];
+            }
+        }
+    }
+
+    NSInteger created = [[self numberIn:collection forKey:@"totalRepositoryContributions"] integerValue];
+    if (created > 0) {
+        NSString *text = GHProfileCount(created, @"repository", @"repositories", @"репозиторий", @"репозитория", @"репозиториев");
+        [items addObject:@{@"icon": @"repo", @"text": [NSString stringWithFormat:(russian ? @"Создано: %@" : @"Created %@"), text]}];
+    }
+    NSInteger pulls = [[self numberIn:collection forKey:@"totalPullRequestContributions"] integerValue];
+    if (pulls > 0) {
+        NSString *text = GHProfileCount(pulls, @"pull request", @"pull requests", @"pull request", @"pull request'а", @"pull request'ов");
+        [items addObject:@{@"icon": @"pull", @"text": [NSString stringWithFormat:(russian ? @"Открыто: %@" : @"Opened %@"), text]}];
+    }
+    NSInteger issues = [[self numberIn:collection forKey:@"totalIssueContributions"] integerValue];
+    if (issues > 0) {
+        NSString *text = GHProfileCount(issues, @"issue", @"issues", @"issue", @"issue", @"issue");
+        [items addObject:@{@"icon": @"issue", @"text": [NSString stringWithFormat:(russian ? @"Открыто: %@" : @"Opened %@"), text]}];
+    }
+    NSInteger reviews = [[self numberIn:collection forKey:@"totalPullRequestReviewContributions"] integerValue];
+    if (reviews > 0) {
+        NSString *text = GHProfileCount(reviews, @"pull request", @"pull requests", @"pull request", @"pull request'а", @"pull request'ов");
+        [items addObject:@{@"icon": @"review", @"text": [NSString stringWithFormat:(russian ? @"Проверено: %@" : @"Reviewed %@"), text]}];
+    }
+    NSInteger restricted = [[self numberIn:collection forKey:@"restrictedContributionsCount"] integerValue];
+    if (restricted > 0) {
+        NSString *text = GHProfileCount(restricted, @"contribution", @"contributions", @"вклад", @"вклада", @"вкладов");
+        [items addObject:@{@"icon": @"private",
+                           @"text": [NSString stringWithFormat:(russian ? @"%@ в приватных репозиториях" : @"%@ in private repositories"), text]}];
+    }
+    if (items.count == 0) {
+        [items addObject:@{@"icon": @"none", @"text": russian ? @"В этом месяце активности нет" : @"No activity this month"}];
+    }
+    return items;
+}
+
+- (NSString *)activityMonthTitle {
+    NSArray *names = GHProfileRussian()
+        ? @[@"Январь", @"Февраль", @"Март", @"Апрель", @"Май", @"Июнь", @"Июль", @"Август", @"Сентябрь", @"Октябрь", @"Ноябрь", @"Декабрь"]
+        : @[@"January", @"February", @"March", @"April", @"May", @"June", @"July", @"August", @"September", @"October", @"November", @"December"];
+    if (self.activityMonth < 1 || self.activityMonth > 12) return @"";
+    return [NSString stringWithFormat:@"%@ %ld", names[self.activityMonth - 1], (long)self.activityYear];
+}
+
+- (UIImage *)activityIconForKind:(NSString *)kind {
+    UIColor *color = GHSecondaryTextColor();
+    if ([kind isEqualToString:@"commit"]) return [GHIconRenderer commitIconWithColor:color size:20];
+    if ([kind isEqualToString:@"repo"]) return [GHIconRenderer repoIconWithColor:color size:20];
+    if ([kind isEqualToString:@"pull"]) return [GHIconRenderer pullRequestIconWithColor:color size:20];
+    if ([kind isEqualToString:@"issue"]) return [GHIconRenderer issueOpenIconWithColor:color size:20];
+    if ([kind isEqualToString:@"review"]) return [GHIconRenderer commentIconWithColor:color size:20];
+    if ([kind isEqualToString:@"private"]) return [GHIconRenderer keyIconWithColor:color size:20];
+    return [GHIconRenderer calendarIconWithColor:color size:20];
 }
 
 - (void)viewDidLayoutSubviews {
@@ -375,8 +524,44 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
     return self.pinnedRepos.count > 0;
 }
 
+- (BOOL)hasContributionSections {
+    return self.contributionWeeks.count > 0;
+}
+
+- (GHProfileSectionKind)kindOfSection:(NSInteger)section {
+    if (![self hasPinnedSection]) section += 1;
+    return (GHProfileSectionKind)section;
+}
+
 - (BOOL)isPinnedSection:(NSInteger)section {
-    return [self hasPinnedSection] && section == 0;
+    return [self kindOfSection:section] == GHProfileSectionPinned;
+}
+
+- (UIView *)titledSectionHeaderWithTitle:(NSString *)title subtitle:(NSString *)subtitle {
+    CGFloat height = subtitle.length > 0 ? 58 : 40;
+    UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, height)];
+    container.backgroundColor = [UIColor clearColor];
+    container.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(16, 10, container.bounds.size.width - 32, 24)];
+    label.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    label.backgroundColor = [UIColor clearColor];
+    label.font = [UIFont boldSystemFontOfSize:18];
+    label.adjustsFontSizeToFitWidth = YES;
+    label.textColor = GHPrimaryTextColor();
+    label.text = title;
+    [container addSubview:label];
+
+    if (subtitle.length > 0) {
+        UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(16, 34, container.bounds.size.width - 32, 18)];
+        sub.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+        sub.backgroundColor = [UIColor clearColor];
+        sub.font = [UIFont systemFontOfSize:14];
+        sub.textColor = GHSecondaryTextColor();
+        sub.text = subtitle;
+        [container addSubview:sub];
+    }
+    return container;
 }
 
 - (UIView *)pinnedSectionHeaderView {
@@ -402,27 +587,54 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     if (![self showsProfileContent]) return 0;
-    return [self hasPinnedSection] ? 2 : 1;
+    return ([self hasPinnedSection] ? 2 : 1) + ([self hasContributionSections] ? 2 : 0);
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if ([self isPinnedSection:section]) return 1;
-    return GHProfileMenuRowCount;
+    switch ([self kindOfSection:section]) {
+        case GHProfileSectionPinned: return 1;
+        case GHProfileSectionGraph: return 1;
+        case GHProfileSectionActivity: return (NSInteger)self.activityItems.count;
+        default: return GHProfileMenuRowCount;
+    }
 }
 
 - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
-    if ([self isPinnedSection:section]) return [self pinnedSectionHeaderView];
-    return GHThemedSectionHeaderView(nil);
+    switch ([self kindOfSection:section]) {
+        case GHProfileSectionPinned:
+            return [self pinnedSectionHeaderView];
+        case GHProfileSectionGraph: {
+            NSString *count = GHProfileCount(self.contributionTotal, @"contribution", @"contributions", @"вклад", @"вклада", @"вкладов");
+            NSString *title = [NSString stringWithFormat:(GHProfileRussian() ? @"%@ за последний год" : @"%@ in the last year"), count];
+            return [self titledSectionHeaderWithTitle:title subtitle:nil];
+        }
+        case GHProfileSectionActivity:
+            return [self titledSectionHeaderWithTitle:(GHProfileRussian() ? @"Активность" : @"Contribution activity")
+                                             subtitle:[self activityMonthTitle]];
+        default:
+            return GHThemedSectionHeaderView(nil);
+    }
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
-    if ([self isPinnedSection:section]) return 40;
-    return GHThemedSectionHeaderHeight(nil);
+    switch ([self kindOfSection:section]) {
+        case GHProfileSectionPinned:
+        case GHProfileSectionGraph:
+            return 40;
+        case GHProfileSectionActivity:
+            return 58;
+        default:
+            return GHThemedSectionHeaderHeight(nil);
+    }
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if ([self isPinnedSection:indexPath.section]) return [GHPinnedReposCell cellHeight];
-    return 50;
+    switch ([self kindOfSection:indexPath.section]) {
+        case GHProfileSectionPinned: return [GHPinnedReposCell cellHeight];
+        case GHProfileSectionGraph: return [GHContributionsCell cellHeight];
+        case GHProfileSectionActivity: return 44;
+        default: return 50;
+    }
 }
 
 - (UIImage *)menuIconForRow:(GHProfileMenuRow)row {
@@ -454,6 +666,45 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
             [weakSelf openRepo:repo];
         };
         [cell configureWithRepos:self.pinnedRepos];
+        return cell;
+    }
+
+    GHProfileSectionKind kind = [self kindOfSection:indexPath.section];
+    if (kind == GHProfileSectionGraph) {
+        GHContributionsCell *cell = [tableView dequeueReusableCellWithIdentifier:kGHProfileGraphCellID];
+        if (!cell) {
+            cell = [[GHContributionsCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:kGHProfileGraphCellID];
+        }
+        [cell configureWithWeeks:self.contributionWeeks];
+        return cell;
+    }
+    if (kind == GHProfileSectionActivity) {
+        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:kGHProfileActivityCellID];
+        if (!cell) {
+            cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:kGHProfileActivityCellID];
+            cell.textLabel.backgroundColor = [UIColor clearColor];
+            cell.detailTextLabel.backgroundColor = [UIColor clearColor];
+            cell.textLabel.adjustsFontSizeToFitWidth = YES;
+            cell.textLabel.minimumFontSize = 11;
+        }
+        NSDictionary *item = (NSUInteger)indexPath.row < self.activityItems.count ? self.activityItems[indexPath.row] : nil;
+        BOOL isRepo = item[@"repo"] != nil;
+        cell.backgroundColor = GHCellBackgroundColor();
+        cell.textLabel.font = isRepo ? [UIFont systemFontOfSize:15] : [UIFont boldSystemFontOfSize:15];
+        cell.textLabel.textColor = isRepo ? GHAccentColor() : GHPrimaryTextColor();
+        cell.textLabel.text = item[@"text"];
+        cell.detailTextLabel.font = [UIFont systemFontOfSize:14];
+        cell.detailTextLabel.textColor = GHSecondaryTextColor();
+        cell.detailTextLabel.text = item[@"detail"];
+        cell.imageView.image = [self activityIconForKind:item[@"icon"]];
+        cell.indentationLevel = isRepo ? 1 : 0;
+        cell.selectionStyle = isRepo ? UITableViewCellSelectionStyleBlue : UITableViewCellSelectionStyleNone;
+        if (isRepo) {
+            GHApplyDisclosureIndicator(cell);
+        } else {
+            cell.accessoryView = nil;
+            cell.accessoryType = UITableViewCellAccessoryNone;
+        }
         return cell;
     }
 
@@ -497,7 +748,16 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if ([self isPinnedSection:indexPath.section]) return;
+    GHProfileSectionKind kind = [self kindOfSection:indexPath.section];
+    if (kind == GHProfileSectionPinned || kind == GHProfileSectionGraph) return;
+    if (kind == GHProfileSectionActivity) {
+        NSDictionary *item = (NSUInteger)indexPath.row < self.activityItems.count ? self.activityItems[indexPath.row] : nil;
+        NSString *repo = item[@"repo"];
+        if (repo.length == 0) return;
+        NSURL *url = [NSURL URLWithString:[@"https://github.com/" stringByAppendingString:repo]];
+        if (url) [GHURLRouter routeGitHubURL:url fromViewController:self];
+        return;
+    }
 
     switch (indexPath.row) {
         case GHProfileMenuRowRepositories: {

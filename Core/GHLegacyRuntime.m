@@ -2,6 +2,8 @@
 #import <objc/runtime.h>
 #import <mach-o/dyld.h>
 #import <mach-o/loader.h>
+#import <mach-o/nlist.h>
+#import <mach-o/reloc.h>
 #import <mach/mach_time.h>
 #import <libkern/OSAtomic.h>
 #import <dlfcn.h>
@@ -545,6 +547,71 @@ static void GHWalkBindOpcodes(const GHImageLayout *layout, const uint8_t *p, con
     }
 }
 
+#ifndef __LP64__
+
+// iOS 3.0's dyld has no LC_DYLD_INFO, so the 32-bit slices use the classic format:
+// imports live in the indirect symbol table (pointer sections) and in external
+// relocations (pointers anywhere else in __DATA, such as class references).
+static void GHRebindClassicSlot(uintptr_t *slot, const struct nlist *symbols, uint32_t symbolCount,
+                                const char *strings, uint32_t symbolIndex) {
+    if (symbolIndex >= symbolCount) return;
+    GHRebindEntry *entry = GHRebindEntryForSymbol(strings + symbols[symbolIndex].n_un.n_strx);
+    if (entry == NULL || !GHSymbolNeedsReplacement(entry)) return;
+    *slot = (uintptr_t)entry->replacement;
+    gGHReboundSlots++;
+}
+
+static void GHRebindClassicImage(const struct mach_header *header, intptr_t slide, const uint8_t *linkeditBase) {
+    const struct symtab_command *symtab = NULL;
+    const struct dysymtab_command *dysymtab = NULL;
+    const uint8_t *command = (const uint8_t *)header + sizeof(struct mach_header);
+    for (uint32_t i = 0; i < header->ncmds; i++) {
+        const struct load_command *lc = (const struct load_command *)command;
+        if (lc->cmd == LC_SYMTAB) symtab = (const struct symtab_command *)lc;
+        if (lc->cmd == LC_DYSYMTAB) dysymtab = (const struct dysymtab_command *)lc;
+        command += lc->cmdsize;
+    }
+    if (symtab == NULL || dysymtab == NULL) return;
+
+    const struct nlist *symbols = (const struct nlist *)(linkeditBase + symtab->symoff);
+    const char *strings = (const char *)(linkeditBase + symtab->stroff);
+    const uint32_t *indirect = (const uint32_t *)(linkeditBase + dysymtab->indirectsymoff);
+
+    command = (const uint8_t *)header + sizeof(struct mach_header);
+    for (uint32_t i = 0; i < header->ncmds; i++) {
+        const struct load_command *lc = (const struct load_command *)command;
+        if (lc->cmd == LC_SEGMENT) {
+            const struct segment_command *seg = (const struct segment_command *)lc;
+            const struct section *sect = (const struct section *)(seg + 1);
+            for (uint32_t j = 0; j < seg->nsects; j++, sect++) {
+                uint32_t type = sect->flags & SECTION_TYPE;
+                if (type != S_LAZY_SYMBOL_POINTERS && type != S_NON_LAZY_SYMBOL_POINTERS) continue;
+                uintptr_t *slots = (uintptr_t *)(sect->addr + slide);
+                uint32_t count = sect->size / sizeof(uintptr_t);
+                for (uint32_t k = 0; k < count; k++) {
+                    uint32_t index = sect->reserved1 + k;
+                    if (index >= dysymtab->nindirectsyms) break;
+                    uint32_t symbolIndex = indirect[index];
+                    if (symbolIndex & (INDIRECT_SYMBOL_LOCAL | INDIRECT_SYMBOL_ABS)) continue;
+                    GHRebindClassicSlot(&slots[k], symbols, symtab->nsyms, strings, symbolIndex);
+                }
+            }
+        }
+        command += lc->cmdsize;
+    }
+
+    // For a non-split 32-bit image r_address is relative to the first segment (__PAGEZERO, vmaddr 0).
+    const struct relocation_info *relocs = (const struct relocation_info *)(linkeditBase + dysymtab->extreloff);
+    for (uint32_t i = 0; i < dysymtab->nextrel; i++) {
+        const struct relocation_info *reloc = &relocs[i];
+        if ((uint32_t)reloc->r_address & R_SCATTERED) continue;
+        if (!reloc->r_extern || reloc->r_pcrel || reloc->r_length != 2 || reloc->r_type != 0) continue;
+        GHRebindClassicSlot((uintptr_t *)((uintptr_t)reloc->r_address + slide), symbols, symtab->nsyms, strings, reloc->r_symbolnum);
+    }
+}
+
+#endif
+
 static void GHRebindMainImage(void) {
     Dl_info info;
     if (!dladdr((const void *)&GHRebindMainImage, &info) || info.dli_fbase == NULL) return;
@@ -577,8 +644,14 @@ static void GHRebindMainImage(void) {
         }
         command += lc->cmdsize;
     }
-    if (dyldInfo == NULL || linkeditBase == NULL) return;
+    if (linkeditBase == NULL) return;
     linkeditBase += layout.slide;
+    if (dyldInfo == NULL) {
+#ifndef __LP64__
+        GHRebindClassicImage(header, layout.slide, linkeditBase);
+#endif
+        return;
+    }
 
     if (dyldInfo->bind_size > 0) {
         const uint8_t *start = linkeditBase + dyldInfo->bind_off;

@@ -225,7 +225,8 @@ static NSDictionary *GHTranslations(void) {
             @"Шаги": @"Steps",
             @"В этом запуске нет шагов": @"This job has no steps",
             @"Меню": @"Menu",
-            @"Нажмите на телефоне число %@": @"Tap %@ on your phone",
+            @"Откройте уведомление Google на телефоне и нажмите это число.": @"Open the Google prompt on your phone and tap this number.",
+            @"Ждём подтверждения на телефоне…": @"Waiting for you to confirm on the phone…",
             @"Выйти": @"Sign Out",
             @"Удалить": @"Delete",
             @"Очистить": @"Clear",
@@ -253,8 +254,8 @@ static NSDictionary *GHTranslations(void) {
             @"Не удалось войти — проверьте правильность токена и его срок действия.":
                 @"Couldn't sign in — check that the token is correct and hasn't expired.",
             @"GitHub Legacy": @"GitHub Legacy",
-            @"Лёгкий нативный клиент GitHub для iOS 4 и новее: репозитории, README на нескольких языках, issues, pull request'ы, коммиты и релизы — без Safari и без официального приложения, которое на старых версиях уже не запустить.\n\nmade by kitalev":
-                @"A lightweight native GitHub client for iOS 4 and later: repositories, README in multiple languages, issues, pull requests, commits, and releases — without Safari, and without the official app, which no longer runs on older versions.\n\nmade by kitalev",
+            @"Лёгкий нативный клиент GitHub для iOS 3 и новее: репозитории, README на нескольких языках, issues, pull request'ы, коммиты и релизы — без Safari и без официального приложения, которое на старых версиях уже не запустить.\n\nmade by kitalev":
+                @"A lightweight native GitHub client for iOS 3 and later: repositories, README in multiple languages, issues, pull requests, commits, and releases — without Safari, and without the official app, which no longer runs on older versions.\n\nmade by kitalev",
 
             @"GitHub Search": @"GitHub Search",
             @"Search": @"Search",

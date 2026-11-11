@@ -14,7 +14,7 @@
 
 ---
 
-A lightweight native GitHub client for iOS 4 and newer: repositories, READMEs, issues, pull requests, commits, and releases — without Safari, and without the official app, which no longer runs on older versions.
+A lightweight native GitHub client for iOS 3.0 and newer: repositories, READMEs, issues, pull requests, commits, and releases — without Safari, and without the official app, which no longer runs on older versions.
 
 ## Features
 
@@ -96,7 +96,7 @@ You'll also need:
 - `iPhoneOS9.3.sdk` under `$THEOS/sdks/` — the Makefile builds against it and derives an `armv6`-capable copy from it automatically;
 - `plistutil` (`sudo apt install libplist-utils`) to convert `Info.plist` to binary and set the `.ipa` bundle ID.
 
-`MinimumOSVersion` in `Info.plist` restricts the app to iOS 4+ at runtime.
+`MinimumOSVersion` in `Info.plist` restricts the app to iOS 3.0+ at runtime.
 
 ```bash
 # rootful .deb (iphoneos-arm: armv6 + armv7 + arm64)

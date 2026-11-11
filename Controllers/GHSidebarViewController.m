@@ -223,14 +223,23 @@ static BOOL GHSidebarFlatBars(void) {
     [self applyState];
 }
 
+- (BOOL)legacySplitCanHideInLandscape {
+    return [[[UIDevice currentDevice] systemVersion] floatValue] >= 5.0f;
+}
+
 - (void)reevaluateLegacySplit {
     GHSplitViewController *split = self.splitController;
+    if ([self.masterPopover respondsToSelector:@selector(isPopoverVisible)] && [self.masterPopover isPopoverVisible]) {
+        [self.masterPopover dismissPopoverAnimated:NO];
+    }
+    // Pre-iOS 8 split views only re-ask the delegate whether to hide the master when a
+    // rotation starts, so a rotation to the current orientation is announced. It is not
+    // closed with didRotate: with that call the sidebar could be hidden but not shown again.
     split.delegate = nil;
     split.delegate = self;
-    UIInterfaceOrientation orientation = [UIApplication sharedApplication].statusBarOrientation;
-    [split willRotateToInterfaceOrientation:orientation duration:0];
     [split.view setNeedsLayout];
-    [split didRotateFromInterfaceOrientation:orientation];
+    [split willRotateToInterfaceOrientation:[UIApplication sharedApplication].statusBarOrientation duration:0];
+    [split.view layoutIfNeeded];
 }
 
 - (void)toggleSidebar {
@@ -256,7 +265,7 @@ static BOOL GHSidebarFlatBars(void) {
 
     BOOL landscape = UIInterfaceOrientationIsLandscape([UIApplication sharedApplication].statusBarOrientation);
     if (self.systemMenuItem == nil) {
-        if (!landscape) return;
+        if (!landscape || ![self legacySplitCanHideInLandscape]) return;
         self.hiddenInLandscape = YES;
         [self reevaluateLegacySplit];
         return;

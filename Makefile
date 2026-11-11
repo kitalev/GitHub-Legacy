@@ -25,13 +25,20 @@ endif
 LEGACY_ARCH_TARGET = $(if $(filter arm64 arm64e,$(THEOS_CURRENT_ARCH)),-target $(THEOS_CURRENT_ARCH)-apple-ios5.0)
 LEGACY_ARCH_CFLAGS = $(LEGACY_ARCH_TARGET) $(if $(filter armv6,$(THEOS_CURRENT_ARCH)),-isysroot $(ARMV6_SDK) -marm)
 LEGACY_ARCH_LDFLAGS = $(LEGACY_ARCH_TARGET) $(if $(filter armv6,$(THEOS_CURRENT_ARCH)),-isysroot $(ARMV6_SDK) -F$(ARMV6_SDK)/VendorFrameworks)
+# iOS 3.0: its dyld only reads the classic (pre-LC_DYLD_INFO) link format, which ld selects
+# for a 3.0 deployment target. Compiling still targets 3.1, the first release clang emits
+# weak class references for; without them every class newer than the device stops the launch.
+# Fortify and stack-protector helpers are left out of the 32-bit slices.
 APP_IOS3_TARGET = $(if $(filter armv6 armv7,$(THEOS_CURRENT_ARCH)),-target $(THEOS_CURRENT_ARCH)-apple-ios3.1)
+APP_IOS3_LDTARGET = $(if $(filter armv6 armv7,$(THEOS_CURRENT_ARCH)),-target $(THEOS_CURRENT_ARCH)-apple-ios3.0)
+APP_IOS3_CFLAGS = $(if $(filter armv6 armv7,$(THEOS_CURRENT_ARCH)),-D_FORTIFY_SOURCE=0 -fno-stack-protector)
+ASSOCIATION_CFLAGS = -include $(CURDIR)/Core/GHLegacyAssociation.h
 
 include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME = GitHubLegacy
 
-GitHubLegacy_FILES = Core/GHLegacyRuntime.m Core/GHLegacyiOS3.m Core/GHLegacyRegex.m Core/GHLegacyBezierPath.m \
+GitHubLegacy_FILES = Core/GHLegacyRuntime.m Core/GHLegacyDyldGlue.m Core/GHLegacyAssociation.m Core/GHLegacyiOS3.m Core/GHLegacyRegex.m Core/GHLegacyBezierPath.m \
 	main.m AppDelegate.m Core/GHLegacyStart.m \
 	Core/GHTrendingClient.m \
 	Controllers/ExploreViewController.m \
@@ -73,6 +80,7 @@ GitHubLegacy_FILES = Core/GHLegacyRuntime.m Core/GHLegacyiOS3.m Core/GHLegacyReg
 	Core/GHTimelineRenderer.m \
 	Controllers/GHProfileBaseViewController.m \
 	Cells/GHPinnedReposCell.m \
+	Cells/GHContributionsCell.m \
 	Core/GHMarkdownRenderer.m \
 	Core/DownloadManager.m \
 	Controllers/SettingsViewController.m \
@@ -101,14 +109,15 @@ GitHubLegacy_FILES = Core/GHLegacyRuntime.m Core/GHLegacyiOS3.m Core/GHLegacyReg
 	Controllers/LanguageViewController.m
 
 GitHubLegacy_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore
-GitHubLegacy_CFLAGS = -fobjc-arc -fobjc-runtime=ios-5.0 -Iinclude -IControllers -ICells -ICore $(LEGACY_ARCH_CFLAGS) $(APP_IOS3_TARGET)
-GitHubLegacy_LDFLAGS = $(LEGACY_ARCH_LDFLAGS) $(APP_IOS3_TARGET)
+GitHubLegacy_CFLAGS = -fobjc-arc -fobjc-runtime=ios-5.0 -Iinclude -IControllers -ICells -ICore $(LEGACY_ARCH_CFLAGS) $(APP_IOS3_TARGET) $(APP_IOS3_CFLAGS) $(ASSOCIATION_CFLAGS)
+GitHubLegacy_LDFLAGS = $(LEGACY_ARCH_LDFLAGS) $(APP_IOS3_LDTARGET)
 Core/GHARCLite.m_CFLAGS = -fno-objc-arc
 Core/GHLegacyPolyfills.m_CFLAGS = -fno-objc-arc
 Core/GHLegacyRuntime.m_CFLAGS = -fno-objc-arc
 Core/GHLegacyiOS3.m_CFLAGS = -fno-objc-arc
 Core/GHLegacyRegex.m_CFLAGS = -fno-objc-arc
 Core/GHLegacyBezierPath.m_CFLAGS = -fno-objc-arc
+Core/GHLegacyAssociation.m_CFLAGS = -fno-objc-arc
 ifneq ($(PACKAGE_FORMAT),ipa)
 GitHubLegacy_CODESIGN_FLAGS = -Sentitlements.plist
 endif
@@ -116,10 +125,10 @@ endif
 include $(THEOS_MAKE_PATH)/application.mk
 
 TWEAK_NAME = GitHubLegacySafariRedirect
-GitHubLegacySafariRedirect_FILES = Tweak/Tweak.xm Core/GHARCLite.m
+GitHubLegacySafariRedirect_FILES = Tweak/Tweak.xm Core/GHARCLite.m Core/GHLegacyAssociation.m Core/GHLegacyDyldGlue.m
 GitHubLegacySafariRedirect_FRAMEWORKS = UIKit
-GitHubLegacySafariRedirect_CFLAGS = -fobjc-arc -fobjc-runtime=ios-5.0 -DGH_ARCLITE_NO_BLOCK_IMPORT $(LEGACY_ARCH_CFLAGS) $(APP_IOS3_TARGET)
-GitHubLegacySafariRedirect_LDFLAGS = $(LEGACY_ARCH_LDFLAGS) $(APP_IOS3_TARGET)
+GitHubLegacySafariRedirect_CFLAGS = -fobjc-arc -fobjc-runtime=ios-5.0 -DGH_ARCLITE_NO_BLOCK_IMPORT -DGH_DYLD_GLUE_DYLIB $(LEGACY_ARCH_CFLAGS) $(APP_IOS3_TARGET) $(APP_IOS3_CFLAGS) $(ASSOCIATION_CFLAGS)
+GitHubLegacySafariRedirect_LDFLAGS = $(LEGACY_ARCH_LDFLAGS) $(APP_IOS3_LDTARGET)
 include $(THEOS_MAKE_PATH)/tweak.mk
 
 after-install::

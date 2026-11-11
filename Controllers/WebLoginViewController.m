@@ -93,13 +93,14 @@ static NSString * const kGHWebLoginGoogleAnalyzeScript =
      "function hid(e){for(;e&&e.nodeType==1;e=e.parentNode){if(e.hasAttribute('hidden'))return true;}return false;}"
      "function shown(e){if(!e||hid(e))return false;var s=window.getComputedStyle(e);"
      "return s.display!='none'&&s.visibility!='hidden'&&(e.offsetWidth>0||e.offsetHeight>0);}"
-     "var r={host:location.host,ready:document.readyState,submitted:!!window.__ghSubmitted,heading:'',text:'',errors:[],input:null,password:false,buttons:[]};"
+     "var r={host:location.host,path:location.pathname,ready:document.readyState,submitted:!!window.__ghSubmitted,heading:'',text:'',errors:[],input:null,password:false,buttons:[]};"
      "var h=document.querySelector('h1');if(h&&shown(h))r.heading=txt(h);"
      "var d=document.getElementById('headingSubtext');if(d&&shown(d))r.text=txt(d);"
      "var es=document.querySelectorAll('[aria-live=assertive],[aria-live=polite],.o6cuMc,.Ekjuhf,.dEOOab,.LXRPh,.error-msg');"
      "for(var i=0;i<es.length;i++){var t=txt(es[i]);if(t&&shown(es[i])&&r.errors.indexOf(t)<0)r.errors.push(t);}"
      "r.number='';var nm=document.querySelectorAll('samp,strong,b,span,div,figure,p,h2,h3');"
-     "for(var i=0;i<nm.length&&!r.number;i++){var e=nm[i];if(e.children.length)continue;var t=txt(e);"
+     "for(var i=0;i<nm.length&&!r.number;i++){var e=nm[i];if(e.firstElementChild||e.children.length)continue;"
+     "var t=(e.textContent||'').replace(/\\s+/g,'');"
      "if(!/^\\d{1,3}$/.test(t)||!shown(e))continue;var inb=false;"
      "for(var q=e;q&&q.nodeType==1;q=q.parentNode){var qt=q.tagName.toUpperCase();if(qt=='BUTTON'||qt=='A'||q.getAttribute('role')=='button'){inb=true;break;}}"
      "if(!inb)r.number=t;}"
@@ -132,6 +133,12 @@ static NSString * const kGHWebLoginGoogleAnalyzeScript =
      "r.form=!!window.__ghForm;r.formText=window.__ghForm?ftext(window.__ghForm).substring(0,400):'';"
      "return JSON.stringify(r);"
      "})()";
+
+// Cheap page fingerprint: the full analysis walks the whole DOM and is only worth
+// running when this changes.
+static NSString * const kGHWebLoginGoogleFingerprintScript =
+    @"(function(){var b=document.body;return document.readyState+'|'+(window.__ghSubmitted?1:0)+'|'+(window.__ghBtns?1:0)+'|'"
+     "+document.getElementsByTagName('*').length+'|'+(b?(b.textContent||'').length:0)+'|'+location.href;})()";
 
 static NSString * const kGHWebLoginGoogleSubmitScript =
     @"(function(v,bi){window.__ghSubmitted=1;"
@@ -530,6 +537,14 @@ static UIView *GHWebLoginMakeCard(void) {
 @property (nonatomic, assign) NSInteger googlePrimaryIndex;
 @property (nonatomic, assign) NSTimeInterval googleSubmittedAt;
 @property (nonatomic, assign) NSTimeInterval googleLoadingSince;
+@property (nonatomic, copy) NSString *googleFingerprint;
+@property (nonatomic, assign) NSInteger googleIdleTicks;
+@property (nonatomic, copy) NSString *googleNumber;
+@property (nonatomic, assign) BOOL googleAutoContinue;
+@property (nonatomic, assign) NSInteger googleAutoAttempts;
+@property (nonatomic, assign) NSTimeInterval googleNextAutoAt;
+@property (nonatomic, assign) NSTimeInterval googleNumberSeenAt;
+@property (nonatomic, strong) NSMutableSet *googleAutoContinued;
 @end
 
 @implementation WebLoginViewController
@@ -1629,7 +1644,38 @@ static UIView *GHWebLoginMakeCard(void) {
         [self presentGoogleFailure:GHL(@"Google не ответил.")];
         return;
     }
+    if ([self autoContinueGoogleNumberAt:now]) return;
     [self presentGooglePageAllowingGitHub:NO];
+}
+
+// The page Google serves to this browser does not refresh by itself after the number
+// is tapped on the phone: someone has to press its Continue button. Do that periodically.
+- (BOOL)autoContinueGoogleNumberAt:(NSTimeInterval)now {
+    if (self.step != GHWebLoginStepGoogle || self.googleNumber.length == 0 || !self.googleAutoContinue) return NO;
+    self.googleNumberSeenAt = now;
+    if (now < self.googleNextAutoAt || self.webView.isLoading) return NO;
+    if (self.googleAutoAttempts >= 30) {
+        if (self.progressSpinner.isAnimating) {
+            [self.progressSpinner stopAnimating];
+            self.statusLabel.text = nil;
+            [self layoutContent];
+        }
+        return NO;
+    }
+    self.googleAutoAttempts++;
+    self.googleNextAutoAt = now + 4;
+    self.googleSubmittedAt = now;
+    NSString *script = [NSString stringWithFormat:kGHWebLoginGoogleSubmitScript, @"{}", (long)self.googlePrimaryIndex];
+    [self.webView stringByEvaluatingJavaScriptFromString:script];
+    return YES;
+}
+
+- (BOOL)isGoogleContinueTitle:(NSString *)title {
+    NSString *value = [title lowercaseString];
+    for (NSString *word in @[@"continue", @"продолжить", @"next", @"далее"]) {
+        if ([value rangeOfString:word].location != NSNotFound) return YES;
+    }
+    return NO;
 }
 
 - (BOOL)isGoogleNextTitle:(NSString *)title {
@@ -1642,12 +1688,25 @@ static UIView *GHWebLoginMakeCard(void) {
 }
 
 - (void)presentGooglePageAllowingGitHub:(BOOL)allowGitHub {
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+    NSString *fingerprint = [self.webView stringByEvaluatingJavaScriptFromString:kGHWebLoginGoogleFingerprintScript] ?: @"";
+    if ([fingerprint hasPrefix:@"loading|"]) return;
+    if ([fingerprint rangeOfString:@"|1|"].location == [fingerprint rangeOfString:@"|"].location && now - self.googleSubmittedAt < 15) return;
+    if (self.googleSignature != nil && [fingerprint isEqualToString:self.googleFingerprint]) {
+        // Unchanged since the last look; still re-check now and then for in-place updates.
+        self.googleIdleTicks++;
+        if (self.googleIdleTicks % 5 != 0) return;
+    } else {
+        self.googleIdleTicks = 0;
+    }
+    self.googleFingerprint = fingerprint;
+
     NSString *json = [self.webView stringByEvaluatingJavaScriptFromString:[kGHWebLoginJSONPolyfill stringByAppendingString:kGHWebLoginGoogleAnalyzeScript]];
     NSDictionary *page = json.length > 0 ? [GHJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil] : nil;
     if (![page isKindOfClass:[NSDictionary class]]) return;
     if (!allowGitHub && [[GHWebLoginString(page[@"host"]) lowercaseString] isEqualToString:@"github.com"]) return;
     if ([GHWebLoginString(page[@"ready"]) isEqualToString:@"loading"]) return;
-    if ([page[@"submitted"] boolValue] && [NSDate timeIntervalSinceReferenceDate] - self.googleSubmittedAt < 15) return;
+    if ([page[@"submitted"] boolValue] && now - self.googleSubmittedAt < 15) return;
     if ([json isEqualToString:self.googleSignature]) return;
     self.googleSignature = json;
 
@@ -1692,9 +1751,38 @@ static UIView *GHWebLoginMakeCard(void) {
     }
     NSString *message = GHWebLoginString(page[@"text"]);
     if (message.length == 0 && !input && !password) message = GHWebLoginString(page[@"formText"]);
-    if (number.length > 0) {
-        NSString *prompt = [NSString stringWithFormat:GHL(@"Нажмите на телефоне число %@"), number];
-        message = message.length > 0 ? [NSString stringWithFormat:@"%@\n\n%@", prompt, message] : prompt;
+
+    BOOL plain = !input && !password;
+    BOOL continueLike = primaryTitle != nil && (self.googlePrimaryIndex == -2 || [self isGoogleContinueTitle:primaryTitle]);
+    BOOL showsNumber = plain && number.length > 0;
+    NSString *error = errors.count > 0 ? [errors componentsJoinedByString:@"\n"] : nil;
+    if (showsNumber) {
+        if (![number isEqualToString:self.googleNumber]) {
+            self.googleNumber = number;
+            self.googleAutoAttempts = 0;
+            self.googleNextAutoAt = now + 6;
+        }
+        self.googleNumberSeenAt = now;
+        self.googleAutoContinue = continueLike;
+        message = GHL(@"Откройте уведомление Google на телефоне и нажмите это число.");
+        // Pressing Continue before the phone is tapped makes Google complain; that is expected here.
+        if (self.googleAutoAttempts > 0) error = nil;
+    } else {
+        self.googleNumber = nil;
+        self.googleAutoContinue = NO;
+        NSString *path = [GHWebLoginString(page[@"path"]) lowercaseString];
+        BOOL afterNumber = now - self.googleNumberSeenAt < 180;
+        BOOL consent = [path rangeOfString:@"oauth"].location != NSNotFound || [path rangeOfString:@"consent"].location != NSNotFound;
+        if (plain && continueLike && error == nil && (afterNumber || consent)) {
+            // The confirmation page that follows the phone approval only has a Continue button.
+            if (self.googleAutoContinued == nil) self.googleAutoContinued = [NSMutableSet set];
+            NSString *key = [NSString stringWithFormat:@"%@|%@", path, heading];
+            if (![self.googleAutoContinued containsObject:key]) {
+                [self.googleAutoContinued addObject:key];
+                [self submitGoogleWithValues:nil buttonIndex:self.googlePrimaryIndex];
+                return;
+            }
+        }
     }
 
     NSString *placeholder = nil;
@@ -1705,12 +1793,21 @@ static UIView *GHWebLoginMakeCard(void) {
     [self presentStep:GHWebLoginStepGoogle
                 title:heading.length > 0 ? heading : GHL(@"Вход через Google")
               message:message
-                error:errors.count > 0 ? [errors componentsJoinedByString:@"\n"] : nil
+                error:error
            firstField:placeholder
           secondField:password
               primary:primaryTitle
               methods:methods];
     if (input && [GHWebLoginString(input[@"type"]) isEqualToString:@"tel"]) self.firstField.keyboardType = UIKeyboardTypePhonePad;
+    if (showsNumber) {
+        self.digitsLabel.text = number;
+        self.digitsCard.hidden = NO;
+        if (self.googleAutoContinue && self.googleAutoAttempts < 30) {
+            self.statusLabel.text = GHL(@"Ждём подтверждения на телефоне…");
+            [self.progressSpinner startAnimating];
+        }
+        [self layoutContent];
+    }
 }
 
 - (void)submitGoogleWithValues:(NSDictionary *)values buttonIndex:(NSInteger)buttonIndex {

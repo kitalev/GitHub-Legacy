@@ -271,7 +271,113 @@ static UIImage *GHButtonBackgroundImage(UIColor *fill, UIColor *stroke) {
     return [image resizableImageWithCapInsets:UIEdgeInsetsMake(radius, radius, radius, radius)];
 }
 
+static BOOL GHButtonsAreFlat(void) {
+    return [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)];
+}
+
+static UIImage *GHGlossyButtonImage(UIColor *top, UIColor *bottom, UIColor *border, CGFloat highlightAlpha) {
+    CGFloat radius = 8;
+    CGFloat height = 44;
+    CGSize size = CGSizeMake(radius * 2 + 1, height);
+    UIGraphicsBeginImageContextWithOptions(size, NO, 0);
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    CGRect bounds = CGRectMake(0, 0, size.width, size.height);
+
+    [border setFill];
+    [[UIBezierPath bezierPathWithRoundedRect:bounds cornerRadius:radius] fill];
+
+    CGRect inner = CGRectInset(bounds, 1, 1);
+    CGContextSaveGState(context);
+    [[UIBezierPath bezierPathWithRoundedRect:inner cornerRadius:radius - 1] addClip];
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGFloat components[8];
+    UIColor *stops[2] = { top, bottom };
+    for (int i = 0; i < 2; i++) {
+        const CGFloat *source = CGColorGetComponents(stops[i].CGColor);
+        size_t count = CGColorGetNumberOfComponents(stops[i].CGColor);
+        if (count >= 4) {
+            memcpy(&components[i * 4], source, sizeof(CGFloat) * 4);
+        } else {
+            components[i * 4] = components[i * 4 + 1] = components[i * 4 + 2] = source[0];
+            components[i * 4 + 3] = count > 1 ? source[1] : 1;
+        }
+    }
+    CGGradientRef gradient = CGGradientCreateWithColorComponents(space, components, NULL, 2);
+    CGContextDrawLinearGradient(context, gradient, CGPointMake(0, CGRectGetMinY(inner)), CGPointMake(0, CGRectGetMaxY(inner)), 0);
+    CGGradientRelease(gradient);
+    CGColorSpaceRelease(space);
+    if (highlightAlpha > 0) {
+        [[UIColor colorWithWhite:1.0 alpha:highlightAlpha] setFill];
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(inner.origin.x, inner.origin.y, inner.size.width, inner.size.height / 2.0)
+                                    cornerRadius:radius - 1] fill];
+    }
+    CGContextRestoreGState(context);
+
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return [image stretchableImageWithLeftCapWidth:(NSInteger)radius topCapHeight:0];
+}
+
+static void GHStyleGlossyButton(UIButton *button, GHButtonStyle style) {
+    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+    UIColor *shadow = nil;
+    if (style == GHButtonStylePrimary) {
+        UIColor *border = [UIColor colorWithRed:0.05 green:0.20 blue:0.48 alpha:1.0];
+        UIImage *normal = GHGlossyButtonImage([UIColor colorWithRed:0.36 green:0.62 blue:0.98 alpha:1.0],
+                                              [UIColor colorWithRed:0.10 green:0.36 blue:0.80 alpha:1.0], border, 0.16);
+        UIImage *pressed = GHGlossyButtonImage([UIColor colorWithRed:0.16 green:0.38 blue:0.74 alpha:1.0],
+                                               [UIColor colorWithRed:0.06 green:0.24 blue:0.60 alpha:1.0], border, 0.06);
+        UIImage *disabled = dark
+            ? GHGlossyButtonImage([UIColor colorWithWhite:0.30 alpha:1.0], [UIColor colorWithWhite:0.20 alpha:1.0], [UIColor colorWithWhite:0.08 alpha:1.0], 0.05)
+            : GHGlossyButtonImage([UIColor colorWithRed:0.68 green:0.78 blue:0.92 alpha:1.0],
+                                  [UIColor colorWithRed:0.55 green:0.67 blue:0.85 alpha:1.0],
+                                  [UIColor colorWithRed:0.42 green:0.52 blue:0.68 alpha:1.0], 0.12);
+        [button setBackgroundImage:normal forState:UIControlStateNormal];
+        [button setBackgroundImage:pressed forState:UIControlStateHighlighted];
+        [button setBackgroundImage:disabled forState:UIControlStateDisabled];
+        [button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        [button setTitleColor:[UIColor colorWithWhite:1.0 alpha:0.85] forState:UIControlStateHighlighted];
+        [button setTitleColor:[UIColor colorWithWhite:1.0 alpha:0.6] forState:UIControlStateDisabled];
+        shadow = [UIColor colorWithWhite:0.0 alpha:0.45];
+        button.titleLabel.shadowOffset = CGSizeMake(0, -1);
+    } else if (dark) {
+        UIColor *border = [UIColor colorWithWhite:0.04 alpha:1.0];
+        [button setBackgroundImage:GHGlossyButtonImage([UIColor colorWithWhite:0.34 alpha:1.0], [UIColor colorWithWhite:0.20 alpha:1.0], border, 0.07)
+                          forState:UIControlStateNormal];
+        [button setBackgroundImage:GHGlossyButtonImage([UIColor colorWithWhite:0.18 alpha:1.0], [UIColor colorWithWhite:0.12 alpha:1.0], border, 0.03)
+                          forState:UIControlStateHighlighted];
+        [button setBackgroundImage:GHGlossyButtonImage([UIColor colorWithWhite:0.24 alpha:1.0], [UIColor colorWithWhite:0.18 alpha:1.0], border, 0.03)
+                          forState:UIControlStateDisabled];
+        [button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        [button setTitleColor:[UIColor colorWithWhite:1.0 alpha:0.85] forState:UIControlStateHighlighted];
+        [button setTitleColor:[UIColor colorWithWhite:1.0 alpha:0.4] forState:UIControlStateDisabled];
+        shadow = [UIColor colorWithWhite:0.0 alpha:0.6];
+        button.titleLabel.shadowOffset = CGSizeMake(0, -1);
+    } else {
+        UIColor *border = [UIColor colorWithWhite:0.62 alpha:1.0];
+        [button setBackgroundImage:GHGlossyButtonImage([UIColor colorWithWhite:1.0 alpha:1.0], [UIColor colorWithWhite:0.87 alpha:1.0], border, 0)
+                          forState:UIControlStateNormal];
+        [button setBackgroundImage:GHGlossyButtonImage([UIColor colorWithWhite:0.80 alpha:1.0], [UIColor colorWithWhite:0.72 alpha:1.0], border, 0)
+                          forState:UIControlStateHighlighted];
+        [button setBackgroundImage:GHGlossyButtonImage([UIColor colorWithWhite:0.95 alpha:1.0], [UIColor colorWithWhite:0.90 alpha:1.0], border, 0)
+                          forState:UIControlStateDisabled];
+        UIColor *title = [UIColor colorWithRed:0.20 green:0.31 blue:0.52 alpha:1.0];
+        [button setTitleColor:title forState:UIControlStateNormal];
+        [button setTitleColor:title forState:UIControlStateHighlighted];
+        [button setTitleColor:[UIColor colorWithWhite:0.6 alpha:1.0] forState:UIControlStateDisabled];
+        shadow = [UIColor colorWithWhite:1.0 alpha:0.8];
+        button.titleLabel.shadowOffset = CGSizeMake(0, 1);
+    }
+    [button setTitleShadowColor:shadow forState:UIControlStateNormal];
+    [button setTitleShadowColor:shadow forState:UIControlStateHighlighted];
+    [button setTitleShadowColor:[UIColor clearColor] forState:UIControlStateDisabled];
+}
+
 void GHStyleButton(UIButton *button, GHButtonStyle style) {
+    if (!GHButtonsAreFlat()) {
+        GHStyleGlossyButton(button, style);
+        return;
+    }
     UIColor *tint = GHAccentColor();
     if (style == GHButtonStylePrimary) {
         [button setBackgroundImage:GHButtonBackgroundImage(tint, nil) forState:UIControlStateNormal];
