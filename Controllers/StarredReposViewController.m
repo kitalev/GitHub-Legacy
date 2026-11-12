@@ -117,7 +117,7 @@
 }
 
 - (void)applyTheme {
-    [self.settingsButton setImage:[GHIconRenderer gearIconWithColor:GHSettingsIconColor() size:22] forState:UIControlStateNormal];
+    GHStyleBarIconButton(self.settingsButton, [GHIconRenderer gearIconWithColor:GHSettingsIconColor() size:GHUsesLegacyLook() ? 20 : 22]);
     self.tableView.backgroundColor = GHBackgroundColor();
 
     self.tableView.backgroundView = nil;

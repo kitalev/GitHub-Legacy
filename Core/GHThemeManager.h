@@ -36,6 +36,15 @@ typedef NS_ENUM(NSInteger, GHButtonStyle) {
 
 UIButton *GHMakeButton(GHButtonStyle style);
 void GHStyleButton(UIButton *button, GHButtonStyle style);
+
+// iOS 3-6 get gradients and borders that match the system bars; iOS 7+ stays flat.
+BOOL GHUsesLegacyLook(void);
+// Link and accent colour for iOS 3-6, the slate blue of grouped table values.
+UIColor *GHLegacyAccentColor(void);
+// A navigation bar icon button: on iOS 3-6 drawn like a bordered bar button of the current bar.
+void GHStyleBarIconButton(UIButton *button, UIImage *icon);
+// A round glossy badge with the icon on it, for screen headers on iOS 3-6.
+UIImage *GHGlossyDiscImage(UIImage *icon, CGFloat diameter);
 void GHStyleSegmentedControl(UISegmentedControl *control);
 
 void GHApplyDisclosureIndicator(UITableViewCell *cell);

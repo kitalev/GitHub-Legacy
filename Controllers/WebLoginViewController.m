@@ -780,6 +780,86 @@ static UIView *GHWebLoginMakeCard(void) {
     for (UIButton *row in self.listRows) [self styleRow:row];
     self.footerLabel.textColor = GHSecondaryTextColor();
     self.progressSpinner.activityIndicatorViewStyle = GHSpinnerStyle();
+    if (GHUsesLegacyLook()) [self applyLegacyTheme];
+}
+
+// iOS 3-6: the look of a grouped settings screen of that era instead of flat cards.
+- (void)applyLegacyTheme {
+    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+    UIColor *accent = GHLegacyAccentColor();
+    UIColor *background = dark ? GHBackgroundColor() : [UIColor groupTableViewBackgroundColor];
+    self.view.backgroundColor = background;
+    self.scrollView.backgroundColor = background;
+
+    UIColor *engraved = dark ? [UIColor colorWithWhite:0.0 alpha:0.8] : [UIColor colorWithWhite:1.0 alpha:0.9];
+    CGSize engravedOffset = dark ? CGSizeMake(0, -1) : CGSizeMake(0, 1);
+    UIColor *headerText = dark ? [UIColor colorWithWhite:0.92 alpha:1.0] : [UIColor colorWithRed:0.20 green:0.23 blue:0.29 alpha:1.0];
+    UIColor *groupText = dark ? [UIColor colorWithWhite:0.62 alpha:1.0] : [UIColor colorWithRed:0.30 green:0.34 blue:0.42 alpha:1.0];
+    for (UILabel *label in @[self.stepLabel, self.titleLabel, self.messageLabel, self.statusLabel, self.sectionLabel, self.footerLabel]) {
+        label.shadowColor = engraved;
+        label.shadowOffset = engravedOffset;
+        label.textColor = label == self.titleLabel ? headerText : groupText;
+    }
+
+    UIColor *active = dark ? [UIColor colorWithWhite:0.70 alpha:1.0] : [UIColor colorWithRed:0.33 green:0.43 blue:0.58 alpha:1.0];
+    UIColor *inactive = dark ? [UIColor colorWithWhite:0.25 alpha:1.0] : [UIColor colorWithRed:0.71 green:0.74 blue:0.79 alpha:1.0];
+    for (NSUInteger i = 0; i < self.progressSegments.count; i++) {
+        UIView *segment = self.progressSegments[i];
+        segment.backgroundColor = (NSInteger)i < self.phase ? active : inactive;
+        segment.layer.borderWidth = 1;
+        segment.layer.borderColor = (dark ? [UIColor colorWithWhite:0.0 alpha:0.6] : [UIColor colorWithWhite:0.0 alpha:0.18]).CGColor;
+    }
+
+    UIColor *iconColor = self.step == GHWebLoginStepRetry ? [UIColor colorWithRed:1.0 green:0.86 blue:0.86 alpha:1.0] : [UIColor whiteColor];
+    self.iconBackground.backgroundColor = [UIColor clearColor];
+    self.iconView.image = GHGlossyDiscImage([self legacyStepIconWithColor:iconColor], 80);
+
+    UIColor *cardBorder = dark ? [UIColor colorWithWhite:0.05 alpha:1.0] : [UIColor colorWithWhite:0.67 alpha:1.0];
+    for (UIView *card in @[self.fieldsCard, self.listCard]) {
+        card.layer.cornerRadius = 10;
+        card.layer.borderColor = cardBorder.CGColor;
+    }
+    self.fieldsSeparator.backgroundColor = dark ? GHSeparatorColor() : [UIColor colorWithWhite:0.80 alpha:1.0];
+    self.digitsCard.layer.cornerRadius = 10;
+    self.digitsCard.backgroundColor = GHCellBackgroundColor();
+    self.digitsCard.layer.borderColor = cardBorder.CGColor;
+    self.digitsLabel.textColor = accent;
+    self.errorBox.layer.cornerRadius = 10;
+
+    [(UIButton *)self.secondField.rightView setTitleColor:accent forState:UIControlStateNormal];
+    [self.secondaryButton setTitleColor:accent forState:UIControlStateNormal];
+    [self.secondaryButton setTitleColor:[accent colorWithAlphaComponent:0.5] forState:UIControlStateHighlighted];
+    [self.secondaryButton setTitleShadowColor:engraved forState:UIControlStateNormal];
+    self.secondaryButton.titleLabel.shadowOffset = engravedOffset;
+    GHStyleButton(self.primaryButton, GHButtonStylePrimary);
+
+    for (UIButton *row in self.listRows) {
+        NSDictionary *item = row.tag < (NSInteger)self.rowItems.count ? self.rowItems[row.tag] : nil;
+        [(UIImageView *)[row viewWithTag:kGHWebLoginRowIconTag] setImage:[self iconForKind:item[@"kind"] color:accent size:22]];
+        [row setBackgroundImage:GHWebLoginSolidImage(dark ? [UIColor colorWithWhite:1.0 alpha:0.10]
+                                                          : [UIColor colorWithRed:0.20 green:0.45 blue:0.90 alpha:0.25])
+                       forState:UIControlStateHighlighted];
+    }
+}
+
+- (UIImage *)legacyStepIconWithColor:(UIColor *)color {
+    switch (self.step) {
+        case GHWebLoginStepPassword:
+        case GHWebLoginStepChooseMethod:
+            return [GHIconRenderer keyIconWithColor:color size:34];
+        case GHWebLoginStepCode:
+            return [self iconForKind:self.codeKind color:color size:34];
+        case GHWebLoginStepMobile:
+            return [GHIconRenderer devicesIconWithColor:color size:34];
+        case GHWebLoginStepAuthorize:
+            return [GHIconRenderer linkIconWithColor:color size:34];
+        case GHWebLoginStepRetry:
+            return [GHIconRenderer infoIconWithColor:color size:34];
+        default:
+            return self.phase >= 3 ? [GHIconRenderer linkIconWithColor:color size:34]
+                 : self.phase == 2 ? [GHIconRenderer keyIconWithColor:color size:34]
+                                   : [GHIconRenderer personIconWithColor:color size:34];
+    }
 }
 
 - (UIButton *)makeRowWithItem:(NSDictionary *)item index:(NSUInteger)index tappable:(BOOL)tappable {

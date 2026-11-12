@@ -275,12 +275,69 @@ static BOOL GHButtonsAreFlat(void) {
     return [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)];
 }
 
+static void GHGradientComponents(UIColor *color, CGFloat *out) {
+    const CGFloat *source = CGColorGetComponents(color.CGColor);
+    size_t count = CGColorGetNumberOfComponents(color.CGColor);
+    if (count >= 4) {
+        memcpy(out, source, sizeof(CGFloat) * 4);
+    } else {
+        out[0] = out[1] = out[2] = source[0];
+        out[3] = count > 1 ? source[1] : 1;
+    }
+}
+
+static void GHFillVerticalGradient(CGContextRef context, CGRect rect, UIColor *top, UIColor *bottom) {
+    CGFloat components[8];
+    GHGradientComponents(top, components);
+    GHGradientComponents(bottom, components + 4);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGGradientRef gradient = CGGradientCreateWithColorComponents(space, components, NULL, 2);
+    CGContextDrawLinearGradient(context, gradient, CGPointMake(0, CGRectGetMinY(rect)), CGPointMake(0, CGRectGetMaxY(rect)), 0);
+    CGGradientRelease(gradient);
+    CGColorSpaceRelease(space);
+}
+
+// Rounded glossy plate: border, vertical gradient, lighter upper half. With `emboss`, a 1 pt
+// light line under the plate, as bar buttons have.
+static UIImage *GHDrawGlossyImage(UIColor *top, UIColor *bottom, UIColor *border, CGFloat highlightAlpha,
+                                  CGFloat radius, CGFloat height, UIColor *emboss) {
+    CGFloat plateHeight = emboss ? height - 1 : height;
+    CGSize size = CGSizeMake(radius * 2 + 1, height);
+    UIGraphicsBeginImageContextWithOptions(size, NO, 0);
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    CGRect plate = CGRectMake(0, 0, size.width, plateHeight);
+
+    if (emboss) {
+        [emboss setFill];
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectOffset(plate, 0, 1) cornerRadius:radius] fill];
+    }
+    [border setFill];
+    [[UIBezierPath bezierPathWithRoundedRect:plate cornerRadius:radius] fill];
+
+    CGRect inner = CGRectInset(plate, 1, 1);
+    CGContextSaveGState(context);
+    [[UIBezierPath bezierPathWithRoundedRect:inner cornerRadius:MAX(radius - 1, 1)] addClip];
+    GHFillVerticalGradient(context, inner, top, bottom);
+    if (highlightAlpha > 0) {
+        [[UIColor colorWithWhite:1.0 alpha:highlightAlpha] setFill];
+        UIRectFillUsingBlendMode(CGRectMake(inner.origin.x, inner.origin.y, inner.size.width, floor(inner.size.height / 2.0)),
+                                 kCGBlendModeNormal);
+    }
+    [[UIColor colorWithWhite:1.0 alpha:0.25] setFill];
+    UIRectFillUsingBlendMode(CGRectMake(inner.origin.x, inner.origin.y, inner.size.width, 1), kCGBlendModeNormal);
+    CGContextRestoreGState(context);
+
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return [image stretchableImageWithLeftCapWidth:(NSInteger)radius topCapHeight:0];
+}
+
 static UIImage *GHDrawGlossyButtonImage(UIColor *top, UIColor *bottom, UIColor *border, CGFloat highlightAlpha);
 
 static UIImage *GHGlossyButtonImage(UIColor *top, UIColor *bottom, UIColor *border, CGFloat highlightAlpha) {
     static NSMutableDictionary *images = nil;
     if (images == nil) images = [NSMutableDictionary dictionary];
-    NSString *key = [NSString stringWithFormat:@"%@|%@|%@|%.2f", top, bottom, border, (double)highlightAlpha];
+    NSString *key = [NSString stringWithFormat:@"%@|%@|%@|%.2f", [GHIconRenderer cacheKeyForColor:top], [GHIconRenderer cacheKeyForColor:bottom], [GHIconRenderer cacheKeyForColor:border], (double)highlightAlpha];
     UIImage *image = images[key];
     if (image == nil) {
         image = GHDrawGlossyButtonImage(top, bottom, border, highlightAlpha);
@@ -290,62 +347,30 @@ static UIImage *GHGlossyButtonImage(UIColor *top, UIColor *bottom, UIColor *bord
 }
 
 static UIImage *GHDrawGlossyButtonImage(UIColor *top, UIColor *bottom, UIColor *border, CGFloat highlightAlpha) {
-    CGFloat radius = 8;
-    CGFloat height = 44;
-    CGSize size = CGSizeMake(radius * 2 + 1, height);
-    UIGraphicsBeginImageContextWithOptions(size, NO, 0);
-    CGContextRef context = UIGraphicsGetCurrentContext();
-    CGRect bounds = CGRectMake(0, 0, size.width, size.height);
-
-    [border setFill];
-    [[UIBezierPath bezierPathWithRoundedRect:bounds cornerRadius:radius] fill];
-
-    CGRect inner = CGRectInset(bounds, 1, 1);
-    CGContextSaveGState(context);
-    [[UIBezierPath bezierPathWithRoundedRect:inner cornerRadius:radius - 1] addClip];
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGFloat components[8];
-    UIColor *stops[2] = { top, bottom };
-    for (int i = 0; i < 2; i++) {
-        const CGFloat *source = CGColorGetComponents(stops[i].CGColor);
-        size_t count = CGColorGetNumberOfComponents(stops[i].CGColor);
-        if (count >= 4) {
-            memcpy(&components[i * 4], source, sizeof(CGFloat) * 4);
-        } else {
-            components[i * 4] = components[i * 4 + 1] = components[i * 4 + 2] = source[0];
-            components[i * 4 + 3] = count > 1 ? source[1] : 1;
-        }
-    }
-    CGGradientRef gradient = CGGradientCreateWithColorComponents(space, components, NULL, 2);
-    CGContextDrawLinearGradient(context, gradient, CGPointMake(0, CGRectGetMinY(inner)), CGPointMake(0, CGRectGetMaxY(inner)), 0);
-    CGGradientRelease(gradient);
-    CGColorSpaceRelease(space);
-    if (highlightAlpha > 0) {
-        [[UIColor colorWithWhite:1.0 alpha:highlightAlpha] setFill];
-        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(inner.origin.x, inner.origin.y, inner.size.width, inner.size.height / 2.0)
-                                    cornerRadius:radius - 1] fill];
-    }
-    CGContextRestoreGState(context);
-
-    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return [image stretchableImageWithLeftCapWidth:(NSInteger)radius topCapHeight:0];
+    return GHDrawGlossyImage(top, bottom, border, highlightAlpha, 8, 44, nil);
 }
 
 static void GHStyleGlossyButton(UIButton *button, GHButtonStyle style) {
     BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
     UIColor *shadow = nil;
     if (style == GHButtonStylePrimary) {
-        UIColor *border = [UIColor colorWithRed:0.05 green:0.20 blue:0.48 alpha:1.0];
-        UIImage *normal = GHGlossyButtonImage([UIColor colorWithRed:0.36 green:0.62 blue:0.98 alpha:1.0],
-                                              [UIColor colorWithRed:0.10 green:0.36 blue:0.80 alpha:1.0], border, 0.16);
-        UIImage *pressed = GHGlossyButtonImage([UIColor colorWithRed:0.16 green:0.38 blue:0.74 alpha:1.0],
-                                               [UIColor colorWithRed:0.06 green:0.24 blue:0.60 alpha:1.0], border, 0.06);
-        UIImage *disabled = dark
-            ? GHGlossyButtonImage([UIColor colorWithWhite:0.30 alpha:1.0], [UIColor colorWithWhite:0.20 alpha:1.0], [UIColor colorWithWhite:0.08 alpha:1.0], 0.05)
-            : GHGlossyButtonImage([UIColor colorWithRed:0.68 green:0.78 blue:0.92 alpha:1.0],
-                                  [UIColor colorWithRed:0.55 green:0.67 blue:0.85 alpha:1.0],
-                                  [UIColor colorWithRed:0.42 green:0.52 blue:0.68 alpha:1.0], 0.12);
+        // The slate blue of the navigation bar, so the main button reads as part of the same chrome.
+        UIImage *normal, *pressed, *disabled;
+        if (dark) {
+            UIColor *border = [UIColor colorWithWhite:0.02 alpha:1.0];
+            normal = GHGlossyButtonImage([UIColor colorWithWhite:0.40 alpha:1.0], [UIColor colorWithWhite:0.16 alpha:1.0], border, 0.10);
+            pressed = GHGlossyButtonImage([UIColor colorWithWhite:0.22 alpha:1.0], [UIColor colorWithWhite:0.10 alpha:1.0], border, 0.04);
+            disabled = GHGlossyButtonImage([UIColor colorWithWhite:0.26 alpha:1.0], [UIColor colorWithWhite:0.18 alpha:1.0], border, 0.03);
+        } else {
+            UIColor *border = [UIColor colorWithRed:0.18 green:0.25 blue:0.37 alpha:1.0];
+            normal = GHGlossyButtonImage([UIColor colorWithRed:0.52 green:0.62 blue:0.76 alpha:1.0],
+                                        [UIColor colorWithRed:0.27 green:0.37 blue:0.53 alpha:1.0], border, 0.14);
+            pressed = GHGlossyButtonImage([UIColor colorWithRed:0.33 green:0.42 blue:0.57 alpha:1.0],
+                                          [UIColor colorWithRed:0.19 green:0.27 blue:0.41 alpha:1.0], border, 0.05);
+            disabled = GHGlossyButtonImage([UIColor colorWithRed:0.72 green:0.77 blue:0.84 alpha:1.0],
+                                           [UIColor colorWithRed:0.60 green:0.66 blue:0.75 alpha:1.0],
+                                           [UIColor colorWithRed:0.50 green:0.56 blue:0.65 alpha:1.0], 0.10);
+        }
         [button setBackgroundImage:normal forState:UIControlStateNormal];
         [button setBackgroundImage:pressed forState:UIControlStateHighlighted];
         [button setBackgroundImage:disabled forState:UIControlStateDisabled];
@@ -561,4 +586,108 @@ UIView *GHSignInPlaceholderView(NSString *message, CGFloat width, id target, SEL
     [header addSubview:openSettingsButton];
 
     return header;
+}
+
+
+#pragma mark - iOS 3-6 chrome
+
+BOOL GHUsesLegacyLook(void) {
+    return !GHButtonsAreFlat();
+}
+
+UIColor *GHLegacyAccentColor(void) {
+    return [GHThemeManager sharedManager].darkModeEnabled
+        ? [UIColor colorWithRed:0.56 green:0.68 blue:0.88 alpha:1.0]
+        : [UIColor colorWithRed:0.22 green:0.33 blue:0.53 alpha:1.0];
+}
+
+static UIImage *GHBarButtonBackground(BOOL dark, BOOL pressed) {
+    static UIImage *images[4];
+    int index = (dark ? 2 : 0) + (pressed ? 1 : 0);
+    if (images[index] == nil) {
+        UIImage *image;
+        if (dark) {
+            UIColor *border = [UIColor colorWithWhite:0.0 alpha:1.0];
+            UIColor *emboss = [UIColor colorWithWhite:1.0 alpha:0.12];
+            image = pressed
+                ? GHDrawGlossyImage([UIColor colorWithWhite:0.14 alpha:1.0], [UIColor colorWithWhite:0.06 alpha:1.0], border, 0.03, 5, 31, emboss)
+                : GHDrawGlossyImage([UIColor colorWithWhite:0.34 alpha:1.0], [UIColor colorWithWhite:0.10 alpha:1.0], border, 0.08, 5, 31, emboss);
+        } else {
+            UIColor *border = [UIColor colorWithRed:0.22 green:0.29 blue:0.40 alpha:1.0];
+            UIColor *emboss = [UIColor colorWithWhite:1.0 alpha:0.35];
+            image = pressed
+                ? GHDrawGlossyImage([UIColor colorWithRed:0.34 green:0.43 blue:0.56 alpha:1.0],
+                                    [UIColor colorWithRed:0.22 green:0.31 blue:0.45 alpha:1.0], border, 0.04, 5, 31, emboss)
+                : GHDrawGlossyImage([UIColor colorWithRed:0.56 green:0.64 blue:0.75 alpha:1.0],
+                                    [UIColor colorWithRed:0.33 green:0.43 blue:0.57 alpha:1.0], border, 0.10, 5, 31, emboss);
+        }
+        images[index] = image;
+    }
+    return images[index];
+}
+
+void GHStyleBarIconButton(UIButton *button, UIImage *icon) {
+    if (button == nil) return;
+    [button setImage:icon forState:UIControlStateNormal];
+    CGRect frame = button.frame;
+    if (!GHUsesLegacyLook()) {
+        [button setBackgroundImage:nil forState:UIControlStateNormal];
+        [button setBackgroundImage:nil forState:UIControlStateHighlighted];
+        button.showsTouchWhenHighlighted = NO;
+        frame.size = CGSizeMake(30, 30);
+        button.frame = frame;
+        return;
+    }
+    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+    [button setBackgroundImage:GHBarButtonBackground(dark, NO) forState:UIControlStateNormal];
+    [button setBackgroundImage:GHBarButtonBackground(dark, YES) forState:UIControlStateHighlighted];
+    button.adjustsImageWhenHighlighted = NO;
+    button.imageEdgeInsets = UIEdgeInsetsMake(-1, 0, 0, 0);
+    frame.size = CGSizeMake(36, 31);
+    button.frame = frame;
+}
+
+UIImage *GHGlossyDiscImage(UIImage *icon, CGFloat diameter) {
+    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+    CGSize size = CGSizeMake(diameter, diameter + 1);
+    UIGraphicsBeginImageContextWithOptions(size, NO, 0);
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    CGRect disc = CGRectMake(0, 0, diameter, diameter);
+
+    [[UIColor colorWithWhite:1.0 alpha:dark ? 0.10 : 0.6] setFill];
+    CGContextFillEllipseInRect(context, CGRectOffset(disc, 0, 1));
+    UIColor *border = dark ? [UIColor colorWithWhite:0.0 alpha:1.0] : [UIColor colorWithRed:0.20 green:0.27 blue:0.39 alpha:1.0];
+    [border setFill];
+    CGContextFillEllipseInRect(context, disc);
+
+    CGRect inner = CGRectInset(disc, 1.5, 1.5);
+    CGContextSaveGState(context);
+    CGContextAddEllipseInRect(context, inner);
+    CGContextClip(context);
+    if (dark) {
+        GHFillVerticalGradient(context, inner, [UIColor colorWithWhite:0.38 alpha:1.0], [UIColor colorWithWhite:0.12 alpha:1.0]);
+    } else {
+        GHFillVerticalGradient(context, inner, [UIColor colorWithRed:0.58 green:0.67 blue:0.80 alpha:1.0],
+                               [UIColor colorWithRed:0.26 green:0.36 blue:0.52 alpha:1.0]);
+    }
+    // The curved shine across the top half.
+    CGRect shine = CGRectMake(inner.origin.x - inner.size.width * 0.25, inner.origin.y - inner.size.height * 0.55,
+                              inner.size.width * 1.5, inner.size.height * 1.05);
+    [[UIColor colorWithWhite:1.0 alpha:dark ? 0.10 : 0.20] setFill];
+    CGContextFillEllipseInRect(context, shine);
+    CGContextRestoreGState(context);
+
+    if (icon) {
+        CGSize iconSize = icon.size;
+        CGRect iconRect = CGRectMake(floor((diameter - iconSize.width) / 2.0), floor((diameter - iconSize.height) / 2.0),
+                                     iconSize.width, iconSize.height);
+        CGContextSaveGState(context);
+        CGContextSetShadowWithColor(context, CGSizeMake(0, -1), 0, [UIColor colorWithWhite:0.0 alpha:0.45].CGColor);
+        [icon drawInRect:iconRect];
+        CGContextRestoreGState(context);
+    }
+
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return image;
 }

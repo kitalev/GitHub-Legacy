@@ -139,7 +139,8 @@ static const NSUInteger kFeedPageSize = 10;
     self.notificationsBadge.text = value;
     CGSize size = GHCachedTextSize(value, self.notificationsBadge.font, CGSizeMake(CGFLOAT_MAX, 16), NSLineBreakByClipping);
     CGFloat width = MAX(16, ceil(size.width) + 8);
-    self.notificationsBadge.frame = CGRectMake(MIN(30 - width / 2.0 + 2, 40 - width), -3, width, 16);
+    CGFloat right = CGRectGetMaxX(self.notificationsButton.frame);
+    self.notificationsBadge.frame = CGRectMake(MIN(right - width / 2.0 + 2, right + 10 - width), -3, width, 16);
 }
 
 - (void)notificationsButtonTapped {
@@ -181,8 +182,20 @@ static const NSUInteger kFeedPageSize = 10;
 }
 
 - (void)applyTheme {
-    [self.settingsButton setImage:[GHIconRenderer gearIconWithColor:GHSettingsIconColor() size:22] forState:UIControlStateNormal];
-    [self.notificationsButton setImage:[GHIconRenderer bellIconWithColor:GHSettingsIconColor() size:22] forState:UIControlStateNormal];
+    GHStyleBarIconButton(self.settingsButton, [GHIconRenderer gearIconWithColor:GHSettingsIconColor() size:GHUsesLegacyLook() ? 20 : 22]);
+    if (self.notificationsButton) {
+        GHStyleBarIconButton(self.notificationsButton, [GHIconRenderer bellIconWithColor:GHSettingsIconColor() size:GHUsesLegacyLook() ? 20 : 22]);
+        CGRect bell = self.notificationsButton.frame;
+        CGRect gear = self.settingsButton.frame;
+        CGFloat gap = GHUsesLegacyLook() ? 6 : 10;
+        bell.origin = CGPointZero;
+        gear.origin = CGPointMake(CGRectGetMaxX(bell) + gap, 0);
+        self.notificationsButton.frame = bell;
+        self.settingsButton.frame = gear;
+        UIView *container = self.settingsButton.superview;
+        container.bounds = CGRectMake(0, 0, CGRectGetMaxX(gear), MAX(bell.size.height, gear.size.height));
+        [self updateNotificationsBadge];
+    }
     self.tableView.backgroundColor = GHBackgroundColor();
 
     self.tableView.backgroundView = nil;
