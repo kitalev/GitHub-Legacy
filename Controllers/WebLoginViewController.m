@@ -1,4 +1,5 @@
 #import "WebLoginViewController.h"
+#import "GHDiagnostics.h"
 #import "GHJSONSerialization.h"
 #import <QuartzCore/QuartzCore.h>
 #import "GHWebSession.h"
@@ -1185,6 +1186,10 @@ static UIView *GHWebLoginMakeCard(void) {
         secondField:(BOOL)showSecondField
             primary:(NSString *)primaryTitle
             methods:(NSArray *)methods {
+    if (step == GHWebLoginStepRetry || error.length > 0) {
+        [GHDiagnostics logError:[NSString stringWithFormat:@"%@%@%@", title ?: @"", error.length > 0 ? @" — " : @"", error ?: message ?: @""]
+                        context:[NSString stringWithFormat:@"web sign-in %@", self.webView.request.URL.path ?: @""]];
+    }
     BOOL stepChanged = self.step != step;
     BOOL sameInput = firstPlaceholder != nil && self.lastInputStep == step;
     if (firstPlaceholder != nil || showSecondField) self.lastInputStep = step;

@@ -3,6 +3,7 @@
 #import "GHAuthManager.h"
 #import "GHLocalization.h"
 #import "GHDiskCache.h"
+#import "GHDiagnostics.h"
 
 static NSString * const kGHBaseURL = @"https://api.github.com";
 
@@ -117,6 +118,7 @@ static NSError *GHAPIRateLimitError(NSHTTPURLResponse *response, BOOL signedIn) 
             ? [NSString stringWithFormat:GHL(@"Без входа GitHub даёт 60 запросов в час, и они закончились. Лимит обновится в %@. Войдите в аккаунт в настройках, чтобы получить 5000 запросов в час."), when]
             : GHL(@"Без входа GitHub даёт 60 запросов в час, и они закончились. Войдите в аккаунт в настройках, чтобы получить 5000 запросов в час.");
     }
+    [GHDiagnostics logError:message context:response.URL.path];
     return [NSError errorWithDomain:@"GHAPIClient"
                                code:response.statusCode
                            userInfo:@{NSLocalizedDescriptionKey: message, @"GHRateLimited": @YES}];
@@ -173,6 +175,8 @@ static NSError *GHAPIRateLimitError(NSHTTPURLResponse *response, BOOL signedIn) 
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
+        [GHDiagnostics recordRateLimitFromResponse:response];
+        if (connectionError) [GHDiagnostics logError:connectionError.localizedDescription context:response.URL.path ?: @"network"];
         if (connectionError) {
             if (mainCompletion) mainCompletion(nil, connectionError);
             return;
@@ -231,6 +235,7 @@ static NSError *GHAPIRateLimitError(NSHTTPURLResponse *response, BOOL signedIn) 
             NSError *httpError = [NSError errorWithDomain:@"GHAPIClient"
                                                        code:httpResponse.statusCode
                                                    userInfo:userInfo];
+            if (httpResponse.statusCode != 404) [GHDiagnostics logError:description context:path];
             if (mainCompletion) mainCompletion(nil, httpError);
             return;
         }
@@ -410,6 +415,8 @@ static NSError *GHAPIRateLimitError(NSHTTPURLResponse *response, BOOL signedIn) 
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
+        [GHDiagnostics recordRateLimitFromResponse:response];
+        if (connectionError) [GHDiagnostics logError:connectionError.localizedDescription context:response.URL.path ?: @"network"];
         if (connectionError) {
             if (mainCompletion) mainCompletion(nil, connectionError);
             return;
@@ -512,6 +519,8 @@ static NSString *GHRawPathEncode(NSString *path) {
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
+        [GHDiagnostics recordRateLimitFromResponse:response];
+        if (connectionError) [GHDiagnostics logError:connectionError.localizedDescription context:response.URL.path ?: @"network"];
         NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 0;
         NSDictionary *contents = nil;
         if (!connectionError && status == 200 && data != nil) {
@@ -627,6 +636,7 @@ static NSString *GHRawPathEncode(NSString *path) {
     NSString *description = githubMessage.length > 0
         ? [NSString stringWithFormat:@"HTTP %ld: %@", (long)httpResponse.statusCode, githubMessage]
         : [NSString stringWithFormat:@"HTTP %ld", (long)httpResponse.statusCode];
+    [GHDiagnostics logError:description context:httpResponse.URL.path];
     return [NSError errorWithDomain:@"GHAPIClient"
                                code:httpResponse.statusCode
                            userInfo:@{NSLocalizedDescriptionKey: description}];
@@ -640,6 +650,8 @@ static NSString *GHRawPathEncode(NSString *path) {
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
+        [GHDiagnostics recordRateLimitFromResponse:response];
+        if (connectionError) [GHDiagnostics logError:connectionError.localizedDescription context:response.URL.path ?: @"network"];
         if (connectionError) {
             if (mainCompletion) mainCompletion(nil, connectionError);
             return;
@@ -681,6 +693,8 @@ static NSString *GHRawPathEncode(NSString *path) {
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
+        [GHDiagnostics recordRateLimitFromResponse:response];
+        if (connectionError) [GHDiagnostics logError:connectionError.localizedDescription context:response.URL.path ?: @"network"];
         if (connectionError) {
             if (mainCompletion) mainCompletion(nil, connectionError);
             return;
@@ -826,6 +840,8 @@ static NSString *GHRawPathEncode(NSString *path) {
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
+        [GHDiagnostics recordRateLimitFromResponse:response];
+        if (connectionError) [GHDiagnostics logError:connectionError.localizedDescription context:response.URL.path ?: @"network"];
         if (connectionError) {
             if (mainCompletion) mainCompletion(0, nil, connectionError);
             return;
@@ -891,6 +907,8 @@ static NSString *GHRawPathEncode(NSString *path) {
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
+        [GHDiagnostics recordRateLimitFromResponse:response];
+        if (connectionError) [GHDiagnostics logError:connectionError.localizedDescription context:response.URL.path ?: @"network"];
         if (connectionError) {
             if (mainCompletion) mainCompletion(nil, connectionError);
             return;
@@ -958,6 +976,8 @@ static NSString *GHRawPathEncode(NSString *path) {
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
+        [GHDiagnostics recordRateLimitFromResponse:response];
+        if (connectionError) [GHDiagnostics logError:connectionError.localizedDescription context:response.URL.path ?: @"network"];
         if (connectionError) {
             if (mainCompletion) mainCompletion(nil, connectionError);
             return;

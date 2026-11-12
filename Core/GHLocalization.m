@@ -465,6 +465,13 @@ static NSDictionary *GHTranslations(void) {
 
             @"Не удалось создать соединение": @"Failed to create connection",
             @"GraphQL API требует авторизации.": @"The GraphQL API requires authorization.",
+            @"Диагностика": @"Diagnostics",
+            @"Запросы к API": @"API requests",
+            @"Журнал ошибок": @"Error log",
+            @"Копировать": @"Copy",
+            @"Ошибок нет.": @"No errors.",
+            @"%ld из %ld": @"%ld of %ld",
+            @"до %@": @"until %@",
             @"Лимит запросов GitHub исчерпан. Он обновится в %@.": @"GitHub's request limit is used up. It resets at %@.",
             @"Лимит запросов GitHub исчерпан. Попробуйте позже.": @"GitHub's request limit is used up. Try again later.",
             @"Без входа GitHub даёт 60 запросов в час, и они закончились. Лимит обновится в %@. Войдите в аккаунт в настройках, чтобы получить 5000 запросов в час.":
