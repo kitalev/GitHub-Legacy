@@ -473,9 +473,90 @@ const NSInteger GHAPIListPageSize = 50;
     [self getJSONFromPath:path completion:completion];
 }
 
+static NSString *GHBase64Encode(NSData *data) {
+    static const char table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const uint8_t *bytes = data.bytes;
+    NSUInteger length = data.length;
+    NSMutableData *output = [NSMutableData dataWithLength:((length + 2) / 3) * 4];
+    char *out = output.mutableBytes;
+    NSUInteger o = 0;
+    for (NSUInteger i = 0; i < length; i += 3) {
+        uint32_t value = (uint32_t)bytes[i] << 16;
+        if (i + 1 < length) value |= (uint32_t)bytes[i + 1] << 8;
+        if (i + 2 < length) value |= bytes[i + 2];
+        out[o++] = table[(value >> 18) & 63];
+        out[o++] = table[(value >> 12) & 63];
+        out[o++] = i + 1 < length ? table[(value >> 6) & 63] : '=';
+        out[o++] = i + 2 < length ? table[value & 63] : '=';
+    }
+    return [[NSString alloc] initWithData:output encoding:NSASCIIStringEncoding];
+}
+
+static NSString *GHRawPathEncode(NSString *path) {
+    NSMutableArray *parts = [NSMutableArray array];
+    for (NSString *component in [path componentsSeparatedByString:@"/"]) {
+        [parts addObject:[component stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding] ?: component];
+    }
+    return [parts componentsJoinedByString:@"/"];
+}
+
+// Fetches owner/repo/HEAD/path from raw.githubusercontent.com. Calls back on the main thread
+// with a contents-API-shaped dictionary, or nil when the file is not there.
+- (void)rawContentsForOwner:(NSString *)owner repo:(NSString *)repo path:(NSString *)path
+                 completion:(void (^)(NSDictionary *contents))completion {
+    NSString *urlString = [NSString stringWithFormat:@"https://raw.githubusercontent.com/%@/%@/HEAD/%@",
+                           owner, repo, GHRawPathEncode(path)];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]];
+    [request setValue:@"GitHubLegacy-iOS6" forHTTPHeaderField:@"User-Agent"];
+    [request setTimeoutInterval:15.0];
+    [NSURLConnection sendAsynchronousRequest:request
+                                        queue:GHAPIResponseQueue()
+                            completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
+        NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 0;
+        NSDictionary *contents = nil;
+        if (!connectionError && status == 200 && data != nil) {
+            contents = @{@"type": @"file",
+                         @"encoding": @"base64",
+                         @"name": [path lastPathComponent],
+                         @"path": path,
+                         @"size": @(data.length),
+                         @"download_url": urlString,
+                         @"content": GHBase64Encode(data) ?: @""};
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(contents);
+        });
+    }];
+}
+
+- (void)fileForOwner:(NSString *)owner repo:(NSString *)repo path:(NSString *)path completion:(GHJSONCompletionBlock)completion {
+    if ([GHAuthManager sharedManager].accessToken.length > 0 || path.length == 0) {
+        [self fileContentsForOwner:owner repo:repo path:path completion:completion];
+        return;
+    }
+    [self rawContentsForOwner:owner repo:repo path:path completion:^(NSDictionary *contents) {
+        if (contents) {
+            if (completion) completion(contents, nil);
+            return;
+        }
+        [self fileContentsForOwner:owner repo:repo path:path completion:completion];
+    }];
+}
+
 - (void)readmeForOwner:(NSString *)owner repo:(NSString *)repo completion:(GHJSONCompletionBlock)completion {
     NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/readme", owner, repo];
-    [self getJSONFromPath:path completion:completion];
+    if ([GHAuthManager sharedManager].accessToken.length > 0) {
+        [self getJSONFromPath:path completion:completion];
+        return;
+    }
+    // Signed out: the usual README.md costs no API request. Other names still go through the API.
+    [self rawContentsForOwner:owner repo:repo path:@"README.md" completion:^(NSDictionary *contents) {
+        if (contents) {
+            if (completion) completion(contents, nil);
+            return;
+        }
+        [self getJSONFromPath:path completion:completion];
+    }];
 }
 
 - (NSString *)contentsAPIPathForOwner:(NSString *)owner repo:(NSString *)repo path:(NSString *)path {

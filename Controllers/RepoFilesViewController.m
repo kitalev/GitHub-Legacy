@@ -167,10 +167,10 @@ static NSString * const kFileCellID = @"RepoFileCell";
 
     [self.spinner startAnimating];
     __weak typeof(self) weakSelf = self;
-    [[GHAPIClient sharedClient] fileContentsForOwner:self.ownerLogin
-                                                  repo:self.repoName
-                                                  path:path
-                                            completion:^(id jsonObject, NSError *error) {
+    [[GHAPIClient sharedClient] fileForOwner:self.ownerLogin
+                                        repo:self.repoName
+                                        path:path
+                                  completion:^(id jsonObject, NSError *error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
         [strongSelf.spinner stopAnimating];

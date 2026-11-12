@@ -940,10 +940,10 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
         }
     };
 
-    [[GHAPIClient sharedClient] fileContentsForOwner:ownerLogin
-                                                  repo:repoName
-                                                  path:path
-                                            completion:^(id jsonObject, NSError *error) {
+    [[GHAPIClient sharedClient] fileForOwner:ownerLogin
+                                        repo:repoName
+                                        path:path
+                                  completion:^(id jsonObject, NSError *error) {
         __strong UIViewController *strongFromVC = weakFromVC;
         if (!strongFromVC) return;
 
