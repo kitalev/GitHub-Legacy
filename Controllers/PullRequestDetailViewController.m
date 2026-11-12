@@ -16,7 +16,7 @@
 #import "RepoDetailViewController.h"
 #import "RepoOverviewViewController.h"
 
-@interface PullRequestDetailViewController ()
+@interface PullRequestDetailViewController () <UIActionSheetDelegate>
 @property (nonatomic, strong) UIWebView *webView;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 
@@ -189,7 +189,63 @@
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithImage:icon
                                                                               style:UIBarButtonItemStylePlain
                                                                              target:self
-                                                                             action:@selector(openCommentComposer)];
+                                                                             action:@selector(showItemActions)];
+}
+
+- (void)showItemActions {
+    if ([self.pullRequest[@"merged_at"] isKindOfClass:[NSString class]]) {
+        [self openCommentComposer];
+        return;
+    }
+    BOOL open = [[self safeStringForKey:@"state" inDict:self.pullRequest] isEqualToString:@"open"];
+    UIActionSheet *sheet = [[UIActionSheet alloc] initWithTitle:nil
+                                                       delegate:self
+                                              cancelButtonTitle:GHL(@"Отмена")
+                                         destructiveButtonTitle:open ? GHL(@"Закрыть pull request") : nil
+                                              otherButtonTitles:GHL(@"Комментировать"), open ? nil : GHL(@"Открыть снова"), nil];
+    sheet.tag = open ? 1 : 0;
+    if ([sheet respondsToSelector:@selector(showFromBarButtonItem:animated:)]) {
+        [sheet showFromBarButtonItem:self.navigationItem.rightBarButtonItem animated:YES];
+    } else {
+        [sheet showInView:self.view.window ?: self.view];
+    }
+}
+
+- (void)actionSheet:(UIActionSheet *)actionSheet clickedButtonAtIndex:(NSInteger)buttonIndex {
+    if (buttonIndex == actionSheet.cancelButtonIndex || buttonIndex < 0) return;
+    NSString *title = [actionSheet buttonTitleAtIndex:buttonIndex];
+    if ([title isEqualToString:GHL(@"Комментировать")]) {
+        [self openCommentComposer];
+        return;
+    }
+    BOOL closing = buttonIndex == actionSheet.destructiveButtonIndex;
+    NSInteger number = [[self safeNumberForKey:@"number" inDict:self.pullRequest] integerValue];
+    if (number <= 0) return;
+    [self.spinner startAnimating];
+    __weak typeof(self) weakSelf = self;
+    [[GHAPIClient sharedClient] setState:closing ? @"closed" : @"open"
+                          forIssueNumber:number
+                                   owner:self.ownerLogin
+                                    repo:self.repoName
+                              completion:^(id jsonObject, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        [strongSelf.spinner stopAnimating];
+        if (error) {
+            UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Ошибка")
+                                                            message:error.localizedDescription
+                                                           delegate:nil
+                                                  cancelButtonTitle:@"OK"
+                                                  otherButtonTitles:nil];
+            [alert show];
+            return;
+        }
+        NSMutableDictionary *updated = [strongSelf.pullRequest mutableCopy] ?: [NSMutableDictionary dictionary];
+        updated[@"state"] = closing ? @"closed" : @"open";
+        if ([jsonObject isKindOfClass:[NSDictionary class]] && jsonObject[@"state_reason"]) updated[@"state_reason"] = jsonObject[@"state_reason"];
+        strongSelf.pullRequest = updated;
+        [strongSelf loadDetailsThenRender];
+    }];
 }
 
 - (void)openCommentComposer {

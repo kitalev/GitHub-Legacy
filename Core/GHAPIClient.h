@@ -94,6 +94,10 @@ FOUNDATION_EXTERN const NSInteger GHAPIListPageSize;
                           path:(NSString *)path
                     completion:(GHJSONCompletionBlock)completion;
 
+// Close ("closed") or reopen ("open") an issue or a pull request.
+- (void)setState:(NSString *)state forIssueNumber:(NSInteger)number owner:(NSString *)owner repo:(NSString *)repo
+      completion:(GHJSONCompletionBlock)completion;
+
 // A single file (not a directory). Signed out, it is read from raw.githubusercontent.com,
 // which does not count against the 60-requests-an-hour limit; the answer has the same
 // shape as the contents API (base64 "content").

@@ -391,6 +391,17 @@ static NSError *GHAPIRateLimitError(NSHTTPURLResponse *response, BOOL signedIn) 
 }
 
 - (void)postJSONToPath:(NSString *)path parameters:(NSDictionary *)parameters completion:(GHJSONCompletionBlock)completion {
+    [self sendJSONWithMethod:@"POST" path:path parameters:parameters completion:completion];
+}
+
+- (void)setState:(NSString *)state forIssueNumber:(NSInteger)number owner:(NSString *)owner repo:(NSString *)repo
+      completion:(GHJSONCompletionBlock)completion {
+    // The issues endpoint closes and reopens pull requests too.
+    NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/issues/%ld", owner, repo, (long)number];
+    [self sendJSONWithMethod:@"PATCH" path:path parameters:@{@"state": state ?: @"closed"} completion:completion];
+}
+
+- (void)sendJSONWithMethod:(NSString *)method path:(NSString *)path parameters:(NSDictionary *)parameters completion:(GHJSONCompletionBlock)completion {
     if ([GHAuthManager sharedManager].accessToken.length == 0) {
         NSError *authError = [NSError errorWithDomain:@"GHAPIClient"
                                                    code:401
@@ -399,7 +410,7 @@ static NSError *GHAPIRateLimitError(NSHTTPURLResponse *response, BOOL signedIn) 
         return;
     }
 
-    NSMutableURLRequest *request = [self requestWithMethod:@"POST" path:path accept:@"application/vnd.github.v3+json"];
+    NSMutableURLRequest *request = [self requestWithMethod:method path:path accept:@"application/vnd.github.v3+json"];
     [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
     [request setTimeoutInterval:30.0];
 
@@ -472,7 +483,7 @@ const NSInteger GHAPIListPageSize = 50;
 }
 
 - (void)starredRepositoriesByRecentPushWithCompletion:(GHJSONCompletionBlock)completion {
-    [self getJSONFromPath:@"/user/starred?per_page=100&sort=updated&direction=desc" completion:completion];
+    [self getJSONFromPath:@"/user/starred?per_page=50&sort=updated&direction=desc" completion:completion];
 }
 
 - (void)newestReleaseForOwner:(NSString *)owner repo:(NSString *)repo completion:(GHJSONCompletionBlock)completion {
