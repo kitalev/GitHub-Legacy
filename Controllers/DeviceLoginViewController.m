@@ -238,6 +238,24 @@ static UILabel *GHDeviceLoginMakeLabel(UIFont *font, NSTextAlignment alignment) 
     GHStyleButton(self.refreshCodeButton, GHButtonStyleSecondary);
     GHStyleButton(self.openHereButton, GHButtonStylePrimary);
     GHStyleButton(self.retryButton, GHButtonStyleSecondary);
+    if (GHUsesLegacyLook()) [self applyLegacyTheme];
+}
+
+- (void)applyLegacyTheme {
+    self.view.backgroundColor = GHLegacyGroupBackgroundColor();
+    if (self.opensInApp) {
+        self.headerIconView.backgroundColor = [UIColor clearColor];
+        self.headerIconView.image = GHGlossyDiscImage([GHIconRenderer personIconWithColor:[UIColor whiteColor] size:36], 80);
+    } else {
+        self.headerIconView.image = GHGlossyDiscImage([GHIconRenderer devicesIconWithColor:[UIColor whiteColor] size:32], 60);
+    }
+    GHApplyEngravedText(self.headerTitleLabel, YES);
+    GHApplyEngravedText(self.clientIDExplanationLabel, NO);
+    GHApplyEngravedText(self.expiryLabel, NO);
+    GHApplyEngravedText(self.qrCaptionLabel, NO);
+    GHApplyEngravedText(self.statusLabel, NO);
+    if (self.statusIsError) self.statusLabel.textColor = GHDeviceLoginErrorColor();
+    for (UIView *card in @[self.codeCard, self.qrCard, self.stepsCard]) GHStyleLegacyCard(card);
 }
 
 - (void)viewDidLayoutSubviews {
@@ -432,6 +450,7 @@ static UILabel *GHDeviceLoginMakeLabel(UIFont *font, NSTextAlignment alignment) 
     self.statusIsError = isError;
     self.statusLabel.text = status;
     self.statusLabel.textColor = isError ? GHDeviceLoginErrorColor() : GHSecondaryTextColor();
+    if (GHUsesLegacyLook() && !isError) GHApplyEngravedText(self.statusLabel, NO);
 }
 
 - (void)startFlow {

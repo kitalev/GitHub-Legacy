@@ -691,3 +691,28 @@ UIImage *GHGlossyDiscImage(UIImage *icon, CGFloat diameter) {
     UIGraphicsEndImageContext();
     return image;
 }
+
+UIColor *GHLegacyGroupBackgroundColor(void) {
+    return [GHThemeManager sharedManager].darkModeEnabled ? GHBackgroundColor() : [UIColor groupTableViewBackgroundColor];
+}
+
+void GHApplyEngravedText(UILabel *label, BOOL heading) {
+    if (label == nil) return;
+    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+    label.shadowColor = dark ? [UIColor colorWithWhite:0.0 alpha:0.8] : [UIColor colorWithWhite:1.0 alpha:0.9];
+    label.shadowOffset = dark ? CGSizeMake(0, -1) : CGSizeMake(0, 1);
+    if (heading) {
+        label.textColor = dark ? [UIColor colorWithWhite:0.92 alpha:1.0] : [UIColor colorWithRed:0.20 green:0.23 blue:0.29 alpha:1.0];
+    } else {
+        label.textColor = dark ? [UIColor colorWithWhite:0.62 alpha:1.0] : [UIColor colorWithRed:0.30 green:0.34 blue:0.42 alpha:1.0];
+    }
+}
+
+void GHStyleLegacyCard(UIView *card) {
+    if (card == nil) return;
+    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+    card.backgroundColor = GHCellBackgroundColor();
+    card.layer.cornerRadius = 10;
+    card.layer.borderWidth = 1;
+    card.layer.borderColor = (dark ? [UIColor colorWithWhite:0.05 alpha:1.0] : [UIColor colorWithWhite:0.67 alpha:1.0]).CGColor;
+}

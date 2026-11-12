@@ -171,6 +171,16 @@ static UILabel *GHTokenLoginMakeLabel(UIFont *font, NSTextAlignment alignment) {
     self.statusLabel.textColor = self.statusIsError ? GHTokenLoginErrorColor() : GHSecondaryTextColor();
 
     [self.successView applyTheme];
+    if (GHUsesLegacyLook()) {
+        self.view.backgroundColor = GHLegacyGroupBackgroundColor();
+        self.headerIconView.image = GHGlossyDiscImage([GHIconRenderer keyIconWithColor:[UIColor whiteColor] size:30], 60);
+        GHApplyEngravedText(self.headerTitleLabel, YES);
+        GHApplyEngravedText(self.headerSubtitleLabel, NO);
+        GHApplyEngravedText(self.stepsTitleLabel, YES);
+        if (!self.statusIsError) GHApplyEngravedText(self.statusLabel, NO);
+        GHStyleLegacyCard(self.fieldCard);
+        GHStyleLegacyCard(self.stepsCard);
+    }
 }
 
 - (void)viewDidLayoutSubviews {

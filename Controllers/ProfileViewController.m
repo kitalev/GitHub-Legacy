@@ -44,8 +44,10 @@
 - (void)viewWillLayoutSubviews {
     [super viewWillLayoutSubviews];
     if (![self showsProfileContent]) {
-        CGFloat height = MAX(self.tableView.bounds.size.height, 140);
-        if (fabs(height - self.placeholderHeight) > 0.5) {
+        UIEdgeInsets insets = self.tableView.contentInset;
+        CGFloat visible = MAX(self.tableView.bounds.size.height - insets.top - insets.bottom, 140);
+        BOOL widthChanged = fabs(self.tableView.tableHeaderView.frame.size.width - self.tableView.bounds.size.width) > 0.5;
+        if (widthChanged || visible > self.placeholderHeight + 0.5 || visible < self.placeholderHeight - 0.5) {
             [self showSignedOutPlaceholder];
         }
     }
@@ -78,34 +80,22 @@
 
 - (void)showSignedOutPlaceholder {
     CGFloat width = self.tableView.bounds.size.width > 0 ? self.tableView.bounds.size.width : 320;
-    CGFloat height = MAX(self.tableView.bounds.size.height, 140);
-    self.placeholderHeight = height;
+    UIView *placeholder = GHSignInPlaceholderView(GHL(@"Войдите в аккаунт в Настройках, чтобы видеть свой профиль"),
+                                                  width, self, @selector(openSettings));
+    // The message and the button are centred together in the visible area.
+    UIEdgeInsets insets = self.tableView.contentInset;
+    CGFloat visible = self.tableView.bounds.size.height - insets.top - insets.bottom;
+    CGFloat height = MAX(MAX(visible, 140), placeholder.frame.size.height);
+    self.placeholderHeight = MAX(visible, 140);
 
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, height)];
     header.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     header.backgroundColor = [UIColor clearColor];
-
-    CGFloat blockHeight = 60;
-    CGFloat blockTop = (height - blockHeight) / 2.0;
-
-    UILabel *message = [[UILabel alloc] initWithFrame:CGRectMake(20, blockTop, width - 40, 44)];
-    message.text = GHL(@"Войдите в аккаунт в Настройках, чтобы видеть свой профиль");
-    message.textColor = GHSecondaryTextColor();
-    message.backgroundColor = [UIColor clearColor];
-    message.font = [UIFont systemFontOfSize:15];
-    message.textAlignment = NSTextAlignmentCenter;
-    message.numberOfLines = 0;
-    [header addSubview:message];
-
-    UIButton *openSettingsButton = GHMakeButton(GHButtonStylePrimary);
-    openSettingsButton.titleLabel.font = [UIFont boldSystemFontOfSize:16];
-    [openSettingsButton setTitle:GHL(@"Открыть настройки") forState:UIControlStateNormal];
-    [openSettingsButton addTarget:self action:@selector(openSettings) forControlEvents:UIControlEventTouchUpInside];
-    [openSettingsButton sizeToFit];
-    CGFloat buttonWidth = MIN(MAX(openSettingsButton.frame.size.width + 32, 200), width - 40);
-    openSettingsButton.frame = CGRectMake(floor((width - buttonWidth) / 2.0), blockTop + blockHeight + 4, buttonWidth, 44);
-    [header addSubview:openSettingsButton];
-
+    CGRect frame = placeholder.frame;
+    frame.origin.y = floor((height - frame.size.height) / 2.0);
+    placeholder.frame = frame;
+    placeholder.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    [header addSubview:placeholder];
     self.tableView.tableHeaderView = header;
 }
 

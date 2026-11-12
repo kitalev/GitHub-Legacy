@@ -316,6 +316,25 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
                       barMetrics:UIBarMetricsDefault];
 }
 
+// iOS 3.0-3.1 have no keyboard accessory views, so the Hide button goes into the navigation bar.
+- (BOOL)needsNavigationHideButton {
+    return [[[UIDevice currentDevice] systemVersion] floatValue] < 3.2f;
+}
+
+- (void)searchBarTextDidBeginEditing:(UISearchBar *)searchBar {
+    if (![self needsNavigationHideButton]) return;
+    UIBarButtonItem *hide = [[UIBarButtonItem alloc] initWithTitle:GHL(@"Скрыть")
+                                                             style:UIBarButtonItemStyleDone
+                                                            target:self
+                                                            action:@selector(dismissSearchKeyboard)];
+    [self.navigationItem setRightBarButtonItem:hide animated:YES];
+}
+
+- (void)searchBarTextDidEndEditing:(UISearchBar *)searchBar {
+    if (![self needsNavigationHideButton]) return;
+    [self.navigationItem setRightBarButtonItem:[[UIBarButtonItem alloc] initWithCustomView:self.settingsButton] animated:YES];
+}
+
 - (void)searchBarSearchButtonClicked:(UISearchBar *)searchBar {
     [searchBar resignFirstResponder];
     NSString *query = searchBar.text;
@@ -513,7 +532,7 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
             return cell;
         }
 
-        cell.textLabel.text = [NSString stringWithFormat:@"🕓  %@", self.searchHistory[indexPath.row]];
+        cell.textLabel.text = [NSString stringWithFormat:@"%@  %@", GHEmojiForDisplay(@"🕓"), self.searchHistory[indexPath.row]];
         cell.textLabel.textColor = GHPrimaryTextColor();
         return cell;
     }

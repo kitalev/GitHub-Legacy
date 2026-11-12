@@ -45,6 +45,10 @@ UIColor *GHLegacyAccentColor(void);
 void GHStyleBarIconButton(UIButton *button, UIImage *icon);
 // A round glossy badge with the icon on it, for screen headers on iOS 3-6.
 UIImage *GHGlossyDiscImage(UIImage *icon, CGFloat diameter);
+// iOS 3-6 grouped-screen pieces: background, text engraved into it, and a bordered card.
+UIColor *GHLegacyGroupBackgroundColor(void);
+void GHApplyEngravedText(UILabel *label, BOOL heading);
+void GHStyleLegacyCard(UIView *card);
 void GHStyleSegmentedControl(UISegmentedControl *control);
 
 void GHApplyDisclosureIndicator(UITableViewCell *cell);
