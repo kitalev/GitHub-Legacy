@@ -16,6 +16,7 @@
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 @property (nonatomic, strong) UIButton *settingsButton;
 @property (nonatomic, strong) GHListPager *pager;
+@property (nonatomic, assign) CGFloat signInHeaderHeight;
 @end
 
 @implementation StarredReposViewController
@@ -196,9 +197,31 @@
         return;
     }
     CGFloat width = self.tableView.bounds.size.width > 0 ? self.tableView.bounds.size.width : 320;
-    self.tableView.tableHeaderView = GHSignInPlaceholderView(
-        GHL(@"Войдите в аккаунт, чтобы видеть избранные репозитории"),
-        width, self, @selector(openSettingsFromPlaceholder));
+    UIView *placeholder = GHSignInPlaceholderView(GHL(@"Войдите в аккаунт, чтобы видеть избранные репозитории"),
+                                                  width, self, @selector(openSettingsFromPlaceholder));
+    // Centred in the visible area, as on the Profile tab.
+    UIEdgeInsets insets = self.tableView.contentInset;
+    CGFloat visible = self.tableView.bounds.size.height - insets.top - insets.bottom;
+    CGFloat height = MAX(visible, placeholder.frame.size.height);
+    UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, height)];
+    container.backgroundColor = [UIColor clearColor];
+    container.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    CGRect frame = placeholder.frame;
+    frame.origin.y = floor((height - frame.size.height) / 2.0);
+    placeholder.frame = frame;
+    placeholder.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    [container addSubview:placeholder];
+    self.signInHeaderHeight = height;
+    self.tableView.tableHeaderView = container;
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (self.tableView.tableHeaderView == nil) return;
+    UIEdgeInsets insets = self.tableView.contentInset;
+    CGFloat visible = self.tableView.bounds.size.height - insets.top - insets.bottom;
+    BOOL widthChanged = fabs(self.tableView.tableHeaderView.frame.size.width - self.tableView.bounds.size.width) > 0.5;
+    if (widthChanged || fabs(visible - self.signInHeaderHeight) > 0.5) [self updateSignInHeader];
 }
 
 #pragma mark - UITableViewDataSource

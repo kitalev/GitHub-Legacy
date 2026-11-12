@@ -3,6 +3,7 @@
 #import "GHLegacyRefreshControl.h"
 #import "GHAPIClient.h"
 #import "GHThemeManager.h"
+#import "GHIconRenderer.h"
 #import "GHLocalization.h"
 #import "GHMarkdownRenderer.h"
 #import "ReadmeViewController.h"
@@ -729,7 +730,16 @@ static const NSInteger kCodeChunkSize = 300;
     NSString *name = [entry[@"name"] isKindOfClass:[NSString class]] ? entry[@"name"] : @"";
     BOOL isDir = [entry[@"type"] isEqual:@"dir"];
 
-    cell.textLabel.text = [NSString stringWithFormat:@"%@ %@", isDir ? @"📁" : @"📄", name];
+    if (GHUsesLegacyLook()) {
+        // iOS 3-4 cannot draw these emoji at all, and drawn icons suit iOS 5-6 better anyway.
+        UIColor *folder = [UIColor colorWithRed:0.33 green:0.60 blue:0.90 alpha:1.0];
+        UIColor *file = [GHThemeManager sharedManager].darkModeEnabled ? [UIColor colorWithWhite:0.55 alpha:1.0] : [UIColor colorWithWhite:0.45 alpha:1.0];
+        cell.imageView.image = isDir ? [GHIconRenderer folderIconWithColor:folder size:24] : [GHIconRenderer fileIconWithColor:file size:24];
+        cell.textLabel.text = name;
+    } else {
+        cell.imageView.image = nil;
+        cell.textLabel.text = [NSString stringWithFormat:@"%@ %@", isDir ? @"📁" : @"📄", name];
+    }
     cell.accessoryType = UITableViewCellAccessoryNone;
     GHApplyDisclosureIndicator(cell);
     cell.selectionStyle = UITableViewCellSelectionStyleBlue;

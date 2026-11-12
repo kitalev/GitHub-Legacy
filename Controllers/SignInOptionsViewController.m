@@ -179,16 +179,57 @@ static UIImage *GHGoogleIcon(UIColor *color, CGFloat size) {
     }
 }
 
+- (BOOL)legacyLight {
+    return GHUsesLegacyLook() && ![GHThemeManager sharedManager].darkModeEnabled;
+}
+
+- (UIColor *)iconAccent {
+    return GHUsesLegacyLook() ? GHLegacyAccentColor() : GHAccentColor();
+}
+
 - (void)applyTheme {
+    BOOL legacy = GHUsesLegacyLook();
     self.tableView.backgroundView = nil;
-    self.tableView.backgroundColor = GHBackgroundColor();
+    self.tableView.backgroundColor = [self legacyLight] ? [UIColor groupTableViewBackgroundColor] : GHBackgroundColor();
     self.tableView.separatorColor = GHSeparatorColor();
 
-    self.headerIconView.image = [GHIconRenderer personIconWithColor:GHAccentColor() size:56];
-    self.headerTitleLabel.textColor = GHPrimaryTextColor();
-    self.headerSubtitleLabel.textColor = GHSecondaryTextColor();
+    if (legacy) {
+        self.headerIconView.image = GHGlossyDiscImage([GHIconRenderer personIconWithColor:[UIColor whiteColor] size:32], 64);
+        BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+        UIColor *engraved = dark ? [UIColor colorWithWhite:0.0 alpha:0.8] : [UIColor colorWithWhite:1.0 alpha:0.9];
+        CGSize offset = dark ? CGSizeMake(0, -1) : CGSizeMake(0, 1);
+        for (UILabel *label in @[self.headerTitleLabel, self.headerSubtitleLabel]) {
+            label.shadowColor = engraved;
+            label.shadowOffset = offset;
+        }
+        self.headerTitleLabel.textColor = dark ? [UIColor colorWithWhite:0.92 alpha:1.0] : [UIColor colorWithRed:0.20 green:0.23 blue:0.29 alpha:1.0];
+        self.headerSubtitleLabel.textColor = dark ? [UIColor colorWithWhite:0.62 alpha:1.0] : [UIColor colorWithRed:0.30 green:0.34 blue:0.42 alpha:1.0];
+    } else {
+        self.headerIconView.image = [GHIconRenderer personIconWithColor:GHAccentColor() size:56];
+        self.headerTitleLabel.textColor = GHPrimaryTextColor();
+        self.headerSubtitleLabel.textColor = GHSecondaryTextColor();
+    }
 
     [self.tableView reloadData];
+}
+
+// iOS 3-6: section titles straight on the grouped background, engraved like the system ones.
+- (UIView *)legacySectionHeaderWithTitle:(NSString *)title {
+    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+    UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 36)];
+    container.backgroundColor = [UIColor clearColor];
+    container.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    CGFloat inset = self.tableView.bounds.size.width > 480 ? 54 : 20;
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(inset, 10, container.bounds.size.width - inset * 2, 22)];
+    label.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    label.backgroundColor = [UIColor clearColor];
+    label.font = [UIFont boldSystemFontOfSize:17];
+    label.text = title;
+    label.textColor = dark ? [UIColor colorWithWhite:0.62 alpha:1.0] : [UIColor colorWithRed:0.30 green:0.34 blue:0.42 alpha:1.0];
+    label.shadowColor = dark ? [UIColor colorWithWhite:0.0 alpha:0.8] : [UIColor colorWithWhite:1.0 alpha:0.9];
+    label.shadowOffset = dark ? CGSizeMake(0, -1) : CGSizeMake(0, 1);
+    [container addSubview:label];
+    return container;
 }
 
 #pragma mark - UITableViewDataSource
@@ -206,10 +247,13 @@ static UIImage *GHGoogleIcon(UIColor *color, CGFloat size) {
 }
 
 - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
-    return GHThemedSectionHeaderView([self tableView:tableView titleForHeaderInSection:section]);
+    NSString *title = [self tableView:tableView titleForHeaderInSection:section];
+    if (GHUsesLegacyLook()) return [self legacySectionHeaderWithTitle:title];
+    return GHThemedSectionHeaderView(title);
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
+    if (GHUsesLegacyLook()) return 36;
     return GHThemedSectionHeaderHeight([self tableView:tableView titleForHeaderInSection:section]);
 }
 
@@ -243,7 +287,7 @@ static UIImage *GHGoogleIcon(UIColor *color, CGFloat size) {
 
 - (UIImage *)iconForOption:(NSInteger)option {
     switch (option) {
-        case 0: return [GHIconRenderer personIconWithColor:GHAccentColor() size:36];
+        case 0: return [GHIconRenderer personIconWithColor:[self iconAccent] size:36];
         case 1: return GHGoogleIcon(GHSecondaryTextColor(), 36);
         case 2: return [GHIconRenderer devicesIconWithColor:GHSecondaryTextColor() size:36];
         default: return [GHIconRenderer keyIconWithColor:GHSecondaryTextColor() size:36];

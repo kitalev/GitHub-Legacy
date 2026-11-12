@@ -1310,6 +1310,78 @@ static void GHStrokeSegment(CGPoint from, CGPoint to, CGFloat line) {
     return [self pendingBadgeWithColor:[UIColor colorWithRed:0.86 green:0.62 blue:0.05 alpha:1.0] size:size];
 }
 
++ (UIImage *)folderIconWithColor:(UIColor *)color size:(CGFloat)size {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    CGFloat left = size * 0.06, right = size * 0.94;
+    CGFloat top = size * 0.18, bottom = size * 0.86;
+    CGFloat tabWidth = size * 0.38, tabHeight = size * 0.10;
+    CGFloat radius = size * 0.07;
+
+    UIBezierPath *back = [UIBezierPath bezierPath];
+    [back moveToPoint:CGPointMake(left, top + radius)];
+    [back addQuadCurveToPoint:CGPointMake(left + radius, top) controlPoint:CGPointMake(left, top)];
+    [back addLineToPoint:CGPointMake(left + tabWidth - radius, top)];
+    [back addLineToPoint:CGPointMake(left + tabWidth, top + tabHeight)];
+    [back addLineToPoint:CGPointMake(right - radius, top + tabHeight)];
+    [back addQuadCurveToPoint:CGPointMake(right, top + tabHeight + radius) controlPoint:CGPointMake(right, top + tabHeight)];
+    [back addLineToPoint:CGPointMake(right, bottom - radius)];
+    [back addQuadCurveToPoint:CGPointMake(right - radius, bottom) controlPoint:CGPointMake(right, bottom)];
+    [back addLineToPoint:CGPointMake(left + radius, bottom)];
+    [back addQuadCurveToPoint:CGPointMake(left, bottom - radius) controlPoint:CGPointMake(left, bottom)];
+    [back closePath];
+    [color setFill];
+    [back fill];
+
+    // Lighter front flap gives the folder some depth.
+    CGRect flap = CGRectMake(left, top + tabHeight + size * 0.10, right - left, bottom - top - tabHeight - size * 0.10);
+    [[UIColor colorWithWhite:1.0 alpha:0.22] setFill];
+    CGContextSaveGState(context);
+    [back addClip];
+    UIRectFillUsingBlendMode(flap, kCGBlendModeNormal);
+    [[UIColor colorWithWhite:1.0 alpha:0.35] setFill];
+    UIRectFillUsingBlendMode(CGRectMake(flap.origin.x, flap.origin.y, flap.size.width, MAX(1, size * 0.04)), kCGBlendModeNormal);
+    CGContextRestoreGState(context);
+
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return image;
+}
+
++ (UIImage *)fileIconWithColor:(UIColor *)color size:(CGFloat)size {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
+    CGFloat line = MAX(1.2, size * 0.08);
+    CGFloat left = size * 0.20, right = size * 0.80;
+    CGFloat top = size * 0.08, bottom = size * 0.92;
+    CGFloat fold = size * 0.24;
+
+    UIBezierPath *page = [UIBezierPath bezierPath];
+    [page moveToPoint:CGPointMake(left, top)];
+    [page addLineToPoint:CGPointMake(right - fold, top)];
+    [page addLineToPoint:CGPointMake(right, top + fold)];
+    [page addLineToPoint:CGPointMake(right, bottom)];
+    [page addLineToPoint:CGPointMake(left, bottom)];
+    [page closePath];
+    [[UIColor whiteColor] setFill];
+    [page fill];
+    page.lineWidth = line;
+    page.lineJoinStyle = kCGLineJoinRound;
+    [color setStroke];
+    [page stroke];
+
+    UIBezierPath *corner = [UIBezierPath bezierPath];
+    [corner moveToPoint:CGPointMake(right - fold, top)];
+    [corner addLineToPoint:CGPointMake(right - fold, top + fold)];
+    [corner addLineToPoint:CGPointMake(right, top + fold)];
+    corner.lineWidth = line;
+    corner.lineJoinStyle = kCGLineJoinRound;
+    [corner stroke];
+
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return image;
+}
+
 + (UIImage *)fileZipIconWithColor:(UIColor *)color size:(CGFloat)size {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
     CGFloat line = MAX(1.2, size * 0.08);
