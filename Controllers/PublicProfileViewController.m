@@ -129,6 +129,7 @@
         [self.followButton setTitleColor:GHSecondaryTextColor() forState:UIControlStateNormal];
         self.followButton.backgroundColor = GHCellBackgroundColor();
         self.followButton.layer.borderColor = GHSeparatorColor().CGColor;
+        if (GHUsesLegacyLook()) [self applyLegacyFollowStyle];
         return;
     }
 
@@ -144,6 +145,14 @@
         self.followButton.backgroundColor = tint;
         self.followButton.layer.borderColor = tint.CGColor;
     }
+    if (GHUsesLegacyLook()) [self applyLegacyFollowStyle];
+}
+
+- (void)applyLegacyFollowStyle {
+    BOOL primary = self.followStatusLoaded && !self.isFollowingUser;
+    GHStyleButton(self.followButton, primary ? GHButtonStylePrimary : GHButtonStyleSecondary);
+    self.followButton.backgroundColor = [UIColor clearColor];
+    self.followButton.layer.borderWidth = 0;
 }
 
 - (void)applyTheme {

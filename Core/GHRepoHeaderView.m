@@ -260,6 +260,12 @@ static UIColor *GHRepoStarYellow(void) {
     [self.starButton setTitleColor:GHSecondaryTextColor() forState:UIControlStateDisabled];
     [self.starButton setImage:image forState:UIControlStateNormal];
     [self.starButton setImage:image forState:UIControlStateDisabled];
+    if (GHUsesLegacyLook()) {
+        GHStyleButton(self.starButton, GHButtonStyleSecondary);
+        self.starButton.backgroundColor = [UIColor clearColor];
+        self.starButton.layer.borderWidth = 0;
+        if (self.starState == GHRepoStarStateError) [self.starButton setTitleColor:titleColor forState:UIControlStateNormal];
+    }
 }
 
 #pragma mark - Theme

@@ -1,4 +1,5 @@
 #import "GHIconRenderer.h"
+#import "GHThemeManager.h"
 #import <math.h>
 #import <objc/runtime.h>
 
@@ -334,6 +335,20 @@
                                                              cornerRadius:badgeSize.height / 2.0];
     [backgroundColor setFill];
     [background fill];
+    if (GHUsesLegacyLook()) {
+        // iOS 3-6: a lit upper half and a darker rim, like the badges of that era.
+        CGContextRef context = UIGraphicsGetCurrentContext();
+        CGContextSaveGState(context);
+        [background addClip];
+        [[UIColor colorWithWhite:1.0 alpha:0.28] setFill];
+        UIRectFillUsingBlendMode(CGRectMake(0, 0, badgeSize.width, floor(badgeSize.height / 2.0)), kCGBlendModeNormal);
+        CGContextRestoreGState(context);
+        UIBezierPath *rim = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(CGRectMake(0, 0, badgeSize.width, badgeSize.height), 0.5, 0.5)
+                                                       cornerRadius:badgeSize.height / 2.0 - 0.5];
+        rim.lineWidth = 1;
+        [[UIColor colorWithWhite:0.0 alpha:0.22] setStroke];
+        [rim stroke];
+    }
 
     [textColor setFill];
     [text drawAtPoint:CGPointMake(horizontalPadding, verticalPadding) withFont:font];
