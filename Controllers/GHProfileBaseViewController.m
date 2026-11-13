@@ -15,6 +15,7 @@
 #import "ProfileRepoListViewController.h"
 #import "GHUserListViewController.h"
 #import "StarredReposViewController.h"
+#import "GistViewControllers.h"
 
 static NSString * const kGHProfilePinnedCellID = @"GHProfilePinnedCell";
 static NSString * const kGHProfileMenuCellID = @"GHProfileMenuCell";
@@ -51,6 +52,7 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
     GHProfileMenuRowRepositories = 0,
     GHProfileMenuRowOrganizations,
     GHProfileMenuRowStarred,
+    GHProfileMenuRowGists,
     GHProfileMenuRowCount
 };
 
@@ -746,6 +748,10 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
             return [GHIconRenderer tileWithIcon:[GHIconRenderer organizationIconWithColor:white size:18]
                                 backgroundColor:[UIColor colorWithRed:0.94 green:0.51 blue:0.24 alpha:1.0]
                                            size:30];
+        case GHProfileMenuRowGists:
+            return [GHIconRenderer tileWithIcon:[GHIconRenderer codeIconWithColor:white size:18]
+                                backgroundColor:[UIColor colorWithRed:0.35 green:0.45 blue:0.85 alpha:1.0]
+                                           size:30];
         default:
             return [GHIconRenderer tileWithIcon:[GHIconRenderer starIconWithColor:white size:18 filled:NO]
                                 backgroundColor:[UIColor colorWithRed:0.89 green:0.70 blue:0.16 alpha:1.0]
@@ -831,6 +837,10 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
             cell.textLabel.text = GHL(@"Организации");
             cell.detailTextLabel.text = self.organizationsCountLoaded ? [NSString stringWithFormat:@"%ld", (long)self.organizationsCount] : @"";
             break;
+        case GHProfileMenuRowGists:
+            cell.textLabel.text = @"Gists";
+            cell.detailTextLabel.text = @"";
+            break;
         default:
             cell.textLabel.text = GHL(@"Избранное");
             cell.detailTextLabel.text = self.starredCountLoaded
@@ -873,6 +883,14 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
             listVC.showingOrganizations = YES;
             listVC.title = GHL(@"Организации");
             [self.navigationController pushViewController:listVC animated:YES];
+            break;
+        }
+        case GHProfileMenuRowGists: {
+            NSString *login = [self profileLogin];
+            if (login.length == 0) return;
+            GistListViewController *gistsVC = [[GistListViewController alloc] init];
+            gistsVC.login = login;
+            [self.navigationController pushViewController:gistsVC animated:YES];
             break;
         }
         default: {

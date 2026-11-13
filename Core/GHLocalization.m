@@ -465,6 +465,10 @@ static NSDictionary *GHTranslations(void) {
 
             @"Не удалось создать соединение": @"Failed to create connection",
             @"GraphQL API требует авторизации.": @"The GraphQL API requires authorization.",
+            @"Gists нет": @"No gists",
+            @"Файлов: %lu": @"Files: %lu",
+            @"секретный": @"secret",
+            @"Не удалось открыть файл": @"Could not open the file",
             @"Диагностика": @"Diagnostics",
             @"Закрыть задачу": @"Close issue",
             @"Закрыть pull request": @"Close pull request",

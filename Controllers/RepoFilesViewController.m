@@ -12,7 +12,7 @@ static NSString * const kFileCellID = @"RepoFileCell";
 
 @interface RepoFilesViewController ()
 @property (nonatomic, strong) NSMutableArray *entries;
-@property (nonatomic, strong) UIActivityIndicatorView *spinner;
+@property (nonatomic, strong, readwrite) UIActivityIndicatorView *spinner;
 @property (nonatomic, strong) UILabel *emptyLabel;
 @property (nonatomic, assign) BOOL hasLoadedOnce;
 @end
@@ -127,6 +127,18 @@ static NSString * const kFileCellID = @"RepoFileCell";
         strongSelf.hasLoadedOnce = YES;
         strongSelf.tableView.backgroundView = strongSelf.entries.count > 0 ? nil : strongSelf.emptyLabel;
     }];
+}
+
+- (void)showEntries:(NSArray *)entries {
+    [self.entries removeAllObjects];
+    [self.entries addObjectsFromArray:entries ?: @[]];
+    self.hasLoadedOnce = YES;
+    [self.tableView reloadData];
+    self.tableView.backgroundView = self.entries.count > 0 ? nil : self.emptyLabel;
+}
+
+- (void)endRefreshing {
+    if (GHPullToRefreshAvailable()) { [self.refreshControl endRefreshing]; } else { [self.gh_legacyRefreshControl endRefreshing]; }
 }
 
 #pragma mark - Открытие файла
