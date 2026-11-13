@@ -141,7 +141,7 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
 
 - (void)applyTheme {
     self.tableView.backgroundView = nil;
-    self.tableView.backgroundColor = GHBackgroundColor();
+    self.tableView.backgroundColor = GHGroupedBackgroundColor();
     self.tableView.separatorColor = GHSeparatorColor();
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
     [self.headerView applyTheme];
@@ -639,6 +639,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     label.adjustsFontSizeToFitWidth = YES;
     label.textColor = GHPrimaryTextColor();
     label.text = title;
+    if (GHUsesLegacyLook()) GHApplyEngravedText(label, NO);
     [container addSubview:label];
 
     if (subtitle.length > 0) {
@@ -648,6 +649,10 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
         sub.font = [UIFont systemFontOfSize:14];
         sub.textColor = GHSecondaryTextColor();
         sub.text = subtitle;
+        if (GHUsesLegacyLook()) {
+            GHApplyEngravedText(sub, NO);
+            sub.font = [UIFont systemFontOfSize:14];
+        }
         [container addSubview:sub];
     }
     return container;
@@ -668,6 +673,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     label.font = [UIFont boldSystemFontOfSize:18];
     label.textColor = GHPrimaryTextColor();
     label.text = GHL(@"Закреплённые");
+    if (GHUsesLegacyLook()) GHApplyEngravedText(label, NO);
     [container addSubview:label];
     return container;
 }
@@ -703,7 +709,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
             return [self titledSectionHeaderWithTitle:(GHProfileRussian() ? @"Активность" : @"Contribution activity")
                                              subtitle:[self activityMonthTitle]];
         default:
-            return GHThemedSectionHeaderView(nil);
+            return GHGroupedSectionHeaderView(nil);
     }
 }
 
@@ -715,7 +721,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
         case GHProfileSectionActivity:
             return 58;
         default:
-            return GHThemedSectionHeaderHeight(nil);
+            return GHGroupedSectionHeaderHeight(nil);
     }
 }
 

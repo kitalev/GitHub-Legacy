@@ -67,8 +67,21 @@ static UIImage *GHDrawCommentPillImage(NSInteger count, UIColor *textColor, UICo
     CGFloat width = ceil(8 + iconSize + 5 + textSize.width + 9);
 
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(width, height), NO, 0.0);
+    UIBezierPath *pill = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, width, height) cornerRadius:height / 2.0];
     [backgroundColor setFill];
-    [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, width, height) cornerRadius:height / 2.0] fill];
+    [pill fill];
+    if (GHUsesLegacyLook()) {
+        CGContextRef context = UIGraphicsGetCurrentContext();
+        CGContextSaveGState(context);
+        [pill addClip];
+        [[UIColor colorWithWhite:1.0 alpha:0.18] setFill];
+        UIRectFillUsingBlendMode(CGRectMake(0, 0, width, floor(height / 2.0)), kCGBlendModeNormal);
+        CGContextRestoreGState(context);
+        UIBezierPath *rim = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0.5, 0.5, width - 1, height - 1) cornerRadius:height / 2.0 - 0.5];
+        rim.lineWidth = 1;
+        [[UIColor colorWithWhite:0.0 alpha:0.25] setStroke];
+        [rim stroke];
+    }
     UIImage *icon = [GHIconRenderer commentIconWithColor:textColor size:iconSize];
     [icon drawInRect:CGRectMake(8, floor((height - iconSize) / 2.0), iconSize, iconSize)];
     [textColor set];

@@ -1325,6 +1325,22 @@ static void GHStrokeSegment(CGPoint from, CGPoint to, CGFloat line) {
     return [self pendingBadgeWithColor:[UIColor colorWithRed:0.86 green:0.62 blue:0.05 alpha:1.0] size:size];
 }
 
++ (UIImage *)checkmarkIconWithColor:(UIColor *)color size:(CGFloat)size {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
+    UIBezierPath *check = [UIBezierPath bezierPath];
+    [check moveToPoint:CGPointMake(size * 0.14, size * 0.54)];
+    [check addLineToPoint:CGPointMake(size * 0.40, size * 0.80)];
+    [check addLineToPoint:CGPointMake(size * 0.88, size * 0.24)];
+    check.lineWidth = size * 0.15;
+    check.lineCapStyle = kCGLineCapRound;
+    check.lineJoinStyle = kCGLineJoinRound;
+    [color setStroke];
+    [check stroke];
+    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return result;
+}
+
 + (UIImage *)folderIconWithColor:(UIColor *)color size:(CGFloat)size {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
     CGContextRef context = UIGraphicsGetCurrentContext();

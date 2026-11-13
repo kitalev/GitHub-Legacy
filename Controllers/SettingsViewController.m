@@ -1,6 +1,5 @@
 #import "SettingsViewController.h"
 #import "GHDiagnostics.h"
-#import "DiagnosticsViewController.h"
 #import "GHCompat.h"
 #import "GHThemeManager.h"
 #import "GHAuthManager.h"
@@ -187,7 +186,7 @@ static const NSInteger kUpdateAlertTag = 2;
 }
 
 - (void)applyTheme {
-    self.tableView.backgroundColor = GHBackgroundColor();
+    self.tableView.backgroundColor = GHGroupedBackgroundColor();
 
     self.tableView.backgroundView = nil;
     self.tableView.separatorColor = GHSeparatorColor();
@@ -347,18 +346,18 @@ static const NSInteger kUpdateAlertTag = 2;
 }
 
 - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
-    return GHThemedSectionHeaderView([self tableView:tableView titleForHeaderInSection:section]);
+    return GHGroupedSectionHeaderView([self tableView:tableView titleForHeaderInSection:section]);
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
-    return GHThemedSectionHeaderHeight([self tableView:tableView titleForHeaderInSection:section]);
+    return GHGroupedSectionHeaderHeight([self tableView:tableView titleForHeaderInSection:section]);
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (section == kSettingsSectionAccount) return 1;
     if (section == kSettingsSectionAppearance) return 2;
     if (section == kSettingsSectionLinks) return [self isSafariTweakInstalled] ? 1 : 0;
-    if (section == kSettingsSectionDiagnostics) return 2;
+    if (section == kSettingsSectionDiagnostics) return 1;
     if (section == kSettingsSectionAbout) return 5;
     return 0;
 }
@@ -436,19 +435,11 @@ static const NSInteger kUpdateAlertTag = 2;
         cell.backgroundColor = GHCellBackgroundColor();
         cell.textLabel.textColor = GHPrimaryTextColor();
         cell.detailTextLabel.textColor = GHSecondaryTextColor();
-        if (indexPath.row == 0) {
-            cell.textLabel.text = GHL(@"Запросы к API");
-            cell.detailTextLabel.text = [GHDiagnostics rateLimitSummary] ?: @"—";
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
-            cell.accessoryView = nil;
-            cell.accessoryType = UITableViewCellAccessoryNone;
-        } else {
-            NSUInteger count = [GHDiagnostics entries].count;
-            cell.textLabel.text = GHL(@"Журнал ошибок");
-            cell.detailTextLabel.text = count > 0 ? [NSString stringWithFormat:@"%lu", (unsigned long)count] : @"";
-            cell.selectionStyle = UITableViewCellSelectionStyleBlue;
-            GHApplyDisclosureIndicator(cell);
-        }
+        cell.textLabel.text = GHL(@"Запросы к API");
+        cell.detailTextLabel.text = [GHDiagnostics rateLimitSummary] ?: @"—";
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.accessoryView = nil;
+        cell.accessoryType = UITableViewCellAccessoryNone;
         return cell;
     }
 
@@ -571,10 +562,6 @@ static const NSInteger kUpdateAlertTag = 2;
     if (indexPath.section == kSettingsSectionAppearance && indexPath.row == 1) {
         LanguageViewController *languageVC = [[LanguageViewController alloc] init];
         [self.navigationController pushViewController:languageVC animated:YES];
-        return;
-    }
-    if (indexPath.section == kSettingsSectionDiagnostics && indexPath.row == 1) {
-        [self.navigationController pushViewController:[[DiagnosticsViewController alloc] init] animated:YES];
         return;
     }
     if (indexPath.section == kSettingsSectionAbout && indexPath.row == 2) {

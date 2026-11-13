@@ -107,7 +107,7 @@ GitHubLegacy_FILES = Core/GHLegacyRuntime.m Core/GHLegacyDyldGlue.m Core/GHLegac
 	Core/GHQRCode.m \
 	Core/GHRecentRepos.m \
 	Controllers/LanguageViewController.m \
-	Controllers/DiagnosticsViewController.m Core/GHDiagnostics.m
+	Core/GHDiagnostics.m
 
 GitHubLegacy_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore
 GitHubLegacy_CFLAGS = -fobjc-arc -fobjc-runtime=ios-5.0 -Iinclude -IControllers -ICells -ICore $(LEGACY_ARCH_CFLAGS) $(APP_IOS3_TARGET) $(APP_IOS3_CFLAGS) $(ASSOCIATION_CFLAGS)

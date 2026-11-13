@@ -1334,9 +1334,21 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
         "<meta name=\"viewport\" content=\"width=%@, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\"/>"
         "<style id=\"gh-base-style\">%@</style>"
         "<style id=\"gh-dark-style\">%@</style>"
+        "<style id=\"gh-legacy-style\">%@</style>"
         "<script>%@</script>"
         "</head><body><div id=\"readme-root\">%@</div></body></html>",
-        viewportWidth, css, darkCss, js, bodyHTML ?: @""];
+        viewportWidth, css, darkCss, [self legacyChromeCSS], js, bodyHTML ?: @""];
+}
+
+// iOS 3-6: state pills, labels and buttons get the lit top half and rim of native controls.
++ (NSString *)legacyChromeCSS {
+    if (!GHUsesLegacyLook()) return @"";
+    return @".gh-state,.issue-label{"
+            "background-image:-webkit-gradient(linear,left top,left bottom,from(rgba(255,255,255,0.32)),color-stop(0.5,rgba(255,255,255,0.10)),"
+            "color-stop(0.5,rgba(0,0,0,0)),to(rgba(0,0,0,0.10))) !important;"
+            "border:1px solid rgba(0,0,0,0.28);-webkit-box-shadow:inset 0 1px 0 rgba(255,255,255,0.35);}"
+            ".gh-state{text-shadow:0 -1px 0 rgba(0,0,0,0.35);}"
+            ".show-more{background-image:-webkit-gradient(linear,left top,left bottom,from(rgba(255,255,255,0.6)),to(rgba(0,0,0,0.06))) !important;}";
 }
 
 + (NSString *)themeToggleScriptForDarkModeEnabled:(BOOL)darkModeEnabled {

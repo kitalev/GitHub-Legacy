@@ -1,9 +1,6 @@
 #import "GHDiagnostics.h"
-#import <UIKit/UIKit.h>
 #import "GHLocalization.h"
 
-static NSString * const kGHDiagnosticsLogKey = @"GHDiagnosticsErrorLog";
-static const NSUInteger kGHDiagnosticsMaxEntries = 60;
 
 static NSInteger gGHRateRemaining = -1;
 static NSInteger gGHRateLimit = -1;
@@ -56,47 +53,6 @@ static NSTimeInterval gGHRateReset = 0;
         summary = [summary stringByAppendingFormat:@" · %@", [NSString stringWithFormat:GHL(@"до %@"), time]];
     }
     return summary;
-}
-
-+ (void)logError:(NSString *)message context:(NSString *)context {
-    if (message.length == 0) return;
-    NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
-    formatter.dateFormat = @"yyyy-MM-dd HH:mm:ss";
-    NSString *line = [NSString stringWithFormat:@"%@  %@%@", [formatter stringFromDate:[NSDate date]],
-                      context.length > 0 ? [context stringByAppendingString:@": "] : @"", message];
-    @synchronized (self) {
-        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-        NSMutableArray *entries = [[defaults arrayForKey:kGHDiagnosticsLogKey] mutableCopy] ?: [NSMutableArray array];
-        if ([[entries lastObject] hasSuffix:line.length > 21 ? [line substringFromIndex:21] : line]) return;
-        [entries addObject:line];
-        while (entries.count > kGHDiagnosticsMaxEntries) [entries removeObjectAtIndex:0];
-        [defaults setObject:entries forKey:kGHDiagnosticsLogKey];
-    }
-}
-
-+ (NSArray *)entries {
-    @synchronized (self) {
-        return [[NSUserDefaults standardUserDefaults] arrayForKey:kGHDiagnosticsLogKey] ?: @[];
-    }
-}
-
-+ (NSString *)reportText {
-    UIDevice *device = [UIDevice currentDevice];
-    NSString *version = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
-    NSMutableString *text = [NSMutableString stringWithFormat:@"GitHub Legacy %@, %@ %@\n", version, device.model, device.systemVersion];
-    NSString *limit = [self rateLimitSummary];
-    if (limit) [text appendFormat:@"API: %@\n", limit];
-    [text appendString:@"\n"];
-    NSArray *entries = [self entries];
-    if (entries.count == 0) [text appendString:GHL(@"Ошибок нет.")];
-    for (NSString *entry in [entries reverseObjectEnumerator]) [text appendFormat:@"%@\n", entry];
-    return text;
-}
-
-+ (void)clear {
-    @synchronized (self) {
-        [[NSUserDefaults standardUserDefaults] removeObjectForKey:kGHDiagnosticsLogKey];
-    }
 }
 
 @end

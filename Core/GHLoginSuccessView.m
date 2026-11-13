@@ -59,6 +59,15 @@
     self.titleLabel.textColor = GHPrimaryTextColor();
     self.subtitleLabel.textColor = GHSecondaryTextColor();
     GHStyleButton(self.doneButton, GHButtonStylePrimary);
+    if (GHUsesLegacyLook()) {
+        self.backgroundColor = GHLegacyGroupBackgroundColor();
+        GHApplyEngravedText(self.titleLabel, YES);
+        GHApplyEngravedText(self.subtitleLabel, NO);
+        self.badgeView.image = GHGlossyDiscImageWithColors([GHIconRenderer checkmarkIconWithColor:[UIColor whiteColor] size:44], 88,
+                                                           [UIColor colorWithRed:0.42 green:0.80 blue:0.40 alpha:1.0],
+                                                           [UIColor colorWithRed:0.13 green:0.53 blue:0.17 alpha:1.0],
+                                                           [UIColor colorWithRed:0.07 green:0.33 blue:0.10 alpha:1.0]);
+    }
 }
 
 - (CGFloat)heightForLabel:(UILabel *)label width:(CGFloat)width {
@@ -102,7 +111,7 @@
 
     if (avatarURL.length > 0) {
         self.avatarView.hidden = NO;
-        [[GHAvatarLoader sharedLoader] loadAvatarWithURLString:avatarURL intoImageView:self.avatarView];
+        [self loadLargeAvatar:avatarURL];
     }
 
     [self applyTheme];
@@ -125,6 +134,23 @@
         [UIView animateWithDuration:0.15 animations:^{
             self.badgeView.transform = CGAffineTransformIdentity;
         }];
+    }];
+}
+
+// The shared avatar loader makes 30 pt list avatars; this one is shown at 44 pt and would be blurry.
+- (void)loadLargeAvatar:(NSString *)avatarURL {
+    NSInteger pixels = (NSInteger)ceil(44 * MAX([UIScreen mainScreen].scale, 1.0) * 2);
+    NSString *sized = [NSString stringWithFormat:@"%@%@s=%ld", avatarURL,
+                       [avatarURL rangeOfString:@"?"].location == NSNotFound ? @"?" : @"&", (long)pixels];
+    NSURL *url = [NSURL URLWithString:sized] ?: [NSURL URLWithString:avatarURL];
+    if (url == nil) return;
+    self.avatarView.contentMode = UIViewContentModeScaleAspectFill;
+    __weak typeof(self) weakSelf = self;
+    [NSURLConnection sendAsynchronousRequest:[NSURLRequest requestWithURL:url]
+                                       queue:[NSOperationQueue mainQueue]
+                           completionHandler:^(NSURLResponse *response, NSData *data, NSError *error) {
+        UIImage *image = data.length > 0 ? [UIImage imageWithData:data] : nil;
+        if (image) weakSelf.avatarView.image = image;
     }];
 }
 

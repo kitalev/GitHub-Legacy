@@ -489,6 +489,13 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
     self.followersSeparatorLabel.textColor = GHSecondaryTextColor();
     for (GHProfileInfoRow *row in self.infoRows) [self styleInfoRow:row];
     if (self.userInfo) [self reloadContent];
+    if (GHUsesLegacyLook()) {
+        GHApplyEngravedText(self.nameLabel, YES);
+        GHApplyEngravedText(self.loginLabel, NO);
+        GHApplyEngravedText(self.bioLabel, YES);
+        GHApplyEngravedText(self.followersSeparatorLabel, NO);
+        GHStyleLegacyCard(self.statusView);
+    }
 }
 
 #pragma mark - Layout

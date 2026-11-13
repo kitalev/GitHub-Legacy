@@ -648,6 +648,10 @@ void GHStyleBarIconButton(UIButton *button, UIImage *icon) {
 }
 
 UIImage *GHGlossyDiscImage(UIImage *icon, CGFloat diameter) {
+    return GHGlossyDiscImageWithColors(icon, diameter, nil, nil, nil);
+}
+
+UIImage *GHGlossyDiscImageWithColors(UIImage *icon, CGFloat diameter, UIColor *topColor, UIColor *bottomColor, UIColor *borderColor) {
     BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
     CGSize size = CGSizeMake(diameter, diameter + 1);
     UIGraphicsBeginImageContextWithOptions(size, NO, 0);
@@ -656,7 +660,7 @@ UIImage *GHGlossyDiscImage(UIImage *icon, CGFloat diameter) {
 
     [[UIColor colorWithWhite:1.0 alpha:dark ? 0.10 : 0.6] setFill];
     CGContextFillEllipseInRect(context, CGRectOffset(disc, 0, 1));
-    UIColor *border = dark ? [UIColor colorWithWhite:0.0 alpha:1.0] : [UIColor colorWithRed:0.20 green:0.27 blue:0.39 alpha:1.0];
+    UIColor *border = borderColor ?: (dark ? [UIColor colorWithWhite:0.0 alpha:1.0] : [UIColor colorWithRed:0.20 green:0.27 blue:0.39 alpha:1.0]);
     [border setFill];
     CGContextFillEllipseInRect(context, disc);
 
@@ -664,7 +668,9 @@ UIImage *GHGlossyDiscImage(UIImage *icon, CGFloat diameter) {
     CGContextSaveGState(context);
     CGContextAddEllipseInRect(context, inner);
     CGContextClip(context);
-    if (dark) {
+    if (topColor && bottomColor) {
+        GHFillVerticalGradient(context, inner, topColor, bottomColor);
+    } else if (dark) {
         GHFillVerticalGradient(context, inner, [UIColor colorWithWhite:0.38 alpha:1.0], [UIColor colorWithWhite:0.12 alpha:1.0]);
     } else {
         GHFillVerticalGradient(context, inner, [UIColor colorWithRed:0.58 green:0.67 blue:0.80 alpha:1.0],
@@ -715,4 +721,30 @@ void GHStyleLegacyCard(UIView *card) {
     card.layer.cornerRadius = 10;
     card.layer.borderWidth = 1;
     card.layer.borderColor = (dark ? [UIColor colorWithWhite:0.05 alpha:1.0] : [UIColor colorWithWhite:0.67 alpha:1.0]).CGColor;
+}
+
+UIColor *GHGroupedBackgroundColor(void) {
+    return GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHBackgroundColor();
+}
+
+UIView *GHGroupedSectionHeaderView(NSString *title) {
+    if (!GHUsesLegacyLook()) return GHThemedSectionHeaderView(title);
+    CGFloat height = GHGroupedSectionHeaderHeight(title);
+    UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, height)];
+    container.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    container.backgroundColor = [UIColor clearColor];
+    if (title.length == 0) return container;
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(20, height - 28, 280, 22)];
+    label.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    label.backgroundColor = [UIColor clearColor];
+    label.font = [UIFont boldSystemFontOfSize:17];
+    label.text = title;
+    GHApplyEngravedText(label, NO);
+    [container addSubview:label];
+    return container;
+}
+
+CGFloat GHGroupedSectionHeaderHeight(NSString *title) {
+    if (!GHUsesLegacyLook()) return GHThemedSectionHeaderHeight(title);
+    return title.length > 0 ? 40 : 10;
 }

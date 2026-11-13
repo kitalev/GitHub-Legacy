@@ -301,7 +301,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 }
 
 - (void)applyTheme {
-    self.tableView.backgroundColor = GHBackgroundColor();
+    self.tableView.backgroundColor = GHGroupedBackgroundColor();
 
     self.tableView.backgroundView = nil;
     self.tableView.separatorColor = GHSeparatorColor();
@@ -1286,12 +1286,12 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 
 - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
     if (section == kSectionReadme) return [self readmeSectionHeaderView];
-    return GHThemedSectionHeaderView(nil);
+    return GHGroupedSectionHeaderView(nil);
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
     if (section == kSectionReadme) return 44;
-    return GHThemedSectionHeaderHeight(nil);
+    return GHGroupedSectionHeaderHeight(nil);
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {

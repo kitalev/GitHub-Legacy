@@ -1,5 +1,4 @@
 #import "DeviceLoginViewController.h"
-#import "GHDiagnostics.h"
 #import <QuartzCore/QuartzCore.h>
 #import "GHThemeManager.h"
 #import "GHLocalization.h"
@@ -677,7 +676,6 @@ static UILabel *GHDeviceLoginMakeLabel(UIFont *font, NSTextAlignment alignment) 
 }
 
 - (void)showError:(NSString *)message offerClientIDReset:(BOOL)offerClientIDReset {
-    [GHDiagnostics logError:message context:@"sign-in"];
     // The sign-in page may be covering this screen; without this it would spin forever.
     if (self.deviceCode.length > 0 && self.navigationController.topViewController != self
         && [self.navigationController.viewControllers containsObject:self]) {

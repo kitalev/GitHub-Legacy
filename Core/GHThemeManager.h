@@ -49,6 +49,11 @@ UIImage *GHGlossyDiscImage(UIImage *icon, CGFloat diameter);
 UIColor *GHLegacyGroupBackgroundColor(void);
 void GHApplyEngravedText(UILabel *label, BOOL heading);
 void GHStyleLegacyCard(UIView *card);
+// Grouped tables: pinstripes and engraved section titles on iOS 3-6, the usual look elsewhere.
+UIColor *GHGroupedBackgroundColor(void);
+UIView *GHGroupedSectionHeaderView(NSString *title);
+CGFloat GHGroupedSectionHeaderHeight(NSString *title);
+UIImage *GHGlossyDiscImageWithColors(UIImage *icon, CGFloat diameter, UIColor *top, UIColor *bottom, UIColor *border);
 void GHStyleSegmentedControl(UISegmentedControl *control);
 
 void GHApplyDisclosureIndicator(UITableViewCell *cell);

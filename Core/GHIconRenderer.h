@@ -60,6 +60,7 @@
 + (UIImage *)infoIconWithColor:(UIColor *)color size:(CGFloat)size;
 + (UIImage *)fileZipIconWithColor:(UIColor *)color size:(CGFloat)size;
 + (UIImage *)folderIconWithColor:(UIColor *)color size:(CGFloat)size;
++ (UIImage *)checkmarkIconWithColor:(UIColor *)color size:(CGFloat)size;
 + (UIImage *)fileIconWithColor:(UIColor *)color size:(CGFloat)size;
 + (UIImage *)tileWithIcon:(UIImage *)icon backgroundColor:(UIColor *)color size:(CGFloat)size;
 
