@@ -73,6 +73,12 @@
 
 + (UIColor *)readableTextColorOverColor:(UIColor *)backgroundColor;
 
+// Label colours as github.com draws them: a solid pill with black or white text in the light
+// theme; in the dark theme a dim tint of the label colour, the colour itself lightened for the
+// text, and a rim. `base` is what the pill sits on (only used in the dark theme).
++ (void)labelColorsForColor:(UIColor *)color dark:(BOOL)dark base:(UIColor *)base
+                 background:(UIColor **)background text:(UIColor **)text rim:(UIColor **)rim;
+
 + (NSString *)cacheKeyForColor:(UIColor *)color;
 + (UIImage *)cachedImageForKey:(NSString *)key drawing:(UIImage *(^)(void))drawing;
 

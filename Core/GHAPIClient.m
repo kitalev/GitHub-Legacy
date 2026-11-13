@@ -3,7 +3,6 @@
 #import "GHAuthManager.h"
 #import "GHLocalization.h"
 #import "GHDiskCache.h"
-#import "GHDiagnostics.h"
 
 static NSString * const kGHBaseURL = @"https://api.github.com";
 
@@ -174,7 +173,6 @@ static NSError *GHAPIRateLimitError(NSHTTPURLResponse *response, BOOL signedIn) 
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
-        [GHDiagnostics recordRateLimitFromResponse:response];
         if (connectionError) {
             if (mainCompletion) mainCompletion(nil, connectionError);
             return;
@@ -423,7 +421,6 @@ static NSError *GHAPIRateLimitError(NSHTTPURLResponse *response, BOOL signedIn) 
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
-        [GHDiagnostics recordRateLimitFromResponse:response];
         if (connectionError) {
             if (mainCompletion) mainCompletion(nil, connectionError);
             return;
@@ -526,7 +523,6 @@ static NSString *GHRawPathEncode(NSString *path) {
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
-        [GHDiagnostics recordRateLimitFromResponse:response];
         NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 0;
         NSDictionary *contents = nil;
         if (!connectionError && status == 200 && data != nil) {
@@ -655,7 +651,6 @@ static NSString *GHRawPathEncode(NSString *path) {
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
-        [GHDiagnostics recordRateLimitFromResponse:response];
         if (connectionError) {
             if (mainCompletion) mainCompletion(nil, connectionError);
             return;
@@ -697,7 +692,6 @@ static NSString *GHRawPathEncode(NSString *path) {
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
-        [GHDiagnostics recordRateLimitFromResponse:response];
         if (connectionError) {
             if (mainCompletion) mainCompletion(nil, connectionError);
             return;
@@ -843,7 +837,6 @@ static NSString *GHRawPathEncode(NSString *path) {
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
-        [GHDiagnostics recordRateLimitFromResponse:response];
         if (connectionError) {
             if (mainCompletion) mainCompletion(0, nil, connectionError);
             return;
@@ -909,7 +902,6 @@ static NSString *GHRawPathEncode(NSString *path) {
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
-        [GHDiagnostics recordRateLimitFromResponse:response];
         if (connectionError) {
             if (mainCompletion) mainCompletion(nil, connectionError);
             return;
@@ -977,7 +969,6 @@ static NSString *GHRawPathEncode(NSString *path) {
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
-        [GHDiagnostics recordRateLimitFromResponse:response];
         if (connectionError) {
             if (mainCompletion) mainCompletion(nil, connectionError);
             return;

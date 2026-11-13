@@ -104,8 +104,10 @@ static UIImage *GHCommentPillImage(NSInteger count, UIColor *textColor, UIColor 
 
 static UIImage *GHLabelBadgeImage(NSDictionary *label) {
     NSString *name = GHSafeString(label, @"name");
-    UIColor *badgeColor = [GHIconRenderer colorFromHexString:GHSafeString(label, @"color")] ?: [UIColor colorWithWhite:0.85 alpha:1.0];
-    UIColor *textColor = [GHIconRenderer readableTextColorOverColor:badgeColor];
+    UIColor *labelColor = [GHIconRenderer colorFromHexString:GHSafeString(label, @"color")] ?: [UIColor colorWithWhite:0.85 alpha:1.0];
+    UIColor *badgeColor = nil, *textColor = nil;
+    [GHIconRenderer labelColorsForColor:labelColor dark:[GHThemeManager sharedManager].darkModeEnabled base:GHCellBackgroundColor()
+                             background:&badgeColor text:&textColor rim:NULL];
     return [GHIconRenderer issueLabelBadgeWithText:name backgroundColor:badgeColor textColor:textColor pointSize:kBadgePointSize];
 }
 

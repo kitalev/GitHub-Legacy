@@ -21,6 +21,7 @@
 
 @property (nonatomic, copy) NSString *lastLoadedHTML;
 @property (nonatomic, assign) NSUInteger renderGeneration;
+@property (nonatomic, assign) BOOL canTriage;
 @end
 
 @implementation IssueDetailViewController
@@ -144,8 +145,31 @@
     self.webView = nil;
 }
 
+- (void)loadTriagePermission {
+    if (self.ownerLogin.length == 0 || self.repoName.length == 0) return;
+    __weak typeof(self) weakSelf = self;
+    [[GHAPIClient sharedClient] repoDetailForOwner:self.ownerLogin repo:self.repoName completion:^(id jsonObject, NSError *error) {
+        NSDictionary *permissions = [jsonObject isKindOfClass:[NSDictionary class]] ? jsonObject[@"permissions"] : nil;
+        if (![permissions isKindOfClass:[NSDictionary class]]) return;
+        BOOL allowed = NO;
+        for (NSString *key in @[@"admin", @"maintain", @"push", @"triage"]) {
+            if ([permissions[key] respondsToSelector:@selector(boolValue)] && [permissions[key] boolValue]) allowed = YES;
+        }
+        weakSelf.canTriage = allowed;
+    }];
+}
+
+// GitHub lets the author and people with triage or write access close and reopen.
+- (BOOL)canChangeState {
+    if (self.canTriage) return YES;
+    NSString *me = [GHAuthManager sharedManager].currentUserLogin;
+    NSString *author = [self safeStringForKey:@"login" inDict:[self safeDictForKey:@"user" inDict:self.issue]];
+    return me.length > 0 && author.length > 0 && [me caseInsensitiveCompare:author] == NSOrderedSame;
+}
+
 - (void)installCommentButton {
     if (![GHAuthManager sharedManager].isAuthenticated) return;
+    [self loadTriagePermission];
     UIColor *iconColor = [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)] ? GHTintColor() : [UIColor whiteColor];
     UIImage *icon = [GHIconRenderer commentIconWithColor:iconColor size:22];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithImage:icon
@@ -155,7 +179,7 @@
 }
 
 - (void)showItemActions {
-    if ([self.issue[@"merged_at"] isKindOfClass:[NSString class]]) {
+    if ([self.issue[@"merged_at"] isKindOfClass:[NSString class]] || ![self canChangeState]) {
         [self openCommentComposer];
         return;
     }

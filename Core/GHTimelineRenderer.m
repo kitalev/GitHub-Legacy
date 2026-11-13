@@ -155,9 +155,26 @@
     NSString *colorHex = [self stringIn:label forKey:@"color"] ?: @"ededed";
     if (![self isValidHexColor:colorHex]) colorHex = @"ededed";
     UIColor *background = [GHIconRenderer colorFromHexString:colorHex] ?: [UIColor colorWithWhite:0.93 alpha:1.0];
+    if ([GHThemeManager sharedManager].darkModeEnabled) {
+        UIColor *fill = nil, *text = nil;
+        [GHIconRenderer labelColorsForColor:background dark:YES base:[UIColor colorWithWhite:0.07 alpha:1.0]
+                                 background:&fill text:&text rim:NULL];
+        NSString *fillKey = [self cssColor:fill], *textKey = [self cssColor:text];
+        return [NSString stringWithFormat:@"<span class=\"issue-label\" style=\"background:%@;color:%@;border:1px solid %@;\">%@</span>",
+                fillKey, textKey, [self cssColor:[text colorWithAlphaComponent:0.45]], [self escape:name]];
+    }
     BOOL blackText = [[GHIconRenderer readableTextColorOverColor:background] isEqual:[UIColor blackColor]];
     return [NSString stringWithFormat:@"<span class=\"issue-label\" style=\"background:#%@;color:%@;\">%@</span>",
             colorHex, blackText ? @"#000000" : @"#ffffff", [self escape:name]];
+}
+
+- (NSString *)cssColor:(UIColor *)color {
+    CGColorRef cg = color.CGColor;
+    size_t count = CGColorGetNumberOfComponents(cg);
+    const CGFloat *c = CGColorGetComponents(cg);
+    CGFloat r = count >= 3 ? c[0] : c[0], g = count >= 3 ? c[1] : c[0], b = count >= 3 ? c[2] : c[0];
+    CGFloat a = count >= 3 ? (count > 3 ? c[3] : 1) : (count > 1 ? c[1] : 1);
+    return [NSString stringWithFormat:@"rgba(%d,%d,%d,%.2f)", (int)lround(r * 255), (int)lround(g * 255), (int)lround(b * 255), (double)a];
 }
 
 - (NSString *)labelsHTML:(NSArray *)labels {

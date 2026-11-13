@@ -1,5 +1,4 @@
 #import "SettingsViewController.h"
-#import "GHDiagnostics.h"
 #import "GHCompat.h"
 #import "GHThemeManager.h"
 #import "GHAuthManager.h"
@@ -18,7 +17,6 @@ typedef NS_ENUM(NSInteger, GHSettingsSection) {
     kSettingsSectionAccount = 0,
     kSettingsSectionAppearance,
     kSettingsSectionLinks,
-    kSettingsSectionDiagnostics,
     kSettingsSectionAbout,
     kSettingsSectionCount
 };
@@ -195,14 +193,6 @@ static const NSInteger kUpdateAlertTag = 2;
 
 #pragma mark - Аккаунт
 
-- (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated];
-    if ([self isViewLoaded]) {
-        [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:kSettingsSectionDiagnostics]
-                      withRowAnimation:UITableViewRowAnimationNone];
-    }
-}
-
 - (void)refreshAccountRow {
     if (![GHAuthManager sharedManager].isAuthenticated) {
         self.loggedInUsername = nil;
@@ -340,7 +330,6 @@ static const NSInteger kUpdateAlertTag = 2;
     if (section == kSettingsSectionAccount) return GHL(@"Аккаунт");
     if (section == kSettingsSectionAppearance) return GHL(@"Внешний вид");
     if (section == kSettingsSectionLinks) return [self isSafariTweakInstalled] ? GHL(@"Ссылки GitHub") : nil;
-    if (section == kSettingsSectionDiagnostics) return GHL(@"Диагностика");
     if (section == kSettingsSectionAbout) return GHL(@"О программе");
     return nil;
 }
@@ -357,7 +346,6 @@ static const NSInteger kUpdateAlertTag = 2;
     if (section == kSettingsSectionAccount) return 1;
     if (section == kSettingsSectionAppearance) return 2;
     if (section == kSettingsSectionLinks) return [self isSafariTweakInstalled] ? 1 : 0;
-    if (section == kSettingsSectionDiagnostics) return 1;
     if (section == kSettingsSectionAbout) return 5;
     return 0;
 }
@@ -420,26 +408,6 @@ static const NSInteger kUpdateAlertTag = 2;
         cell.detailTextLabel.textColor = GHSecondaryTextColor();
         cell.selectionStyle = UITableViewCellSelectionStyleBlue;
         GHApplyDisclosureIndicator(cell);
-        return cell;
-    }
-
-    if (indexPath.section == kSettingsSectionDiagnostics) {
-        static NSString * const kDiagnosticsCellID = @"DiagnosticsCell";
-        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:kDiagnosticsCellID];
-        if (!cell) {
-            cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:kDiagnosticsCellID];
-            cell.textLabel.backgroundColor = [UIColor clearColor];
-            cell.detailTextLabel.backgroundColor = [UIColor clearColor];
-            cell.detailTextLabel.adjustsFontSizeToFitWidth = YES;
-        }
-        cell.backgroundColor = GHCellBackgroundColor();
-        cell.textLabel.textColor = GHPrimaryTextColor();
-        cell.detailTextLabel.textColor = GHSecondaryTextColor();
-        cell.textLabel.text = GHL(@"Запросы к API");
-        cell.detailTextLabel.text = [GHDiagnostics rateLimitSummary] ?: @"—";
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        cell.accessoryView = nil;
-        cell.accessoryType = UITableViewCellAccessoryNone;
         return cell;
     }
 
@@ -672,7 +640,6 @@ static const NSInteger kUpdateAlertTag = 2;
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section == kSettingsSectionAccount) return 44;
     if (indexPath.section == kSettingsSectionAppearance) return 44;
-    if (indexPath.section == kSettingsSectionDiagnostics) return 44;
     if (indexPath.section == kSettingsSectionLinks) {
         CGFloat cellWidth = tableView.bounds.size.width - 20;
         return [GHSwitchDescriptionCell heightForDescription:GHL(@"Ссылки github.com из Safari и других приложений будут открываться здесь")

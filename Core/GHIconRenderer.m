@@ -335,7 +335,15 @@
                                                              cornerRadius:badgeSize.height / 2.0];
     [backgroundColor setFill];
     [background fill];
-    if (GHUsesLegacyLook()) {
+    BOOL darkLabel = [GHThemeManager sharedManager].darkModeEnabled;
+    if (darkLabel) {
+        UIBezierPath *rim = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(CGRectMake(0, 0, badgeSize.width, badgeSize.height), 0.5, 0.5)
+                                                       cornerRadius:badgeSize.height / 2.0 - 0.5];
+        rim.lineWidth = 1;
+        [[textColor colorWithAlphaComponent:0.45] setStroke];
+        [rim stroke];
+    }
+    if (GHUsesLegacyLook() && !darkLabel) {
         // iOS 3-6: a lit upper half and a darker rim, like the badges of that era.
         CGContextRef context = UIGraphicsGetCurrentContext();
         CGContextSaveGState(context);
@@ -1323,6 +1331,43 @@ static void GHStrokeSegment(CGPoint from, CGPoint to, CGFloat line) {
         return [self skippedBadgeWithColor:[UIColor colorWithRed:0.55 green:0.58 blue:0.62 alpha:1.0] size:size];
     }
     return [self pendingBadgeWithColor:[UIColor colorWithRed:0.86 green:0.62 blue:0.05 alpha:1.0] size:size];
+}
+
+static void GHRGBComponents(UIColor *color, CGFloat *rgb) {
+    CGColorRef cg = color.CGColor;
+    size_t count = CGColorGetNumberOfComponents(cg);
+    const CGFloat *c = CGColorGetComponents(cg);
+    if (count >= 3) { rgb[0] = c[0]; rgb[1] = c[1]; rgb[2] = c[2]; }
+    else { rgb[0] = rgb[1] = rgb[2] = count > 0 ? c[0] : 0; }
+}
+
++ (void)labelColorsForColor:(UIColor *)color dark:(BOOL)dark base:(UIColor *)base
+                 background:(UIColor **)background text:(UIColor **)text rim:(UIColor **)rim {
+    if (!dark) {
+        if (background) *background = color;
+        if (text) *text = [self readableTextColorOverColor:color];
+        if (rim) *rim = nil;
+        return;
+    }
+    CGFloat rgb[3], under[3];
+    GHRGBComponents(color, rgb);
+    GHRGBComponents(base ?: [UIColor colorWithWhite:0.15 alpha:1.0], under);
+    CGFloat tint = 0.22;
+    if (background) {
+        *background = [UIColor colorWithRed:under[0] + (rgb[0] - under[0]) * tint
+                                      green:under[1] + (rgb[1] - under[1]) * tint
+                                       blue:under[2] + (rgb[2] - under[2]) * tint
+                                      alpha:1.0];
+    }
+    // Lift dark label colours until they read on the dark pill.
+    CGFloat luminance = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+    CGFloat lift = luminance < 0.68 ? (0.68 - luminance) / MAX(1.0 - luminance, 0.01) : 0;
+    UIColor *lifted = [UIColor colorWithRed:rgb[0] + (1 - rgb[0]) * lift
+                                      green:rgb[1] + (1 - rgb[1]) * lift
+                                       blue:rgb[2] + (1 - rgb[2]) * lift
+                                      alpha:1.0];
+    if (text) *text = lifted;
+    if (rim) *rim = [lifted colorWithAlphaComponent:0.45];
 }
 
 + (UIImage *)checkmarkIconWithColor:(UIColor *)color size:(CGFloat)size {
