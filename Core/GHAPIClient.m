@@ -260,17 +260,6 @@ static NSError *GHAPIRateLimitError(NSHTTPURLResponse *response, BOOL signedIn) 
     [self getJSONFromPath:path completion:completion];
 }
 
-- (void)searchCodeWithQuery:(NSString *)query completion:(GHJSONCompletionBlock)completion {
-    if ([GHAuthManager sharedManager].accessToken.length == 0) {
-        NSError *authError = [NSError errorWithDomain:@"GHAPIClient" code:401
-                                             userInfo:@{NSLocalizedDescriptionKey: GHL(@"Поиск по коду GitHub даёт только после входа. Войдите в аккаунт в настройках.")}];
-        if (completion) completion(nil, authError);
-        return;
-    }
-    NSString *escapedQuery = [query stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding];
-    [self getJSONFromPath:[NSString stringWithFormat:@"/search/code?q=%@&per_page=50", escapedQuery] completion:completion];
-}
-
 - (void)searchUsersWithQuery:(NSString *)query completion:(GHJSONCompletionBlock)completion {
     NSString *escapedQuery = [query stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding];
     NSString *path = [NSString stringWithFormat:@"/search/users?q=%@", escapedQuery];

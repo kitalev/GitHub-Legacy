@@ -18,8 +18,6 @@ typedef void (^GHTextCompletionBlock)(NSString *text, NSError *error);
 - (void)searchIssuesAndPullRequestsWithQuery:(NSString *)query
                                     completion:(GHJSONCompletionBlock)completion;
 
-// Code search; GitHub only answers it for signed-in users.
-- (void)searchCodeWithQuery:(NSString *)query completion:(GHJSONCompletionBlock)completion;
 - (void)searchUsersWithQuery:(NSString *)query
                     completion:(GHJSONCompletionBlock)completion;
 

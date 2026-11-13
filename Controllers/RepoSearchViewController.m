@@ -1,6 +1,5 @@
 #import "RepoSearchViewController.h"
 #import "GHCompat.h"
-#import "ReadmeViewController.h"
 #import "GHLegacyRefreshControl.h"
 #import "GHAPIClient.h"
 #import "RepoOverviewViewController.h"
@@ -23,8 +22,7 @@ static const NSUInteger kSearchHistoryMaxCount = 15;
 typedef NS_ENUM(NSInteger, GHSearchScope) {
     GHSearchScopeRepositories = 0,
     GHSearchScopeIssuesAndPullRequests = 1,
-    GHSearchScopeUsers = 2,
-    GHSearchScopeCode = 3
+    GHSearchScopeUsers = 2
 };
 
 @interface RepoSearchViewController ()
@@ -181,7 +179,7 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
 }
 
 - (NSArray *)localizedScopeButtonTitles {
-    return @[GHL(@"Репо"), GHL(@"Задачи/PR"), GHL(@"Люди"), GHL(@"Код")];
+    return @[GHL(@"Репозитории"), GHL(@"Задачи/PR"), GHL(@"Люди")];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -360,9 +358,6 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
         case GHSearchScopeUsers:
             self.searchBar.placeholder = GHL(@"Логин пользователя или организации");
             break;
-        case GHSearchScopeCode:
-            self.searchBar.placeholder = GHL(@"Код, например: NSURL repo:owner/name");
-            break;
         case GHSearchScopeRepositories:
         default:
             self.searchBar.placeholder = GHL(@"Название репозитория");
@@ -421,9 +416,6 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
             break;
         case GHSearchScopeUsers:
             [[GHAPIClient sharedClient] searchUsersWithQuery:query completion:completion];
-            break;
-        case GHSearchScopeCode:
-            [[GHAPIClient sharedClient] searchCodeWithQuery:query completion:completion];
             break;
         case GHSearchScopeRepositories:
         default:
@@ -578,23 +570,6 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
             GHApplyDisclosureIndicator(cell);
             return cell;
         }
-        case GHSearchScopeCode: {
-            UITableViewCell *cell = [self subtitleCellWithReuseIdentifier:@"CodeCell" forTableView:tableView];
-            cell.backgroundColor = GHCellBackgroundColor();
-            NSDictionary *repository = [item[@"repository"] isKindOfClass:[NSDictionary class]] ? item[@"repository"] : nil;
-            NSString *path = [item[@"path"] isKindOfClass:[NSString class]] ? item[@"path"] : @"";
-            cell.textLabel.text = [path lastPathComponent];
-            cell.textLabel.textColor = GHPrimaryTextColor();
-            cell.textLabel.font = [UIFont boldSystemFontOfSize:15];
-            NSString *fullName = [repository[@"full_name"] isKindOfClass:[NSString class]] ? repository[@"full_name"] : @"";
-            NSString *folder = [path stringByDeletingLastPathComponent];
-            cell.detailTextLabel.text = folder.length > 0 ? [NSString stringWithFormat:@"%@ · %@", fullName, folder] : fullName;
-            cell.detailTextLabel.textColor = GHSecondaryTextColor();
-            cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
-            cell.imageView.image = [GHIconRenderer fileIconWithColor:GHSecondaryTextColor() size:24];
-            GHApplyDisclosureIndicator(cell);
-            return cell;
-        }
         case GHSearchScopeUsers: {
             UITableViewCell *cell = [self subtitleCellWithReuseIdentifier:@"UserCell" forTableView:tableView];
             cell.backgroundColor = GHCellBackgroundColor();
@@ -721,21 +696,6 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
                 issueVC.title = [NSString stringWithFormat:@"#%@", item[@"number"] ?: @"?"];
                 [self.navigationController pushViewController:issueVC animated:YES];
             }
-            return;
-        }
-        case GHSearchScopeCode: {
-            NSDictionary *repository = [item[@"repository"] isKindOfClass:[NSDictionary class]] ? item[@"repository"] : nil;
-            NSDictionary *owner = [repository[@"owner"] isKindOfClass:[NSDictionary class]] ? repository[@"owner"] : nil;
-            NSString *ownerLogin = [owner[@"login"] isKindOfClass:[NSString class]] ? owner[@"login"] : nil;
-            NSString *repoName = [repository[@"name"] isKindOfClass:[NSString class]] ? repository[@"name"] : nil;
-            NSString *path = [item[@"path"] isKindOfClass:[NSString class]] ? item[@"path"] : nil;
-            NSString *htmlURL = [item[@"html_url"] isKindOfClass:[NSString class]] ? item[@"html_url"] : nil;
-            if (ownerLogin.length == 0 || repoName.length == 0 || path.length == 0) return;
-            [ReadmeViewController openRepoFileAtPath:path
-                                          ownerLogin:ownerLogin
-                                            repoName:repoName
-                                  fromViewController:self
-                                         fallbackURL:htmlURL ? [NSURL URLWithString:htmlURL] : nil];
             return;
         }
         case GHSearchScopeUsers: {
