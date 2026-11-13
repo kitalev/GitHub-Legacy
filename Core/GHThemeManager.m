@@ -819,3 +819,40 @@ void GHConfigureEmptyStateCell(UITableViewCell *cell, UIImage *icon, NSString *t
     CGRect bounds = cell.contentView.bounds;
     container.center = CGPointMake(floor(bounds.size.width / 2.0), floor(bounds.size.height / 2.0) - (icon ? 10 : 0));
 }
+
+static void GHEngraveLabel(UILabel *label, BOOL dark, UIColor *shadow, CGSize offset) {
+    label.shadowColor = shadow;
+    label.shadowOffset = offset;
+    if ([label.textColor isEqual:GHSecondaryTextColor()]) {
+        label.textColor = dark ? [UIColor colorWithWhite:0.62 alpha:1.0] : [UIColor colorWithRed:0.30 green:0.34 blue:0.42 alpha:1.0];
+    } else if ([label.textColor isEqual:GHPrimaryTextColor()]) {
+        label.textColor = dark ? [UIColor colorWithWhite:0.92 alpha:1.0] : [UIColor colorWithRed:0.20 green:0.23 blue:0.29 alpha:1.0];
+    }
+}
+
+void GHEngraveTextInView(UIView *view) {
+    if (view == nil || !GHUsesLegacyLook()) return;
+    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+    UIColor *shadow = dark ? [UIColor colorWithWhite:0.0 alpha:0.8] : [UIColor colorWithWhite:1.0 alpha:0.9];
+    CGSize offset = dark ? CGSizeMake(0, -1) : CGSizeMake(0, 1);
+    for (UIView *subview in view.subviews) {
+        if (subview.layer.borderWidth > 0) continue;
+        if ([subview isKindOfClass:[UIButton class]]) {
+            UIButton *button = (UIButton *)subview;
+            if ([button backgroundImageForState:UIControlStateNormal] != nil) continue;
+            [button setTitleShadowColor:shadow forState:UIControlStateNormal];
+            button.titleLabel.shadowOffset = offset;
+            UIColor *title = [button titleColorForState:UIControlStateNormal];
+            if ([title isEqual:GHSecondaryTextColor()]) {
+                [button setTitleColor:(dark ? [UIColor colorWithWhite:0.62 alpha:1.0] : [UIColor colorWithRed:0.30 green:0.34 blue:0.42 alpha:1.0])
+                             forState:UIControlStateNormal];
+            }
+            continue;
+        }
+        if ([subview isKindOfClass:[UILabel class]]) {
+            GHEngraveLabel((UILabel *)subview, dark, shadow, offset);
+            continue;
+        }
+        GHEngraveTextInView(subview);
+    }
+}

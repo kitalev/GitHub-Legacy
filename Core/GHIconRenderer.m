@@ -393,7 +393,8 @@
     CGFloat r = 0, g = 0, b = 0, a = 0;
     [backgroundColor getRed:&r green:&g blue:&b alpha:&a];
     CGFloat luma = (0.299 * r) + (0.587 * g) + (0.114 * b);
-    return luma > 0.6 ? [UIColor blackColor] : [UIColor whiteColor];
+    // White unless the label is really pale: mid-tone pinks and greens read better with white.
+    return luma > 0.75 ? [UIColor blackColor] : [UIColor whiteColor];
 }
 
 + (UIImage *)successBadgeWithColor:(UIColor *)color size:(CGFloat)size {
@@ -776,6 +777,19 @@
     UIBezierPath *tile = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, size, size) cornerRadius:size * 0.24];
     [color setFill];
     [tile fill];
+    if (GHUsesLegacyLook()) {
+        // iOS 3-6 Settings-style icon: curved shine over the top and a darker rim.
+        CGContextRef context = UIGraphicsGetCurrentContext();
+        CGContextSaveGState(context);
+        [tile addClip];
+        [[UIColor colorWithWhite:1.0 alpha:0.30] setFill];
+        CGContextFillEllipseInRect(context, CGRectMake(-size * 0.35, -size * 0.62, size * 1.7, size * 1.1));
+        CGContextRestoreGState(context);
+        UIBezierPath *rim = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0.5, 0.5, size - 1, size - 1) cornerRadius:size * 0.24 - 0.5];
+        rim.lineWidth = 1;
+        [[UIColor colorWithWhite:0.0 alpha:0.30] setStroke];
+        [rim stroke];
+    }
     if (icon) {
         [icon drawInRect:CGRectMake(floor((size - icon.size.width) / 2.0), floor((size - icon.size.height) / 2.0),
                                     icon.size.width, icon.size.height)];

@@ -49,6 +49,9 @@ UIImage *GHGlossyDiscImage(UIImage *icon, CGFloat diameter);
 UIColor *GHLegacyGroupBackgroundColor(void);
 void GHApplyEngravedText(UILabel *label, BOOL heading);
 void GHStyleLegacyCard(UIView *card);
+// Engraves every label and button title inside `view` (skipping bordered cards), darkening
+// the pale secondary grey so it stays readable on the pinstripe background.
+void GHEngraveTextInView(UIView *view);
 // Grouped tables: pinstripes and engraved section titles on iOS 3-6, the usual look elsewhere.
 UIColor *GHGroupedBackgroundColor(void);
 // An empty list: one tall row with a large pale icon and a caption, centred in the table.

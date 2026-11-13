@@ -155,6 +155,7 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
     CGFloat width = self.tableView.bounds.size.width > 0 ? self.tableView.bounds.size.width : 320;
     [self loadProfileExtrasIfNeeded];
     [self.headerView configureWithUserInfo:self.userInfo fallbackLogin:[self profileLogin] loading:self.headerLoading];
+    GHEngraveTextInView(self.headerView);
     CGFloat height = [self.headerView heightForWidth:width];
     self.headerView.frame = CGRectMake(0, 0, width, height);
     [self.headerView setNeedsLayout];
