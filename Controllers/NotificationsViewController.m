@@ -515,11 +515,8 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
     if (self.notifications.count == 0) {
         UITableViewCell *cell = [tableView gh_dequeueCellWithIdentifier:kNotificationEmptyCellID forIndexPath:indexPath];
         cell.backgroundColor = GHCellBackgroundColor();
-        cell.textLabel.text = [self emptyText];
-        cell.textLabel.textColor = GHSecondaryTextColor();
-        cell.textLabel.font = [UIFont systemFontOfSize:15];
-        cell.textLabel.numberOfLines = 0;
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        BOOL done = self.loadAttempted && self.errorMessage.length == 0;
+        GHConfigureEmptyStateCell(cell, done ? [GHIconRenderer bellIconWithColor:GHEmptyStateIconColor() size:64] : nil, [self emptyText]);
         return cell;
     }
     GHNotificationCell *cell = [tableView gh_dequeueCellWithIdentifier:kNotificationCellID forIndexPath:indexPath];
@@ -531,11 +528,7 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
 #pragma mark - UITableViewDelegate
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (self.notifications.count == 0) {
-        CGSize size = GHCachedTextSize([self emptyText], [UIFont systemFontOfSize:15],
-                                       CGSizeMake(tableView.bounds.size.width - 40, CGFLOAT_MAX), NSLineBreakByWordWrapping);
-        return MAX(44, ceil(size.height) + 24);
-    }
+    if (self.notifications.count == 0) return GHEmptyStateRowHeight(tableView);
     return [GHNotificationCell heightForNotification:self.notifications[indexPath.row] width:tableView.bounds.size.width];
 }
 

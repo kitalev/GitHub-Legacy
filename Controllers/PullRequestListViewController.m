@@ -434,23 +434,20 @@ static const NSInteger kPullRequestsDisplayBatchSize = 25;
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"PullRequestEmptyCell"];
         }
         cell.backgroundColor = GHCellBackgroundColor();
-        cell.textLabel.font = [UIFont systemFontOfSize:15];
-        cell.textLabel.textColor = GHSecondaryTextColor();
-        cell.textLabel.numberOfLines = 1;
+        NSString *text;
+        UIImage *icon = nil;
+        UIColor *pale = GHEmptyStateIconColor();
         if (self.searchQuery.length > 0) {
-            cell.textLabel.text = self.searchLoading ? GHL(@"Поиск…")
-                                 : self.searchAttempted ? GHL(@"Ничего не найдено")
-                                 : GHL(@"Поиск…");
+            BOOL done = !self.searchLoading && self.searchAttempted;
+            text = done ? GHL(@"Ничего не найдено") : GHL(@"Поиск…");
+            if (done) icon = [GHIconRenderer searchIconWithColor:pale size:64];
         } else if (!attempted) {
-            cell.textLabel.text = GHL(@"Загрузка…");
+            text = GHL(@"Загрузка…");
         } else {
-            cell.textLabel.text = wantOpen ? GHL(@"Открытых pull request'ов нет") : GHL(@"Закрытых pull request'ов нет");
+            text = wantOpen ? GHL(@"Открытых pull request'ов нет") : GHL(@"Закрытых pull request'ов нет");
+            icon = wantOpen ? [GHIconRenderer pullRequestIconWithColor:pale size:64] : [GHIconRenderer pullRequestClosedIconWithColor:pale size:64];
         }
-        cell.detailTextLabel.text = nil;
-        cell.imageView.image = nil;
-        cell.accessoryView = nil;
-        cell.accessoryType = UITableViewCellAccessoryNone;
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        GHConfigureEmptyStateCell(cell, icon, text);
         return cell;
     }
 
@@ -467,7 +464,7 @@ static const NSInteger kPullRequestsDisplayBatchSize = 25;
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     NSMutableArray *pullRequests = [self visiblePullRequests];
-    if (pullRequests.count == 0) return 44;
+    if (pullRequests.count == 0) return GHEmptyStateRowHeight(tableView);
 
     NSDictionary *pr = pullRequests[indexPath.row];
     return [GHPullRequestCell heightForPullRequest:pr width:tableView.bounds.size.width];

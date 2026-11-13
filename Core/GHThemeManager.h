@@ -51,6 +51,11 @@ void GHApplyEngravedText(UILabel *label, BOOL heading);
 void GHStyleLegacyCard(UIView *card);
 // Grouped tables: pinstripes and engraved section titles on iOS 3-6, the usual look elsewhere.
 UIColor *GHGroupedBackgroundColor(void);
+// An empty list: one tall row with a large pale icon and a caption, centred in the table.
+// Pass a nil icon for transient states such as "Loading…".
+void GHConfigureEmptyStateCell(UITableViewCell *cell, UIImage *icon, NSString *text);
+CGFloat GHEmptyStateRowHeight(UITableView *tableView);
+UIColor *GHEmptyStateIconColor(void);
 UIView *GHGroupedSectionHeaderView(NSString *title);
 CGFloat GHGroupedSectionHeaderHeight(NSString *title);
 UIImage *GHGlossyDiscImageWithColors(UIImage *icon, CGFloat diameter, UIColor *top, UIColor *bottom, UIColor *border);

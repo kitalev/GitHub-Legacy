@@ -431,11 +431,8 @@ static const CGFloat kRunChipHeight = 22;
     if (self.runs.count == 0) {
         UITableViewCell *cell = [tableView gh_dequeueCellWithIdentifier:kRunEmptyCellID forIndexPath:indexPath];
         cell.backgroundColor = GHCellBackgroundColor();
-        cell.textLabel.text = [self emptyText];
-        cell.textLabel.textColor = GHSecondaryTextColor();
-        cell.textLabel.font = [UIFont systemFontOfSize:15];
-        cell.textLabel.numberOfLines = 0;
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        BOOL done = self.loadAttempted && self.errorMessage.length == 0;
+        GHConfigureEmptyStateCell(cell, done ? [GHIconRenderer actionsIconWithColor:GHEmptyStateIconColor() size:64] : nil, [self emptyText]);
         return cell;
     }
     GHActionsRunCell *cell = [tableView gh_dequeueCellWithIdentifier:kRunCellID forIndexPath:indexPath];
@@ -447,11 +444,7 @@ static const CGFloat kRunChipHeight = 22;
 #pragma mark - UITableViewDelegate
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (self.runs.count == 0) {
-        CGSize size = GHCachedTextSize([self emptyText], [UIFont systemFontOfSize:15],
-                                       CGSizeMake(tableView.bounds.size.width - 40, CGFLOAT_MAX), NSLineBreakByWordWrapping);
-        return MAX(44, ceil(size.height) + 24);
-    }
+    if (self.runs.count == 0) return GHEmptyStateRowHeight(tableView);
     return [GHActionsRunCell heightForRun:self.runs[indexPath.row] width:tableView.bounds.size.width];
 }
 

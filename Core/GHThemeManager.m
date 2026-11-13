@@ -748,3 +748,74 @@ CGFloat GHGroupedSectionHeaderHeight(NSString *title) {
     if (!GHUsesLegacyLook()) return GHThemedSectionHeaderHeight(title);
     return title.length > 0 ? 40 : 10;
 }
+
+static const NSInteger kGHEmptyStateContainerTag = 7701;
+static const CGFloat kGHEmptyStateIconSize = 64;
+
+UIColor *GHEmptyStateIconColor(void) {
+    return [GHThemeManager sharedManager].darkModeEnabled ? [UIColor colorWithWhite:0.35 alpha:1.0] : [UIColor colorWithWhite:0.78 alpha:1.0];
+}
+
+CGFloat GHEmptyStateRowHeight(UITableView *tableView) {
+    UIEdgeInsets insets = tableView.contentInset;
+    CGFloat visible = tableView.bounds.size.height - insets.top - insets.bottom - tableView.tableHeaderView.frame.size.height;
+    return MAX(180, floor(visible) - 2);
+}
+
+void GHConfigureEmptyStateCell(UITableViewCell *cell, UIImage *icon, NSString *text) {
+    cell.textLabel.text = nil;
+    cell.detailTextLabel.text = nil;
+    cell.imageView.image = nil;
+    cell.accessoryView = nil;
+    cell.accessoryType = UITableViewCellAccessoryNone;
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+
+    UIView *container = [cell.contentView viewWithTag:kGHEmptyStateContainerTag];
+    UIImageView *iconView;
+    UILabel *label;
+    if (container == nil) {
+        container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 200)];
+        container.tag = kGHEmptyStateContainerTag;
+        container.backgroundColor = [UIColor clearColor];
+        container.userInteractionEnabled = NO;
+        container.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
+                                     UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+        iconView = [[UIImageView alloc] init];
+        iconView.tag = 1;
+        iconView.contentMode = UIViewContentModeCenter;
+        [container addSubview:iconView];
+        label = [[UILabel alloc] init];
+        label.tag = 2;
+        label.backgroundColor = [UIColor clearColor];
+        label.font = [UIFont boldSystemFontOfSize:17];
+        label.textAlignment = NSTextAlignmentCenter;
+        label.numberOfLines = 0;
+        [container addSubview:label];
+        [cell.contentView addSubview:container];
+    } else {
+        iconView = (UIImageView *)[container viewWithTag:1];
+        label = (UILabel *)[container viewWithTag:2];
+    }
+
+    iconView.image = icon;
+    iconView.hidden = icon == nil;
+    label.text = text;
+    label.font = icon ? [UIFont boldSystemFontOfSize:17] : [UIFont systemFontOfSize:15];
+    label.textColor = GHSecondaryTextColor();
+    label.shadowColor = nil;
+    if (GHUsesLegacyLook() && ![GHThemeManager sharedManager].darkModeEnabled) {
+        label.shadowColor = [UIColor colorWithWhite:1.0 alpha:0.9];
+        label.shadowOffset = CGSizeMake(0, 1);
+    }
+
+    CGFloat width = 280;
+    CGSize textSize = [text ?: @"" sizeWithFont:label.font constrainedToSize:CGSizeMake(width, 200) lineBreakMode:NSLineBreakByWordWrapping];
+    CGFloat textHeight = ceil(textSize.height);
+    CGFloat iconBlock = icon ? kGHEmptyStateIconSize + 14 : 0;
+    CGFloat height = iconBlock + textHeight;
+    container.bounds = CGRectMake(0, 0, width, height);
+    iconView.frame = CGRectMake(floor((width - kGHEmptyStateIconSize) / 2.0), 0, kGHEmptyStateIconSize, kGHEmptyStateIconSize);
+    label.frame = CGRectMake(0, iconBlock, width, textHeight);
+    CGRect bounds = cell.contentView.bounds;
+    container.center = CGPointMake(floor(bounds.size.width / 2.0), floor(bounds.size.height / 2.0) - (icon ? 10 : 0));
+}

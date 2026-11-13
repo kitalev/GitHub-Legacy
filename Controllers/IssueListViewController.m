@@ -754,28 +754,25 @@ static const NSInteger kIssuesDisplayBatchSize = 25;
         if (!cell) {
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:kIssueEmptyCellID];
         }
-        cell.accessoryView = nil;
-        cell.accessoryType = UITableViewCellAccessoryNone;
         cell.backgroundColor = GHCellBackgroundColor();
-        cell.textLabel.numberOfLines = 2;
-        cell.textLabel.font = [UIFont systemFontOfSize:15];
-        cell.textLabel.textColor = GHSecondaryTextColor();
+        NSString *text;
+        UIImage *icon = nil;
+        UIColor *pale = GHEmptyStateIconColor();
         if ([self isFiltering]) {
             NSString *filterTitle = [self filterDisplayTitle];
             NSString *nothing = filterTitle.length > 0 && self.searchQuery.length == 0
                 ? [NSString stringWithFormat:GHL(@"Нет задач по фильтру: %@"), filterTitle]
                 : GHL(@"Ничего не найдено");
-            cell.textLabel.text = self.searchLoading ? GHL(@"Поиск…")
-                                 : self.searchAttempted ? nothing
-                                 : GHL(@"Поиск…");
+            BOOL done = !self.searchLoading && self.searchAttempted;
+            text = done ? nothing : GHL(@"Поиск…");
+            if (done) icon = [GHIconRenderer searchIconWithColor:pale size:64];
         } else if (!attempted) {
-            cell.textLabel.text = GHL(@"Загрузка…");
+            text = GHL(@"Загрузка…");
         } else {
-            cell.textLabel.text = wantOpen ? GHL(@"Открытых issues нет") : GHL(@"Закрытых issues нет");
+            text = wantOpen ? GHL(@"Открытых issues нет") : GHL(@"Закрытых issues нет");
+            icon = wantOpen ? [GHIconRenderer issueOpenIconWithColor:pale size:64] : [GHIconRenderer issueClosedIconWithColor:pale size:64];
         }
-        cell.detailTextLabel.text = nil;
-        cell.imageView.image = nil;
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        GHConfigureEmptyStateCell(cell, icon, text);
         return cell;
     }
 
@@ -792,7 +789,7 @@ static const NSInteger kIssuesDisplayBatchSize = 25;
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     NSMutableArray *issues = [self visibleIssues];
-    if (issues.count == 0) return 44;
+    if (issues.count == 0) return GHEmptyStateRowHeight(tableView);
 
     NSDictionary *issue = issues[indexPath.row];
     return [GHIssueCell heightForIssue:issue width:tableView.bounds.size.width];

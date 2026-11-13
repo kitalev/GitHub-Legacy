@@ -5,6 +5,7 @@
 #import "GHAPIClient.h"
 #import "ReleaseDetailViewController.h"
 #import "GHThemeManager.h"
+#import "GHIconRenderer.h"
 #import "GHLocalization.h"
 #import <QuartzCore/QuartzCore.h>
 
@@ -321,7 +322,7 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (self.releases.count == 0) return 120;
+    if (self.releases.count == 0) return GHEmptyStateRowHeight(tableView);
     return kGHReleaseListRowHeight;
 }
 
@@ -335,9 +336,7 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
             emptyCell.textLabel.font = [UIFont systemFontOfSize:16];
         }
         emptyCell.backgroundColor = GHCellBackgroundColor();
-        emptyCell.textLabel.backgroundColor = [UIColor clearColor];
-        emptyCell.textLabel.textColor = GHSecondaryTextColor();
-        emptyCell.textLabel.text = GHL(@"Нет релизов");
+        GHConfigureEmptyStateCell(emptyCell, [GHIconRenderer tagIconWithColor:GHEmptyStateIconColor() size:64], GHL(@"Нет релизов"));
         return emptyCell;
     }
 
