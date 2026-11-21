@@ -16,5 +16,6 @@
 - (void)selectIndex:(NSUInteger)index;
 - (UINavigationController *)selectedNavigationController;
 - (void)reloadTitles;
+- (void)detachFromSplitController;
 
 @end

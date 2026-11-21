@@ -113,7 +113,13 @@ static const NSInteger kCommitsPerPage = 30;
 @property (nonatomic, assign) NSInteger nextPage;
 @property (nonatomic, assign) BOOL hasMoreCommits;
 @property (nonatomic, assign) BOOL loadingMore;
+@property (nonatomic, assign) BOOL loadMoreFailed;
 @property (nonatomic, strong) NSMutableDictionary *checkStates;
+@property (nonatomic, copy) NSString *baseTag;
+@property (nonatomic, copy) NSString *headTag;
+@property (nonatomic, assign) NSUInteger loadGeneration;
+@property (nonatomic, assign) BOOL comparisonLoaded;
+@property (nonatomic, assign) NSUInteger comparisonCommitCount;
 @end
 
 @implementation CommitHistoryViewController
@@ -145,6 +151,16 @@ static const NSInteger kCommitsPerPage = 30;
         self.title = GHL(@"Коммиты");
         _commits = [NSMutableArray array];
         _checkStates = [NSMutableDictionary dictionary];
+    }
+    return self;
+}
+
+- (instancetype)initWithBaseReleaseTag:(NSString *)baseTag headReleaseTag:(NSString *)headTag {
+    self = [self init];
+    if (self) {
+        _baseTag = [baseTag copy];
+        _headTag = [headTag copy];
+        self.title = GHL(@"Сравнение релизов");
     }
     return self;
 }
@@ -198,15 +214,46 @@ static const NSInteger kCommitsPerPage = 30;
     return [value isKindOfClass:[NSString class]] ? value : nil;
 }
 
+- (void)fetchCommitPage:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
+    GHAPIClient *client = [GHAPIClient sharedClient];
+    if (self.baseTag.length == 0) {
+        [client commitsForOwner:self.ownerLogin repo:self.repoName page:page completion:completion];
+        return;
+    }
+
+    [client compareReleaseTagsForOwner:self.ownerLogin repo:self.repoName base:self.baseTag head:self.headTag
+                                 page:page completion:completion];
+}
+
+- (NSArray *)commitsFromResponse:(id)response firstPage:(BOOL)firstPage {
+    if (self.baseTag.length == 0) return [response isKindOfClass:[NSArray class]] ? response : @[];
+    if (![response isKindOfClass:[NSDictionary class]]) return @[];
+    if (firstPage) {
+        self.comparisonLoaded = YES;
+        id total = response[@"total_commits"];
+        self.comparisonCommitCount = [total isKindOfClass:[NSNumber class]] ? [total unsignedIntegerValue] : 0;
+    }
+    id commits = response[@"commits"];
+    return [commits isKindOfClass:[NSArray class]] ? commits : @[];
+}
+
+- (BOOL)hasMoreAfterCommitPage:(NSArray *)page {
+    if (self.baseTag.length == 0) return page.count >= kCommitsPerPage;
+    return page.count > 0 && self.commits.count < self.comparisonCommitCount;
+}
+
 - (void)loadCommits {
+    NSUInteger generation = ++self.loadGeneration;
     self.nextPage = 1;
-    self.hasMoreCommits = YES;
+    self.hasMoreCommits = NO;
     self.loadingMore = NO;
+    self.loadMoreFailed = NO;
     [self.spinner startAnimating];
 
     __weak typeof(self) weakSelf = self;
-    [[GHAPIClient sharedClient] commitsForOwner:self.ownerLogin repo:self.repoName page:1 completion:^(id jsonObject, NSError *error) {
+    [self fetchCommitPage:1 completion:^(id jsonObject, NSError *error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || strongSelf.loadGeneration != generation) return;
         [strongSelf.spinner stopAnimating];
         if (GHPullToRefreshAvailable()) { [strongSelf.refreshControl endRefreshing]; } else { [strongSelf.gh_legacyRefreshControl endRefreshing]; }
 
@@ -221,9 +268,9 @@ static const NSInteger kCommitsPerPage = 30;
         }
 
         [strongSelf.commits removeAllObjects];
-        NSArray *page = [jsonObject isKindOfClass:[NSArray class]] ? jsonObject : @[];
+        NSArray *page = [strongSelf commitsFromResponse:jsonObject firstPage:YES];
         [strongSelf.commits addObjectsFromArray:page];
-        strongSelf.hasMoreCommits = page.count >= kCommitsPerPage;
+        strongSelf.hasMoreCommits = [strongSelf hasMoreAfterCommitPage:page];
         strongSelf.nextPage = 2;
         [strongSelf.tableView reloadData];
         [strongSelf loadCheckStatesForCommits:page];
@@ -234,25 +281,27 @@ static const NSInteger kCommitsPerPage = 30;
     if (!self.hasMoreCommits || self.loadingMore) return;
 
     self.loadingMore = YES;
+    self.loadMoreFailed = NO;
 
     [self.tableView reloadData];
 
     NSInteger page = self.nextPage;
+    NSUInteger generation = self.loadGeneration;
     __weak typeof(self) weakSelf = self;
-    [[GHAPIClient sharedClient] commitsForOwner:self.ownerLogin repo:self.repoName page:page completion:^(id jsonObject, NSError *error) {
+    [self fetchCommitPage:page completion:^(id jsonObject, NSError *error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) return;
+        if (!strongSelf || strongSelf.loadGeneration != generation) return;
         strongSelf.loadingMore = NO;
 
         if (error) {
-
+            strongSelf.loadMoreFailed = YES;
             [strongSelf.tableView reloadData];
             return;
         }
 
-        NSArray *newPage = [jsonObject isKindOfClass:[NSArray class]] ? jsonObject : @[];
+        NSArray *newPage = [strongSelf commitsFromResponse:jsonObject firstPage:NO];
         [strongSelf.commits addObjectsFromArray:newPage];
-        strongSelf.hasMoreCommits = newPage.count >= kCommitsPerPage;
+        strongSelf.hasMoreCommits = [strongSelf hasMoreAfterCommitPage:newPage];
         strongSelf.nextPage = page + 1;
         [strongSelf.tableView reloadData];
         [strongSelf loadCheckStatesForCommits:newPage];
@@ -308,10 +357,29 @@ static const NSInteger kCommitsPerPage = 30;
 #pragma mark - UITableViewDataSource
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return self.commits.count;
+    return self.comparisonLoaded && self.commits.count == 0 ? 1 : self.commits.count;
+}
+
+- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
+    if (self.baseTag.length == 0) return nil;
+    NSString *title = [NSString stringWithFormat:@"%@ → %@", self.baseTag, self.headTag];
+    return GHGroupedSectionHeaderView(title);
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
+    return self.baseTag.length > 0 ? GHGroupedSectionHeaderHeight(self.baseTag) : 0;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.commits.count == 0) {
+        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"EmptyComparison"];
+        if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"EmptyComparison"];
+        cell.backgroundColor = GHCellBackgroundColor();
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        GHConfigureEmptyStateCell(cell, [GHIconRenderer commitIconWithColor:GHEmptyStateIconColor() size:64],
+                                 GHL(@"У второго релиза нет новых коммитов"));
+        return cell;
+    }
     GHCommitRowCell *cell = [tableView gh_dequeueCellWithIdentifier:kCommitCellID forIndexPath:indexPath];
 
     NSDictionary *commitEntry = self.commits[indexPath.row];
@@ -354,6 +422,7 @@ static const NSInteger kCommitsPerPage = 30;
 #pragma mark - UITableViewDelegate
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.commits.count == 0) return GHEmptyStateRowHeight(tableView);
     NSDictionary *commitEntry = self.commits[indexPath.row];
     NSDictionary *commitData = [self safeDictForKey:@"commit" inDict:commitEntry];
     NSString *title = [self firstLineOfMessage:[self safeStringForKey:@"message" inDict:commitData]];
@@ -361,14 +430,26 @@ static const NSInteger kCommitsPerPage = 30;
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (self.commits.count == 0 || indexPath.row != (NSInteger)self.commits.count - 1) return;
+    if (self.loadMoreFailed || self.commits.count == 0 || indexPath.row != (NSInteger)self.commits.count - 1) return;
     [self loadMoreCommitsIfNeeded];
 }
 
 - (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section {
-    if (!self.loadingMore) return nil;
+    if (!self.loadingMore && !self.loadMoreFailed) return nil;
 
     UIView *footer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 44)];
+    if (self.loadMoreFailed) {
+        UIButton *retry = GHMakeButton(GHButtonStyleSecondary);
+        retry.titleLabel.font = [UIFont boldSystemFontOfSize:14];
+        [retry setTitle:GHL(@"Повторить загрузку") forState:UIControlStateNormal];
+        [retry addTarget:self action:@selector(loadMoreCommitsIfNeeded) forControlEvents:UIControlEventTouchUpInside];
+        [retry sizeToFit];
+        retry.frame = CGRectMake(floor((CGRectGetWidth(footer.bounds) - CGRectGetWidth(retry.frame)) / 2), 4,
+                                 CGRectGetWidth(retry.frame), 36);
+        retry.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
+        [footer addSubview:retry];
+        return footer;
+    }
     UIActivityIndicatorView *footerSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:GHSpinnerStyle()];
     footerSpinner.center = CGPointMake(CGRectGetMidX(footer.bounds), CGRectGetMidY(footer.bounds));
     footerSpinner.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin
@@ -379,12 +460,13 @@ static const NSInteger kCommitsPerPage = 30;
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
-    return self.loadingMore ? 44.0 : 0.0;
+    return self.loadingMore || self.loadMoreFailed ? 44.0 : 0.0;
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
 
+    if ((NSUInteger)indexPath.row >= self.commits.count) return;
     NSDictionary *commitEntry = self.commits[indexPath.row];
     NSString *sha = [self safeStringForKey:@"sha" inDict:commitEntry];
     if (sha.length == 0) return;

@@ -271,6 +271,23 @@ static NSError *GHAPIRateLimitError(NSHTTPURLResponse *response, BOOL signedIn) 
     [self getJSONFromPath:path completion:completion];
 }
 
+- (void)releasesForOwner:(NSString *)owner repo:(NSString *)repo page:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
+    [self getListFromPath:[NSString stringWithFormat:@"/repos/%@/%@/releases", owner, repo] page:page completion:completion];
+}
+
+static NSString *GHEscapedTagComponent(NSString *tag) {
+    NSString *ref = [@"tags/" stringByAppendingString:tag];
+    return CFBridgingRelease(CFURLCreateStringByAddingPercentEscapes(NULL, (__bridge CFStringRef)ref, NULL,
+                                                                    CFSTR("/:?#[]@!$&'()*+,;=%"), kCFStringEncodingUTF8));
+}
+
+- (void)compareReleaseTagsForOwner:(NSString *)owner repo:(NSString *)repo base:(NSString *)base head:(NSString *)head
+                             page:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
+    NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/compare/%@...%@?per_page=30&page=%ld", owner, repo,
+                      GHEscapedTagComponent(base), GHEscapedTagComponent(head), (long)page];
+    [self getJSONFromPath:path completion:completion];
+}
+
 - (void)releaseForOwner:(NSString *)owner repo:(NSString *)repo releaseID:(long long)releaseID completion:(GHJSONCompletionBlock)completion {
     NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/releases/%lld", owner, repo, releaseID];
     [self getJSONFromPath:path completion:completion];
@@ -298,6 +315,60 @@ static NSError *GHAPIRateLimitError(NSHTTPURLResponse *response, BOOL signedIn) 
 
 - (void)starredRepositoriesWithCompletion:(GHJSONCompletionBlock)completion {
     [self starredRepositoriesPage:1 completion:completion];
+}
+
+- (void)starredCountForUser:(NSString *)login completion:(GHJSONCompletionBlock)completion {
+    NSString *path = login.length > 0 ? [NSString stringWithFormat:@"/users/%@/starred", login] : @"/user/starred";
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"%@%@?per_page=1", kGHBaseURL, path]];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:15];
+    [request setValue:@"GitHubLegacy-iOS6" forHTTPHeaderField:@"User-Agent"];
+    [request setValue:@"application/vnd.github.v3+json" forHTTPHeaderField:@"Accept"];
+    NSString *token = [GHAuthManager sharedManager].accessToken;
+    if (token.length > 0) [request setValue:[@"Bearer " stringByAppendingString:token] forHTTPHeaderField:@"Authorization"];
+    GHJSONCompletionBlock onMain = GHJSONCompletionOnMain(completion);
+    [NSURLConnection sendAsynchronousRequest:request queue:GHAPIResponseQueue()
+                           completionHandler:^(NSURLResponse *response, NSData *data, NSError *error) {
+        NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
+        if (!error && http.statusCode != 200) error = [self errorForHTTPResponse:http data:data];
+        id result = error ? nil : [GHJSONSerialization JSONObjectWithData:data options:0 error:&error];
+        if (![result isKindOfClass:[NSArray class]]) {
+            if (onMain) onMain(nil, error);
+            return;
+        }
+
+        // The final page number is the exact count when each page contains one entry.
+        NSString *link = GHAPIHeader(http, @"Link") ?: @"";
+        static NSRegularExpression *lastPagePattern;
+        static dispatch_once_t onceToken;
+        dispatch_once(&onceToken, ^{
+            lastPagePattern = [NSRegularExpression regularExpressionWithPattern:@"<[^>]*[?&]page=([0-9]+)[^>]*>;\\s*rel=\"last\""
+                                                                           options:0 error:nil];
+        });
+        NSTextCheckingResult *match = [lastPagePattern firstMatchInString:link options:0 range:NSMakeRange(0, link.length)];
+        if (match) {
+            if (onMain) onMain(@([[link substringWithRange:[match rangeAtIndex:1]] integerValue]), nil);
+        } else if ([link rangeOfString:@"rel=\"next\""].location == NSNotFound) {
+            if (onMain) onMain(@([(NSArray *)result count]), nil);
+        } else {
+            [self countStarredAtPath:path page:1 total:0 completion:onMain];
+        }
+    }];
+}
+
+- (void)countStarredAtPath:(NSString *)path page:(NSInteger)page total:(NSUInteger)total completion:(GHJSONCompletionBlock)completion {
+    NSString *paged = [NSString stringWithFormat:@"%@?per_page=100&page=%ld", path, (long)page];
+    [self getJSONFromPath:paged completion:^(id result, NSError *error) {
+        if (error || ![result isKindOfClass:[NSArray class]]) {
+            if (completion) completion(nil, error);
+            return;
+        }
+        NSUInteger count = [(NSArray *)result count];
+        if (count == 100) {
+            [self countStarredAtPath:path page:page + 1 total:total + count completion:completion];
+        } else if (completion) {
+            completion(@(total + count), nil);
+        }
+    }];
 }
 
 - (void)emojisWithCompletion:(GHJSONCompletionBlock)completion {

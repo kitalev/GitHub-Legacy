@@ -3,9 +3,14 @@
 typedef void (^GHProgressBlock)(float progress);
 typedef void (^GHDownloadCompletionBlock)(NSString *filePath, NSError *error);
 
+extern NSString * const GHDownloadHistoryDidChangeNotification;
+NSString *GHFormattedDownloadSize(long long bytes);
+
 @interface DownloadManager : NSObject <NSURLConnectionDataDelegate>
 
 + (instancetype)sharedManager;
+// Newest first. Entries contain path, name, date and size.
+- (NSArray *)downloadHistory;
 
 - (void)downloadFileAtURL:(NSURL *)url
                   fileName:(NSString *)fileName

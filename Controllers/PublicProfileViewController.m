@@ -102,9 +102,7 @@
 
     [self fetchOrganizationsForLogin:self.login];
 
-    [[GHAPIClient sharedClient] starredRepositoriesForUser:self.login completion:^(id jsonObject, NSError *error) {
-        [weakSelf handleStarredResponse:jsonObject error:error];
-    }];
+    [self fetchStarredCountForLogin:self.login];
 
     [[GHAPIClient sharedClient] repositoriesForUser:self.login completion:^(id jsonObject, NSError *error) {
         [weakSelf handleReposResponse:jsonObject error:error];

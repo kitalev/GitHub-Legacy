@@ -1604,7 +1604,8 @@ static UIImage *GHCachedLabelBadge(id self, SEL _cmd, NSString *text, UIColor *b
     NSString *backgroundKey = [GHIconRenderer cacheKeyForColor:backgroundColor];
     NSString *textKey = [GHIconRenderer cacheKeyForColor:textColor];
     NSString *key = (backgroundKey && textKey && text)
-        ? [NSString stringWithFormat:@"%s|%@|%@|%.2f|%@", sel_getName(_cmd), backgroundKey, textKey, pointSize, text]
+        ? [NSString stringWithFormat:@"%s|%@|%@|%.2f|%d|%d|%@", sel_getName(_cmd), backgroundKey, textKey,
+                          pointSize, GHUsesLegacyLook(), [GHThemeManager sharedManager].darkModeEnabled, text]
         : nil;
     return [GHIconRenderer cachedImageForKey:key drawing:^UIImage *{
         return original(self, _cmd, text, backgroundColor, textColor, pointSize);

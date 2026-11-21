@@ -21,6 +21,8 @@ static const CGFloat kGHPinnedVerticalInset = 6;
 @property (nonatomic, strong) UILabel *starCountLabel;
 @property (nonatomic, strong) UIView *languageDotView;
 @property (nonatomic, strong) UILabel *languageLabel;
+@property (nonatomic, strong) CAGradientLayer *paperGradient;
+@property (nonatomic, strong) CAGradientLayer *ownerGradient;
 @end
 
 @implementation GHPinnedRepoCardView
@@ -40,6 +42,14 @@ static const CGFloat kGHPinnedVerticalInset = 6;
     if (self) {
         self.layer.cornerRadius = 12.0;
         self.layer.borderWidth = 1.0;
+        if (GHUsesLegacyLook()) {
+            self.layer.cornerRadius = 9;
+            self.layer.masksToBounds = YES;
+            _paperGradient = [CAGradientLayer layer];
+            _ownerGradient = [CAGradientLayer layer];
+            [self.layer addSublayer:_paperGradient];
+            [self.layer addSublayer:_ownerGradient];
+        }
 
         _ownerAvatarView = [[UIImageView alloc] init];
         _ownerAvatarView.layer.cornerRadius = 11.0;
@@ -108,6 +118,21 @@ static const CGFloat kGHPinnedVerticalInset = 6;
     self.descriptionLabel.textColor = GHSecondaryTextColor();
     self.starCountLabel.textColor = GHSecondaryTextColor();
     self.languageLabel.textColor = GHSecondaryTextColor();
+    if (self.paperGradient) {
+        BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+        UIColor *paperTop = [UIColor colorWithWhite:dark ? 0.22 : 1 alpha:1];
+        UIColor *paperBottom = [UIColor colorWithWhite:dark ? 0.15 : 0.93 alpha:1];
+        UIColor *ownerTop = [UIColor colorWithWhite:dark ? 0.35 : 0.98 alpha:1];
+        UIColor *ownerBottom = [UIColor colorWithWhite:dark ? 0.21 : 0.82 alpha:1];
+        UIColor *line = [UIColor colorWithWhite:dark ? 0.10 : 0.68 alpha:1];
+        self.layer.borderColor = line.CGColor;
+        self.paperGradient.colors = @[(__bridge id)paperTop.CGColor, (__bridge id)paperBottom.CGColor];
+        self.ownerGradient.colors = @[(__bridge id)ownerTop.CGColor, (__bridge id)ownerBottom.CGColor, (__bridge id)line.CGColor];
+        self.ownerGradient.locations = @[@0, @0.97, @1];
+        self.ownerLabel.font = [UIFont boldSystemFontOfSize:14];
+        GHApplyEngravedText(self.ownerLabel, YES);
+        GHApplyEngravedText(self.nameLabel, YES);
+    }
 }
 
 - (void)setHighlighted:(BOOL)highlighted {
@@ -121,6 +146,8 @@ static const CGFloat kGHPinnedVerticalInset = 6;
     CGFloat contentWidth = width - kGHPinnedCardPadding * 2;
     CGFloat y = kGHPinnedCardPadding;
 
+    self.paperGradient.frame = self.bounds;
+    self.ownerGradient.frame = CGRectMake(0, 0, width, 40);
     self.ownerAvatarView.frame = CGRectMake(kGHPinnedCardPadding, y, 22, 22);
     self.ownerLabel.frame = CGRectMake(kGHPinnedCardPadding + 30, y, contentWidth - 30, 22);
     y += 22 + 8;

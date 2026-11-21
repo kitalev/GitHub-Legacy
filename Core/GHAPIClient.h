@@ -27,6 +27,9 @@ typedef void (^GHTextCompletionBlock)(NSString *text, NSError *error);
 - (void)releasesForOwner:(NSString *)owner
                      repo:(NSString *)repo
                completion:(GHJSONCompletionBlock)completion;
+- (void)releasesForOwner:(NSString *)owner repo:(NSString *)repo page:(NSInteger)page completion:(GHJSONCompletionBlock)completion;
+- (void)compareReleaseTagsForOwner:(NSString *)owner repo:(NSString *)repo base:(NSString *)base head:(NSString *)head
+                             page:(NSInteger)page completion:(GHJSONCompletionBlock)completion;
 
 - (void)releaseForOwner:(NSString *)owner
                     repo:(NSString *)repo
@@ -55,6 +58,7 @@ typedef void (^GHTextCompletionBlock)(NSString *text, NSError *error);
                  completion:(GHJSONCompletionBlock)completion;
 
 - (void)starredRepositoriesWithCompletion:(GHJSONCompletionBlock)completion;
+- (void)starredCountForUser:(NSString *)login completion:(GHJSONCompletionBlock)completion;
 
 - (void)emojisWithCompletion:(GHJSONCompletionBlock)completion;
 

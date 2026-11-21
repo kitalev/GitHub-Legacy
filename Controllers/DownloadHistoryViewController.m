@@ -1,0 +1,105 @@
+#import "DownloadHistoryViewController.h"
+#import "DownloadManager.h"
+#import "GHCompat.h"
+#import "GHIconRenderer.h"
+#import "GHLocalization.h"
+#import "GHThemeManager.h"
+
+@interface DownloadHistoryViewController ()
+@property (nonatomic, copy) NSArray *entries;
+@property (nonatomic, strong) UIDocumentInteractionController *documentController;
+@end
+
+@implementation DownloadHistoryViewController
+
+- (id)init {
+    self = [super initWithStyle:UITableViewStylePlain];
+    if (self) self.title = GHL(@"История загрузок");
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectZero];
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center addObserver:self selector:@selector(reloadHistory) name:GHDownloadHistoryDidChangeNotification object:nil];
+    [center addObserver:self selector:@selector(reloadHistory) name:kGHThemeDidChangeNotification object:nil];
+    [center addObserver:self selector:@selector(reloadHistory) name:kGHLanguageDidChangeNotification object:nil];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self reloadHistory];
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)reloadHistory {
+    self.title = GHL(@"История загрузок");
+    self.entries = [[DownloadManager sharedManager] downloadHistory];
+    self.tableView.backgroundView = nil;
+    self.tableView.backgroundColor = GHCellBackgroundColor();
+    self.tableView.separatorColor = GHSeparatorColor();
+    [self.tableView reloadData];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return MAX(self.entries.count, 1);
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    return self.entries.count > 0 ? 56 : GHEmptyStateRowHeight(tableView);
+}
+
+- (BOOL)hasFileForEntry:(NSDictionary *)entry {
+    NSString *path = entry[@"path"];
+    return path.length > 0 && [[NSFileManager defaultManager] fileExistsAtPath:path];
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.entries.count == 0) {
+        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"NoDownloads"];
+        if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"NoDownloads"];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.backgroundColor = GHCellBackgroundColor();
+        GHConfigureEmptyStateCell(cell, [GHIconRenderer fileZipIconWithColor:GHEmptyStateIconColor() size:64], GHL(@"Загрузок пока нет"));
+        return cell;
+    }
+
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"Download"];
+    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"Download"];
+    NSDictionary *entry = self.entries[indexPath.row];
+    BOOL available = [self hasFileForEntry:entry];
+    cell.backgroundColor = GHCellBackgroundColor();
+    cell.textLabel.text = entry[@"name"];
+    cell.textLabel.textColor = available ? GHPrimaryTextColor() : GHSecondaryTextColor();
+    cell.textLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    cell.detailTextLabel.textColor = GHSecondaryTextColor();
+    NSString *date = [GHMediumShortDateFormatter() stringFromDate:entry[@"date"]];
+    NSString *size = GHFormattedDownloadSize([entry[@"size"] longLongValue]);
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@", date, available ? size : GHL(@"Файл перемещён или удалён")];
+    cell.imageView.image = [GHIconRenderer fileZipIconWithColor:GHSecondaryTextColor() size:24];
+    cell.selectionStyle = available ? UITableViewCellSelectionStyleBlue : UITableViewCellSelectionStyleNone;
+    if (available) {
+        GHApplyDisclosureIndicator(cell);
+    } else {
+        cell.accessoryView = nil;
+        cell.accessoryType = UITableViewCellAccessoryNone;
+    }
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if ((NSUInteger)indexPath.row >= self.entries.count) return;
+    NSDictionary *entry = self.entries[indexPath.row];
+    if (![self hasFileForEntry:entry]) {
+        [self reloadHistory];
+        return;
+    }
+    self.documentController = GHOpenDownloadedFile(entry[@"path"], self);
+}
+
+@end

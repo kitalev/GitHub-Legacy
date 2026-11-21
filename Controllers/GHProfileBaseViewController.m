@@ -63,6 +63,7 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
 @property (nonatomic, copy) NSArray *activityItems;
 @property (nonatomic, assign) NSInteger activityMonth;
 @property (nonatomic, assign) NSInteger activityYear;
+@property (nonatomic, assign) NSUInteger starredCountGeneration;
 @end
 
 @implementation GHProfileBaseViewController
@@ -404,7 +405,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
         NSString *tileColor;
         if ([kind isEqualToString:@"commit"]) {
             glyph = [GHIconRenderer commitIconWithColor:color size:size];
-            tileColor = @"526E95";
+            tileColor = @"5B6874";
         } else if ([kind isEqualToString:@"repo"]) {
             glyph = [GHIconRenderer repoIconWithColor:color size:size];
             tileColor = @"545C66";
@@ -422,7 +423,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
             tileColor = @"806238";
         } else {
             glyph = [GHIconRenderer calendarIconWithColor:color size:size];
-            tileColor = @"487253";
+            tileColor = @"74777B";
         }
         return legacy ? [GHIconRenderer tileWithIcon:glyph backgroundColor:[GHIconRenderer colorFromHexString:tileColor] size:26]
                       : glyph;
@@ -452,6 +453,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     [self.pinnedRepos removeAllObjects];
     self.starredCount = 0;
     self.starredCountLoaded = NO;
+    self.starredCountGeneration++;
     self.organizationsCount = 0;
     self.organizationsCountLoaded = NO;
     self.reposLoaded = NO;
@@ -557,12 +559,17 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     }];
 }
 
-- (void)handleStarredResponse:(id)jsonObject error:(NSError *)error {
-    if (!error && [jsonObject isKindOfClass:[NSArray class]]) {
-        self.starredCount = [(NSArray *)jsonObject count];
-        self.starredCountLoaded = YES;
-        [self.tableView reloadData];
-    }
+- (void)fetchStarredCountForLogin:(NSString *)login {
+    NSUInteger generation = ++self.starredCountGeneration;
+    __weak typeof(self) weakSelf = self;
+    [[GHAPIClient sharedClient] starredCountForUser:login completion:^(id count, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || strongSelf.starredCountGeneration != generation || ![strongSelf showsProfileContent]) return;
+        if (error || ![count isKindOfClass:[NSNumber class]]) return;
+        strongSelf.starredCount = [count integerValue];
+        strongSelf.starredCountLoaded = YES;
+        [strongSelf.tableView reloadData];
+    }];
 }
 
 - (void)handleReposResponse:(id)jsonObject error:(NSError *)error {
@@ -697,11 +704,15 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     container.backgroundColor = [UIColor clearColor];
     container.autoresizingMask = UIViewAutoresizingFlexibleWidth;
 
-    UIImageView *icon = [[UIImageView alloc] initWithImage:[GHIconRenderer pinIconWithColor:GHSecondaryTextColor() size:18]];
-    icon.frame = CGRectMake(16, 13, 18, 18);
+    BOOL legacy = GHUsesLegacyLook();
+    UIImage *glyph = [GHIconRenderer pinIconWithColor:legacy ? [UIColor whiteColor] : GHSecondaryTextColor() size:legacy ? 15 : 18];
+    UIImage *image = legacy ? [GHIconRenderer tileWithIcon:glyph backgroundColor:[GHIconRenderer colorFromHexString:@"777D86"] size:24] : glyph;
+    UIImageView *icon = [[UIImageView alloc] initWithImage:image];
+    icon.frame = CGRectMake(16, legacy ? 8 : 13, image.size.width, image.size.height);
     [container addSubview:icon];
 
-    UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(16 + 18 + 10, 10, container.bounds.size.width - 60, 24)];
+    CGFloat left = CGRectGetMaxX(icon.frame) + 10;
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(left, 10, MAX(0, container.bounds.size.width - left - 16), 24)];
     label.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     label.backgroundColor = [UIColor clearColor];
     label.font = [UIFont boldSystemFontOfSize:18];
@@ -878,7 +889,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
         default:
             cell.textLabel.text = GHL(@"Избранное");
             cell.detailTextLabel.text = self.starredCountLoaded
-                ? [NSString stringWithFormat:(self.starredCount >= GHAPIListPageSize ? @"%ld+" : @"%ld"), (long)self.starredCount]
+                ? [NSString stringWithFormat:@"%ld", (long)self.starredCount]
                 : @"";
             break;
     }

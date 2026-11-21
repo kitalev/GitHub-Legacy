@@ -4,6 +4,7 @@
 
 @property (nonatomic, copy) NSString *ownerLogin;
 @property (nonatomic, copy) NSString *repoName;
+- (instancetype)initWithBaseReleaseTag:(NSString *)baseTag headReleaseTag:(NSString *)headTag;
 
 + (BOOL)commitHistoryInfoFromURL:(NSURL *)url
                        ownerLogin:(NSString **)ownerLogin

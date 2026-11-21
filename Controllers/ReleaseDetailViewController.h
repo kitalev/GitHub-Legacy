@@ -1,6 +1,6 @@
 #import <UIKit/UIKit.h>
 
-@interface ReleaseDetailViewController : UITableViewController <UIWebViewDelegate, UIAlertViewDelegate, UIDocumentInteractionControllerDelegate>
+@interface ReleaseDetailViewController : UITableViewController <UIWebViewDelegate, UIAlertViewDelegate>
 
 @property (nonatomic, strong) NSDictionary *releaseInfo;
 @property (nonatomic, copy) NSString *ownerLogin;

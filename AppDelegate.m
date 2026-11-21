@@ -16,6 +16,7 @@
 #import "NotificationsViewController.h"
 #import "GHEmojiShortcodes.h"
 #import "GHSidebarViewController.h"
+#import "SettingsViewController.h"
 
 NSString * const kGHAppDidEnterBackgroundNotification = @"GHAppDidEnterBackgroundNotification";
 NSString * const kGHAppWillEnterForegroundNotification = @"GHAppWillEnterForegroundNotification";
@@ -41,7 +42,30 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
     GHEmojiShortcodesRefresh();
 
     self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
+    [self buildRootInterfaceSelectingSection:0];
+    [self.window makeKeyAndVisible];
+    [[GHThemeManager sharedManager] applyToWindow:self.window];
+    [self.notificationsViewController refreshUnreadBadge];
 
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                              selector:@selector(languageDidChange)
+                                                  name:kGHLanguageDidChangeNotification
+                                                object:nil];
+
+    self.pendingRestoreState = [self savedRestoreState];
+
+    NSURL *launchURL = [launchOptions objectForKey:UIApplicationLaunchOptionsURLKey];
+    if (!launchURL.isFileURL) [self removeReceivedFiles];
+    if (launchURL != nil) {
+        __weak typeof(self) weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf routeAppURL:launchURL];
+        });
+    }
+    return YES;
+}
+
+- (void)buildRootInterfaceSelectingSection:(NSUInteger)section {
     CGFloat iconSize = 30;
     UIColor *iconColor = [UIColor blackColor];
 
@@ -85,34 +109,24 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
     if (pad) {
         self.sidebarViewController = [[GHSidebarViewController alloc] initWithSectionControllers:@[exploreNav, searchNav, starredNav, notificationsNav, profileNav]];
         self.window.rootViewController = self.sidebarViewController.splitController;
+        if (section > 0) [self.sidebarViewController selectIndex:section];
     } else {
         self.tabBarController = [[UITabBarController alloc] init];
         exploreVC.notificationsViewController = notificationsVC;
         self.tabBarController.viewControllers = @[exploreNav, searchNav, starredNav, profileNav];
         self.window.rootViewController = self.tabBarController;
+        if (section < self.tabBarController.viewControllers.count) self.tabBarController.selectedIndex = section;
     }
-    [self.window makeKeyAndVisible];
+}
 
+- (void)rebuildInterfaceAfterStyleChange {
+    NSUInteger section = self.sidebarViewController ? self.sidebarViewController.selectedIndex : self.tabBarController.selectedIndex;
+    GHSidebarViewController *previousSidebar = self.sidebarViewController;
+    [self buildRootInterfaceSelectingSection:section];
+    [previousSidebar detachFromSplitController];
     [[GHThemeManager sharedManager] applyToWindow:self.window];
+    [[self currentNavigationController] pushViewController:[[SettingsViewController alloc] init] animated:NO];
     [self.notificationsViewController refreshUnreadBadge];
-
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                              selector:@selector(languageDidChange)
-                                                  name:kGHLanguageDidChangeNotification
-                                                object:nil];
-
-    self.pendingRestoreState = [self savedRestoreState];
-
-    NSURL *launchURL = [launchOptions objectForKey:UIApplicationLaunchOptionsURLKey];
-    if (!launchURL.isFileURL) [self removeReceivedFiles];
-    if (launchURL != nil) {
-        __weak typeof(self) weakSelf = self;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [weakSelf routeAppURL:launchURL];
-        });
-    }
-
-    return YES;
 }
 
 - (void)removeReceivedFiles {

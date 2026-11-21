@@ -7,7 +7,9 @@
 
 NSString * const kGHThemeDidChangeNotification = @"GHThemeDidChangeNotification";
 static NSString * const kDarkModeDefaultsKey = @"GHDarkModeEnabled";
-static UIImage *GHDarkPadNavigationBarBackground(void);
+static NSString * const kInterfaceStyleDefaultsKey = @"GHInterfaceStyle";
+static UIImage *GHNavigationBarGradient(BOOL dark);
+static UIImage *GHFlatNavigationBarImage(BOOL dark);
 
 @interface UINavigationBar (GHBarTintCompat)
 - (void)setBarTintColor:(UIColor *)color;
@@ -36,6 +38,8 @@ static UIImage *GHDarkPadNavigationBarBackground(void);
     self = [super init];
     if (self) {
         _darkModeEnabled = [[NSUserDefaults standardUserDefaults] boolForKey:kDarkModeDefaultsKey];
+        NSInteger style = [[NSUserDefaults standardUserDefaults] integerForKey:kInterfaceStyleDefaultsKey];
+        _interfaceStyle = style >= GHInterfaceStyleAutomatic && style <= GHInterfaceStyleMinimal ? style : GHInterfaceStyleAutomatic;
     }
     return self;
 }
@@ -53,15 +57,25 @@ static UIImage *GHDarkPadNavigationBarBackground(void);
     [[NSNotificationCenter defaultCenter] postNotificationName:kGHThemeDidChangeNotification object:self];
 }
 
+- (void)setInterfaceStyle:(GHInterfaceStyle)interfaceStyle {
+    _interfaceStyle = interfaceStyle;
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setInteger:interfaceStyle forKey:kInterfaceStyleDefaultsKey];
+    [defaults synchronize];
+}
+
 - (void)applyToWindow:(UIWindow *)window {
 
     BOOL supportsBarTintColor = [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)];
     BOOL legacyPad = !supportsBarTintColor && UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad;
+    BOOL customGloss = supportsBarTintColor && GHUsesLegacyLook();
+    BOOL customFlat = !supportsBarTintColor && !GHUsesLegacyLook();
 
     UIColor *barBackground = self.darkModeEnabled ? [UIColor colorWithWhite:0.11 alpha:1.0] : nil;
 
-    UIColor *barButtonTint = supportsBarTintColor ? (self.darkModeEnabled ? GHTintColor() : nil) : barBackground;
-    NSDictionary *titleAttrs = self.darkModeEnabled ? @{GHForegroundColorAttributeName(): [UIColor whiteColor]} : nil;
+    UIColor *barButtonTint = customGloss ? [UIColor whiteColor] : (supportsBarTintColor ? GHTintColor() : barBackground);
+    NSDictionary *titleAttrs = (self.darkModeEnabled || customGloss) ? @{GHForegroundColorAttributeName(): [UIColor whiteColor]} : nil;
+    if (customFlat && !self.darkModeEnabled) titleAttrs = @{GHForegroundColorAttributeName(): [UIColor blackColor]};
 
     UIBarStyle barStyle = self.darkModeEnabled ? UIBarStyleBlack : UIBarStyleDefault;
     [[UINavigationBar appearance] setBarStyle:barStyle];
@@ -79,7 +93,8 @@ static UIImage *GHDarkPadNavigationBarBackground(void);
     [[UINavigationBar appearance] setTitleTextAttributes:titleAttrs];
     [[UITabBar appearance] setTintColor:barButtonTint];
 
-    UIImage *padBarBackground = legacyPad && self.darkModeEnabled ? GHDarkPadNavigationBarBackground() : nil;
+    UIImage *navBackground = customGloss || (legacyPad && self.darkModeEnabled) ? GHNavigationBarGradient(self.darkModeEnabled) : nil;
+    if (customFlat) navBackground = GHFlatNavigationBarImage(self.darkModeEnabled);
     void (^styleNav)(UINavigationController *) = ^(UINavigationController *nav) {
         UINavigationBar *bar = nav.navigationBar;
         bar.barStyle = barStyle;
@@ -89,8 +104,8 @@ static UIImage *GHDarkPadNavigationBarBackground(void);
         }
         bar.tintColor = barButtonTint;
         bar.titleTextAttributes = titleAttrs;
-        if (legacyPad) {
-            [bar setBackgroundImage:padBarBackground forBarMetrics:UIBarMetricsDefault];
+        if (legacyPad || supportsBarTintColor || customFlat) {
+            [bar setBackgroundImage:navBackground forBarMetrics:UIBarMetricsDefault];
             [bar setNeedsLayout];
         }
     };
@@ -105,7 +120,12 @@ static UIImage *GHDarkPadNavigationBarBackground(void);
             tabBarController.tabBar.barTintColor = barBackground;
             tabBarController.tabBar.translucent = NO;
         }
-        tabBarController.tabBar.tintColor = barButtonTint;
+        tabBarController.tabBar.tintColor = customGloss ? GHAccentColor() : barButtonTint;
+        if (customGloss) {
+            tabBarController.tabBar.backgroundImage = GHNavigationBarGradient(YES);
+        } else if (customFlat) {
+            tabBarController.tabBar.backgroundImage = GHFlatNavigationBarImage(self.darkModeEnabled);
+        }
         for (id vc in tabBarController.viewControllers) {
             if ([vc isKindOfClass:[UINavigationController class]]) {
                 styleNav(vc);
@@ -209,16 +229,10 @@ UIActivityIndicatorViewStyle GHSpinnerStyle(void) {
 }
 
 UIColor *GHSettingsIconColor(void) {
-    if ([GHThemeManager sharedManager].darkModeEnabled) {
+    if ([GHThemeManager sharedManager].darkModeEnabled || GHUsesLegacyLook()) {
         return [UIColor whiteColor];
     }
-
-    BOOL supportsBarTintColor = [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)];
-    if (supportsBarTintColor) {
-
-        return [UIColor colorWithRed:0.0 green:122.0/255.0 blue:1.0 alpha:1.0];
-    }
-    return [UIColor whiteColor];
+    return [UIColor colorWithRed:0.0 green:122.0/255.0 blue:1.0 alpha:1.0];
 }
 
 void GHApplyDisclosureIndicator(UITableViewCell *cell) {
@@ -280,10 +294,6 @@ static UIImage *GHButtonBackgroundImage(UIColor *fill, UIColor *stroke) {
     UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     return [image resizableImageWithCapInsets:UIEdgeInsetsMake(radius, radius, radius, radius)];
-}
-
-static BOOL GHButtonsAreFlat(void) {
-    return [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)];
 }
 
 static void GHGradientComponents(UIColor *color, CGFloat *out) {
@@ -424,7 +434,7 @@ static void GHStyleGlossyButton(UIButton *button, GHButtonStyle style) {
 }
 
 void GHStyleButton(UIButton *button, GHButtonStyle style) {
-    if (!GHButtonsAreFlat()) {
+    if (GHUsesLegacyLook()) {
         GHStyleGlossyButton(button, style);
         return;
     }
@@ -603,7 +613,19 @@ UIView *GHSignInPlaceholderView(NSString *message, CGFloat width, id target, SEL
 #pragma mark - iOS 3-6 chrome
 
 BOOL GHUsesLegacyLook(void) {
-    return !GHButtonsAreFlat();
+    switch ([GHThemeManager sharedManager].interfaceStyle) {
+        case GHInterfaceStyleSkeuomorphic: return YES;
+        case GHInterfaceStyleMinimal: return NO;
+        default: return ![UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)];
+    }
+}
+
+NSString *GHInterfaceStyleTitle(GHInterfaceStyle style) {
+    switch (style) {
+        case GHInterfaceStyleSkeuomorphic: return GHL(@"Скевоморфизм");
+        case GHInterfaceStyleMinimal: return GHL(@"Минимализм");
+        default: return GHL(@"Автоматически");
+    }
 }
 
 UIColor *GHLegacyAccentColor(void) {
@@ -612,20 +634,36 @@ UIColor *GHLegacyAccentColor(void) {
         : [UIColor colorWithRed:0.22 green:0.33 blue:0.53 alpha:1.0];
 }
 
-static UIImage *GHDarkPadNavigationBarBackground(void) {
-    static UIImage *image;
+static UIImage *GHNavigationBarGradient(BOOL dark) {
+    static UIImage *images[2];
+    UIImage *image = images[dark];
     if (!image) {
         CGSize size = CGSizeMake(1, 44);
         CGRect bounds = CGRectMake(0, 0, size.width, size.height);
         UIGraphicsBeginImageContextWithOptions(size, YES, 0);
-        GHFillVerticalGradient(UIGraphicsGetCurrentContext(), bounds, [UIColor colorWithWhite:0.35 alpha:1],
-                               [UIColor colorWithWhite:0.09 alpha:1]);
-        [[UIColor colorWithWhite:0.06 alpha:1] setFill];
+        UIColor *top = dark ? [UIColor colorWithWhite:0.35 alpha:1] : [UIColor colorWithRed:0.49 green:0.57 blue:0.69 alpha:1];
+        UIColor *bottom = dark ? [UIColor colorWithWhite:0.09 alpha:1] : [UIColor colorWithRed:0.25 green:0.34 blue:0.48 alpha:1];
+        GHFillVerticalGradient(UIGraphicsGetCurrentContext(), bounds, top, bottom);
+        [bottom setFill];
         UIRectFill(CGRectMake(0, size.height - 1, size.width, 1));
         image = UIGraphicsGetImageFromCurrentImageContext();
+        images[dark] = image;
         UIGraphicsEndImageContext();
     }
     return image;
+}
+
+static UIImage *GHFlatNavigationBarImage(BOOL dark) {
+    static UIImage *images[2];
+    if (!images[dark]) {
+        CGSize size = CGSizeMake(1, 44);
+        UIGraphicsBeginImageContextWithOptions(size, YES, 0);
+        [[UIColor colorWithWhite:dark ? 0.11 : 0.97 alpha:1] setFill];
+        UIRectFill(CGRectMake(0, 0, size.width, size.height));
+        images[dark] = UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+    }
+    return images[dark];
 }
 
 static UIImage *GHBarButtonBackground(BOOL dark, BOOL pressed, BOOL silver) {
@@ -688,7 +726,8 @@ void GHStyleBarIconButton(UIButton *button, UIImage *icon) {
 
 void GHStyleSettingsButton(UIButton *button) {
     BOOL legacy = GHUsesLegacyLook();
-    UIImage *gear = [GHIconRenderer gearIconWithColor:GHSettingsIconColor() size:legacy ? 20 : 22];
+    UIColor *color = legacy ? [UIColor whiteColor] : GHSettingsIconColor();
+    UIImage *gear = [GHIconRenderer gearIconWithColor:color size:legacy ? 20 : 22];
     GHStyleIconButton(button, gear, legacy && UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad);
 }
 

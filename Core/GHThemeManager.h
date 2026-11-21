@@ -2,11 +2,18 @@
 
 extern NSString * const kGHThemeDidChangeNotification;
 
+typedef NS_ENUM(NSInteger, GHInterfaceStyle) {
+    GHInterfaceStyleAutomatic,
+    GHInterfaceStyleSkeuomorphic,
+    GHInterfaceStyleMinimal
+};
+
 @interface GHThemeManager : NSObject
 
 + (instancetype)sharedManager;
 
 @property (nonatomic, assign) BOOL darkModeEnabled;
+@property (nonatomic, assign) GHInterfaceStyle interfaceStyle;
 
 - (void)applyToWindow:(UIWindow *)window;
 
@@ -37,8 +44,9 @@ typedef NS_ENUM(NSInteger, GHButtonStyle) {
 UIButton *GHMakeButton(GHButtonStyle style);
 void GHStyleButton(UIButton *button, GHButtonStyle style);
 
-// iOS 3-6 get gradients and borders that match the system bars; iOS 7+ stays flat.
+// Automatic follows the OS. An explicit style overrides the app's appearance.
 BOOL GHUsesLegacyLook(void);
+NSString *GHInterfaceStyleTitle(GHInterfaceStyle style);
 // Link and accent colour for iOS 3-6, the slate blue of grouped table values.
 UIColor *GHLegacyAccentColor(void);
 // A navigation bar icon button: on iOS 3-6 drawn like a bordered bar button of the current bar.

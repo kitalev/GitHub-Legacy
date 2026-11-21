@@ -9,6 +9,8 @@
 #import "SignInOptionsViewController.h"
 #import "RepoOverviewViewController.h"
 #import "ReleaseDetailViewController.h"
+#import "AppDelegate.h"
+#import "DownloadHistoryViewController.h"
 
 static NSString * const kGHSafariRedirectPrefsPath = @"/var/mobile/Library/Preferences/com.githublegacy.safariredirect.plist";
 static NSString * const kGHSafariRedirectEnabledKey = @"Enabled";
@@ -16,6 +18,7 @@ static NSString * const kGHSafariRedirectEnabledKey = @"Enabled";
 typedef NS_ENUM(NSInteger, GHSettingsSection) {
     kSettingsSectionAccount = 0,
     kSettingsSectionAppearance,
+    kSettingsSectionDownloads,
     kSettingsSectionLinks,
     kSettingsSectionAbout,
     kSettingsSectionCount
@@ -125,6 +128,7 @@ static NSString * const kProjectRepoOwner = @"kitalev";static NSString * const k
 
 static const NSInteger kLogoutAlertTag = 1;
 static const NSInteger kUpdateAlertTag = 2;
+static const NSInteger kStyleAlertTag = 3;
 
 @interface SettingsViewController ()
 
@@ -233,6 +237,17 @@ static const NSInteger kUpdateAlertTag = 2;
 #pragma mark - UIAlertViewDelegate
 
 - (void)alertView:(UIAlertView *)alertView didDismissWithButtonIndex:(NSInteger)buttonIndex {
+    if (alertView.tag == kStyleAlertTag) {
+        if (buttonIndex == alertView.cancelButtonIndex) return;
+        GHInterfaceStyle style = (GHInterfaceStyle)(buttonIndex - alertView.firstOtherButtonIndex);
+        GHThemeManager *theme = [GHThemeManager sharedManager];
+        if (theme.interfaceStyle != style) {
+            theme.interfaceStyle = style;
+            AppDelegate *delegate = (AppDelegate *)[UIApplication sharedApplication].delegate;
+            [delegate rebuildInterfaceAfterStyleChange];
+        }
+        return;
+    }
     if (alertView.tag == kLogoutAlertTag) {
         if (alertView.cancelButtonIndex != buttonIndex) {
             [[GHAuthManager sharedManager] logout];
@@ -284,6 +299,18 @@ static const NSInteger kUpdateAlertTag = 2;
     [GHThemeManager sharedManager].darkModeEnabled = sender.isOn;
 }
 
+- (void)chooseInterfaceStyle {
+    UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Стиль интерфейса")
+                                                     message:GHL(@"При смене стиля открытые экраны будут перезагружены.")
+                                                    delegate:self
+                                           cancelButtonTitle:GHL(@"Отмена")
+                                           otherButtonTitles:GHInterfaceStyleTitle(GHInterfaceStyleAutomatic),
+                                                              GHInterfaceStyleTitle(GHInterfaceStyleSkeuomorphic),
+                                                              GHInterfaceStyleTitle(GHInterfaceStyleMinimal), nil];
+    alert.tag = kStyleAlertTag;
+    [alert show];
+}
+
 - (BOOL)isSafariTweakInstalled {
     return [[NSFileManager defaultManager] fileExistsAtPath:@"/Library/MobileSubstrate/DynamicLibraries/GitHubLegacySafariRedirect.dylib"];
 }
@@ -332,7 +359,8 @@ static const NSInteger kUpdateAlertTag = 2;
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (section == kSettingsSectionAccount) return 1;
-    if (section == kSettingsSectionAppearance) return 2;
+    if (section == kSettingsSectionAppearance) return 3;
+    if (section == kSettingsSectionDownloads) return 1;
     if (section == kSettingsSectionLinks) return [self isSafariTweakInstalled] ? 1 : 0;
     if (section == kSettingsSectionAbout) return 5;
     return 0;
@@ -366,8 +394,8 @@ static const NSInteger kUpdateAlertTag = 2;
         return cell;
     }
 
-    if (indexPath.section == kSettingsSectionAppearance) {
-        if (indexPath.row == 0) {
+    if (indexPath.section == kSettingsSectionAppearance || indexPath.section == kSettingsSectionDownloads) {
+        if (indexPath.section == kSettingsSectionAppearance && indexPath.row == 0) {
             UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:kSwitchCellID];
             if (!cell) {
                 cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:kSwitchCellID];
@@ -390,9 +418,17 @@ static const NSInteger kUpdateAlertTag = 2;
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:kValueCellID];
         }
         cell.backgroundColor = GHCellBackgroundColor();
-        cell.textLabel.text = GHL(@"Язык");
         cell.textLabel.textColor = GHPrimaryTextColor();
-        cell.detailTextLabel.text = [[GHLocalization sharedManager].languageCode isEqualToString:@"en"] ? GHL(@"Английский") : GHL(@"Русский");
+        if (indexPath.section == kSettingsSectionDownloads) {
+            cell.textLabel.text = GHL(@"История загрузок");
+            cell.detailTextLabel.text = nil;
+        } else if (indexPath.row == 1) {
+            cell.textLabel.text = GHL(@"Язык");
+            cell.detailTextLabel.text = [[GHLocalization sharedManager].languageCode isEqualToString:@"en"] ? GHL(@"Английский") : GHL(@"Русский");
+        } else {
+            cell.textLabel.text = GHL(@"Стиль интерфейса");
+            cell.detailTextLabel.text = GHInterfaceStyleTitle([GHThemeManager sharedManager].interfaceStyle);
+        }
         cell.detailTextLabel.textColor = GHSecondaryTextColor();
         cell.selectionStyle = UITableViewCellSelectionStyleBlue;
         GHApplyDisclosureIndicator(cell);
@@ -520,6 +556,14 @@ static const NSInteger kUpdateAlertTag = 2;
         [self.navigationController pushViewController:languageVC animated:YES];
         return;
     }
+    if (indexPath.section == kSettingsSectionAppearance && indexPath.row == 2) {
+        [self chooseInterfaceStyle];
+        return;
+    }
+    if (indexPath.section == kSettingsSectionDownloads) {
+        [self.navigationController pushViewController:[[DownloadHistoryViewController alloc] init] animated:YES];
+        return;
+    }
     if (indexPath.section == kSettingsSectionAbout && indexPath.row == 2) {
         [self openProjectRepository];
         return;
@@ -628,6 +672,7 @@ static const NSInteger kUpdateAlertTag = 2;
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section == kSettingsSectionAccount) return 44;
     if (indexPath.section == kSettingsSectionAppearance) return 44;
+    if (indexPath.section == kSettingsSectionDownloads) return 44;
     if (indexPath.section == kSettingsSectionLinks) {
         CGFloat cellWidth = tableView.bounds.size.width - 20;
         return [GHSwitchDescriptionCell heightForDescription:GHL(@"Ссылки github.com из Safari и других приложений будут открываться здесь")

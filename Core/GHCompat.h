@@ -2,6 +2,8 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 
+UIDocumentInteractionController *GHOpenDownloadedFile(NSString *path, UIViewController *presenter);
+
 FOUNDATION_EXTERN BOOL GHPullToRefreshAvailable(void);
 
 FOUNDATION_EXTERN NSDateFormatter *GHISODateFormatter(void);

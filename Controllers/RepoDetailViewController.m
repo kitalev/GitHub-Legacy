@@ -7,6 +7,8 @@
 #import "GHThemeManager.h"
 #import "GHIconRenderer.h"
 #import "GHLocalization.h"
+#import "GHListPager.h"
+#import "CommitHistoryViewController.h"
 #import <QuartzCore/QuartzCore.h>
 
 static NSString *GHReleaseSafeString(NSDictionary *dict, NSString *key) {
@@ -160,6 +162,10 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
 @property (nonatomic, strong) NSMutableArray *releases;
 @property (nonatomic, assign) BOOL loaded;
 @property (nonatomic, assign) NSInteger cachedLatestReleaseIndex;
+@property (nonatomic, strong) GHListPager *releasePager;
+@property (nonatomic, assign) NSUInteger releaseLoadGeneration;
+@property (nonatomic, assign) BOOL choosingComparison;
+@property (nonatomic, copy) NSString *comparisonBaseTag;
 @end
 
 @interface RepoDetailViewController (GHReleaseRouting)
@@ -219,6 +225,19 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
         [self.gh_legacyRefreshControl addTarget:self action:@selector(loadReleases) forControlEvents:UIControlEventValueChanged];
     }
 
+    self.choosingComparison = self.comparisonHeadTag.length > 0;
+    __weak typeof(self) weakSelf = self;
+    self.releasePager = [[GHListPager alloc] initWithTableView:self.tableView
+        loader:^(NSInteger page, GHJSONCompletionBlock completion) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf) return;
+            [[GHAPIClient sharedClient] releasesForOwner:strongSelf.ownerLogin repo:strongSelf.repoName page:page completion:completion];
+        } appender:^(NSArray *items) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            [strongSelf appendReleases:items];
+            strongSelf.cachedLatestReleaseIndex = [strongSelf latestReleaseIndex];
+            [strongSelf.tableView reloadData];
+        }];
     [self loadReleases];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -235,6 +254,7 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
 
 - (void)handleLanguageDidChange {
     self.title = GHL(@"Релизы");
+    if (self.loaded) [self updateComparisonButton];
     [self.tableView reloadData];
 }
 
@@ -251,15 +271,17 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
 }
 
 - (void)loadReleases {
+    NSUInteger generation = ++self.releaseLoadGeneration;
+    [self.releasePager resetWithFirstPage:@[]];
     UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:GHSpinnerStyle()];
     [spinner startAnimating];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:spinner];
 
     __weak typeof(self) weakSelf = self;
-    [[GHAPIClient sharedClient] releasesForOwner:self.ownerLogin repo:self.repoName completion:^(id jsonObject, NSError *error) {
+    [[GHAPIClient sharedClient] releasesForOwner:self.ownerLogin repo:self.repoName page:1 completion:^(id jsonObject, NSError *error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) return;
-        strongSelf.navigationItem.rightBarButtonItem = nil;
+        if (!strongSelf || strongSelf.releaseLoadGeneration != generation) return;
+        [strongSelf updateComparisonButton];
         if (GHPullToRefreshAvailable()) { [strongSelf.refreshControl endRefreshing]; } else { [strongSelf.gh_legacyRefreshControl endRefreshing]; }
 
         if (error) {
@@ -272,16 +294,44 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
             return;
         }
 
+        NSArray *firstPage = [jsonObject isKindOfClass:[NSArray class]] ? jsonObject : @[];
         if ([jsonObject isKindOfClass:[NSArray class]]) {
             [strongSelf.releases removeAllObjects];
-            for (id release in (NSArray *)jsonObject) {
-                if ([release isKindOfClass:[NSDictionary class]]) [strongSelf.releases addObject:release];
-            }
+            [strongSelf appendReleases:firstPage];
         }
+        [strongSelf.releasePager resetWithFirstPage:firstPage];
         strongSelf.cachedLatestReleaseIndex = [strongSelf latestReleaseIndex];
         strongSelf.loaded = YES;
+        [strongSelf updateComparisonButton];
         [strongSelf.tableView reloadData];
     }];
+}
+
+- (void)appendReleases:(NSArray *)releases {
+    for (id release in releases) {
+        if ([release isKindOfClass:[NSDictionary class]]) [self.releases addObject:release];
+    }
+}
+
+- (void)updateComparisonButton {
+    if (!self.choosingComparison && self.releases.count < 2) {
+        self.navigationItem.rightBarButtonItem = nil;
+        return;
+    }
+    NSString *title = self.choosingComparison ? GHL(@"Отмена") : GHL(@"Сравнить");
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:title style:UIBarButtonItemStylePlain
+                                                                            target:self action:@selector(toggleComparisonSelection)];
+}
+
+- (void)toggleComparisonSelection {
+    if (self.comparisonHeadTag.length > 0) {
+        [self.navigationController popViewControllerAnimated:YES];
+        return;
+    }
+    self.choosingComparison = !self.choosingComparison;
+    self.comparisonBaseTag = nil;
+    [self updateComparisonButton];
+    [self.tableView reloadData];
 }
 
 // «Последний релиз» в терминах GitHub — самый свежий опубликованный релиз,
@@ -312,7 +362,15 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
     label.backgroundColor = [UIColor clearColor];
     label.font = [UIFont systemFontOfSize:17];
     label.textColor = GHSecondaryTextColor();
-    label.text = GHL(@"Все релизы");
+    if (self.choosingComparison && self.comparisonHeadTag.length > 0 && self.releases.count == 1 &&
+        [GHReleaseSafeString(self.releases[0], @"tag_name") isEqualToString:self.comparisonHeadTag] && !self.releasePager.hasMore) {
+        label.text = GHL(@"Нет других релизов");
+    } else if (self.choosingComparison) {
+        label.text = self.comparisonBaseTag.length > 0
+            ? GHL(@"Выберите более новый релиз") : GHL(@"Выберите более старый релиз");
+    } else {
+        label.text = GHL(@"Все релизы");
+    }
     [header addSubview:label];
     return header;
 }
@@ -346,10 +404,20 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
     }
     NSDictionary *release = self.releases[indexPath.row];
     [cell configureWithRelease:release isLatest:(indexPath.row == self.cachedLatestReleaseIndex)];
+    NSString *tag = GHReleaseSafeString(release, @"tag_name");
+    BOOL selected = self.choosingComparison &&
+        ([tag isEqualToString:self.comparisonBaseTag] || [tag isEqualToString:self.comparisonHeadTag]);
+    BOOL selectable = !self.choosingComparison || (!selected && tag.length > 0 && !GHReleaseBool(release, @"draft"));
+    cell.accessoryType = selected ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    cell.selectionStyle = selectable ? UITableViewCellSelectionStyleBlue : UITableViewCellSelectionStyleNone;
     return cell;
 }
 
 #pragma mark - UITableViewDelegate
+
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.releases.count > 0) [self.releasePager loadMoreIfNeededForRow:indexPath.row ofCount:self.releases.count];
+}
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
@@ -357,6 +425,25 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
 
     NSDictionary *release = self.releases[indexPath.row];
     id tagValue = release[@"tag_name"];
+
+    if (self.choosingComparison) {
+        NSString *tag = GHReleaseSafeString(release, @"tag_name");
+        if (tag.length == 0 || GHReleaseBool(release, @"draft") ||
+            [tag isEqualToString:self.comparisonHeadTag] || [tag isEqualToString:self.comparisonBaseTag]) return;
+        if (self.comparisonHeadTag.length == 0 && self.comparisonBaseTag.length == 0) {
+            self.comparisonBaseTag = tag;
+            [tableView reloadData];
+            return;
+        }
+
+        NSString *base = self.comparisonHeadTag.length > 0 ? tag : self.comparisonBaseTag;
+        NSString *head = self.comparisonHeadTag ?: tag;
+        CommitHistoryViewController *comparison = [[CommitHistoryViewController alloc] initWithBaseReleaseTag:base headReleaseTag:head];
+        comparison.ownerLogin = self.ownerLogin;
+        comparison.repoName = self.repoName;
+        [self.navigationController pushViewController:comparison animated:YES];
+        return;
+    }
 
     ReleaseDetailViewController *detailVC = [[ReleaseDetailViewController alloc] init];
     detailVC.releaseInfo = release;

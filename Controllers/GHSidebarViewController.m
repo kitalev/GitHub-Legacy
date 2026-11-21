@@ -37,10 +37,15 @@ static BOOL GHSidebarFlatBars(void) {
 
 static void GHSidebarStyleSegmentControl(UISegmentedControl *control) {
     if (GHSidebarFlatBars()) return;
+    if (!GHUsesLegacyLook()) {
+        control.segmentedControlStyle = UISegmentedControlStylePlain;
+        GHStyleSegmentedControl(control);
+        return;
+    }
     control.segmentedControlStyle = UISegmentedControlStyleBar;
     control.tintColor = [GHThemeManager sharedManager].darkModeEnabled
         ? [UIColor colorWithWhite:0.21 alpha:1]
-        : [UIColor colorWithRed:0.46 green:0.49 blue:0.54 alpha:1];
+        : nil;
 }
 
 @interface GHSidebarContainerController : UIViewController
@@ -270,6 +275,13 @@ static const CGFloat kGHSidebarWidth = 320;
         [root.navigationItem removeObserver:self forKeyPath:@"leftBarButtonItem" context:kSidebarLeftItemContext];
     }
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)detachFromSplitController {
+    self.systemSplit.delegate = nil;
+    self.systemSplit = nil;
+    self.container = nil;
+    self.sidebarNavigationController = nil;
 }
 
 - (UIImage *)toggleIcon {

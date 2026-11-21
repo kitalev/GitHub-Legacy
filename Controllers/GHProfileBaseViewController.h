@@ -31,7 +31,7 @@
 - (NSString *)pinnedItemsSelection;
 - (void)fetchPinnedReposWithQuery:(NSString *)query rootKey:(NSString *)rootKey;
 - (void)fetchOrganizationsForLogin:(NSString *)login;
-- (void)handleStarredResponse:(id)jsonObject error:(NSError *)error;
+- (void)fetchStarredCountForLogin:(NSString *)login;
 - (void)handleReposResponse:(id)jsonObject error:(NSError *)error;
 
 - (GHListPageLoader)repositoriesPageLoader;

@@ -1,10 +1,25 @@
 #import "DownloadManager.h"
 #import "GHLocalization.h"
 
+NSString * const GHDownloadHistoryDidChangeNotification = @"GHDownloadHistoryDidChange";
+static NSString * const GHDownloadHistoryDefaultsKey = @"GHDownloadHistory";
+
+NSString *GHFormattedDownloadSize(long long bytes) {
+    if (bytes < 1024) return [NSString stringWithFormat:@"%lld %@", bytes, GHL(@"байт")];
+    double kb = bytes / 1024.0;
+    if (kb < 1024) return [NSString stringWithFormat:@"%.0f %@", kb, GHL(@"КБ")];
+    double mb = kb / 1024.0;
+    if (mb < 10) return [NSString stringWithFormat:@"%.1f %@", mb, GHL(@"МБ")];
+    if (mb < 1024) return [NSString stringWithFormat:@"%.0f %@", mb, GHL(@"МБ")];
+    return [NSString stringWithFormat:@"%.2f %@", mb / 1024.0, GHL(@"ГБ")];
+}
+
 @interface GHDownloadContext : NSObject
-@property (nonatomic, strong) NSMutableData *receivedData;
+@property (nonatomic, strong) NSFileHandle *file;
 @property (nonatomic, assign) long long expectedLength;
-@property (nonatomic, copy) NSString *filePath;
+@property (nonatomic, assign) long long receivedLength;
+@property (nonatomic, copy) NSString *temporaryPath;
+@property (nonatomic, copy) NSString *fileName;
 @property (nonatomic, copy) GHProgressBlock progressBlock;
 @property (nonatomic, copy) GHDownloadCompletionBlock completionBlock;
 @end
@@ -13,7 +28,6 @@
 @end
 
 @interface DownloadManager ()
-
 @property (nonatomic, strong) NSMutableDictionary *contexts;
 @end
 
@@ -30,146 +44,162 @@
 
 - (id)init {
     self = [super init];
-    if (self) {
-        _contexts = [NSMutableDictionary dictionary];
-    }
+    if (self) _contexts = [NSMutableDictionary dictionary];
     return self;
 }
 
-- (NSString *)documentsDirectory {
+- (NSArray *)downloadHistory {
+    return [[NSUserDefaults standardUserDefaults] arrayForKey:GHDownloadHistoryDefaultsKey] ?: @[];
+}
 
-    NSString *standardPath = @"/var/mobile/Media/Downloads";
+- (void)recordDownloadAtPath:(NSString *)path size:(long long)size {
+    NSMutableArray *history = [[self downloadHistory] mutableCopy];
+    [history insertObject:@{@"path": path, @"name": path.lastPathComponent,
+                            @"date": [NSDate date], @"size": @(size)} atIndex:0];
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setObject:history forKey:GHDownloadHistoryDefaultsKey];
+    [defaults synchronize];
+    [[NSNotificationCenter defaultCenter] postNotificationName:GHDownloadHistoryDidChangeNotification object:self];
+}
+
+- (NSArray *)downloadDirectories {
+    NSArray *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
+    NSMutableArray *directories = [NSMutableArray arrayWithObject:@"/var/mobile/Media/Downloads"];
+    [directories addObject:[NSHomeDirectory() stringByAppendingPathComponent:@"Downloads"]];
+    if (documents.count > 0) [directories addObject:[documents[0] stringByAppendingPathComponent:@"Downloads"]];
+    return directories;
+}
+
+- (NSString *)availablePathForFileName:(NSString *)name inDirectory:(NSString *)directory {
     NSFileManager *fm = [NSFileManager defaultManager];
-
-    BOOL isDirectory = NO;
-    BOOL exists = [fm fileExistsAtPath:standardPath isDirectory:&isDirectory];
-    if (!exists) {
-        NSError *createError = nil;
-        [fm createDirectoryAtPath:standardPath
-       withIntermediateDirectories:YES
-                        attributes:nil
-                             error:&createError];
-        exists = [fm fileExistsAtPath:standardPath isDirectory:&isDirectory];
+    NSString *path = [directory stringByAppendingPathComponent:name];
+    NSString *stem = [name stringByDeletingPathExtension];
+    NSString *extension = name.pathExtension;
+    for (NSUInteger suffix = 2; [fm fileExistsAtPath:path]; suffix++) {
+        NSString *candidate = [NSString stringWithFormat:@"%@ (%lu)", stem, (unsigned long)suffix];
+        if (extension.length > 0) candidate = [candidate stringByAppendingPathExtension:extension];
+        path = [directory stringByAppendingPathComponent:candidate];
     }
-
-    if (exists && isDirectory && [fm isWritableFileAtPath:standardPath]) {
-        return standardPath;
-    }
-
-    NSString *downloadsPath = [NSHomeDirectory() stringByAppendingPathComponent:@"Downloads"];
-
-    isDirectory = NO;
-    exists = [fm fileExistsAtPath:downloadsPath isDirectory:&isDirectory];
-
-    if (!exists) {
-        NSError *createError = nil;
-        [fm createDirectoryAtPath:downloadsPath
-       withIntermediateDirectories:YES
-                        attributes:nil
-                             error:&createError];
-    }
-
-    return downloadsPath;
+    return path;
 }
 
 - (NSString *)keyForConnection:(NSURLConnection *)connection {
-
     return [NSString stringWithFormat:@"%p", connection];
 }
 
-- (void)downloadFileAtURL:(NSURL *)url
-                  fileName:(NSString *)fileName
-                  progress:(GHProgressBlock)progressBlock
-                completion:(GHDownloadCompletionBlock)completionBlock {
+static NSError *GHDownloadError(NSInteger code, NSString *message) {
+    return [NSError errorWithDomain:@"DownloadManager" code:code userInfo:@{NSLocalizedDescriptionKey: message}];
+}
 
+- (void)downloadFileAtURL:(NSURL *)url fileName:(NSString *)fileName
+                progress:(GHProgressBlock)progressBlock completion:(GHDownloadCompletionBlock)completionBlock {
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
     [request setValue:@"GitHubLegacy-iOS6" forHTTPHeaderField:@"User-Agent"];
-    [request setTimeoutInterval:60.0];
+    request.timeoutInterval = 60.0;
 
-    NSURLConnection *connection = [[NSURLConnection alloc] initWithRequest:request
-                                                                    delegate:self
-                                                            startImmediately:NO];
+    NSURLConnection *connection = [[NSURLConnection alloc] initWithRequest:request delegate:self startImmediately:NO];
     if (!connection) {
-        if (completionBlock) {
-            NSError *err = [NSError errorWithDomain:@"DownloadManager" code:-1
-                                            userInfo:@{NSLocalizedDescriptionKey: GHL(@"Не удалось создать соединение")}];
-            completionBlock(nil, err);
-        }
+        if (completionBlock) completionBlock(nil, GHDownloadError(-1, GHL(@"Не удалось создать соединение")));
+        return;
+    }
+
+    NSString *name = fileName.lastPathComponent;
+    if (name.length == 0 || [name isEqualToString:@"."] || [name isEqualToString:@".."] || [name isEqualToString:@"/"]) name = @"download";
+    NSString *unique = [NSString stringWithFormat:@"GitHubLegacy-%@.part", [[NSProcessInfo processInfo] globallyUniqueString]];
+    NSString *temporaryPath = [NSTemporaryDirectory() stringByAppendingPathComponent:unique];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    [fm createFileAtPath:temporaryPath contents:nil attributes:nil];
+    NSFileHandle *file = [NSFileHandle fileHandleForWritingAtPath:temporaryPath];
+    if (!file) {
+        [fm removeItemAtPath:temporaryPath error:nil];
+        if (completionBlock) completionBlock(nil, GHDownloadError(-2, GHL(@"Не удалось сохранить файл")));
         return;
     }
 
     GHDownloadContext *ctx = [[GHDownloadContext alloc] init];
-    ctx.receivedData = [NSMutableData data];
-    ctx.expectedLength = 0;
-    ctx.filePath = [[self documentsDirectory] stringByAppendingPathComponent:fileName];
+    ctx.file = file;
+    ctx.temporaryPath = temporaryPath;
+    ctx.fileName = name;
     ctx.progressBlock = progressBlock;
     ctx.completionBlock = completionBlock;
-
     self.contexts[[self keyForConnection:connection]] = ctx;
 
-    [connection scheduleInRunLoop:[NSRunLoop mainRunLoop] forMode:NSDefaultRunLoopMode];
+    [connection scheduleInRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
     [connection start];
 }
 
-#pragma mark - NSURLConnectionDataDelegate
+- (void)endConnection:(NSURLConnection *)connection context:(GHDownloadContext *)ctx path:(NSString *)path error:(NSError *)error {
+    [self.contexts removeObjectForKey:[self keyForConnection:connection]];
+    [connection cancel];
+    [ctx.file closeFile];
+    [[NSFileManager defaultManager] removeItemAtPath:ctx.temporaryPath error:nil];
+    if (ctx.completionBlock) ctx.completionBlock(path, error);
+}
 
 - (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response {
     GHDownloadContext *ctx = self.contexts[[self keyForConnection:connection]];
+    if (!ctx) return;
+    if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
+        NSInteger status = [(NSHTTPURLResponse *)response statusCode];
+        if (status < 200 || status >= 300) {
+            NSString *message = [NSString stringWithFormat:@"HTTP %ld", (long)status];
+            [self endConnection:connection context:ctx path:nil error:GHDownloadError(status, message)];
+            return;
+        }
+    }
     ctx.expectedLength = response.expectedContentLength;
-    [ctx.receivedData setLength:0];
+    ctx.receivedLength = 0;
+    @try {
+        [ctx.file truncateFileAtOffset:0];
+        [ctx.file seekToFileOffset:0];
+    } @catch (NSException *exception) {
+        [self endConnection:connection context:ctx path:nil error:GHDownloadError(-2, GHL(@"Не удалось сохранить файл"))];
+    }
 }
 
 - (void)connection:(NSURLConnection *)connection didReceiveData:(NSData *)data {
     GHDownloadContext *ctx = self.contexts[[self keyForConnection:connection]];
-    [ctx.receivedData appendData:data];
-
+    if (!ctx) return;
+    @try {
+        [ctx.file writeData:data];
+    } @catch (NSException *exception) {
+        [self endConnection:connection context:ctx path:nil error:GHDownloadError(-2, GHL(@"Не удалось сохранить файл"))];
+        return;
+    }
+    ctx.receivedLength += data.length;
     if (ctx.progressBlock && ctx.expectedLength > 0) {
-        float progress = (float)ctx.receivedData.length / (float)ctx.expectedLength;
-        ctx.progressBlock(progress);
+        ctx.progressBlock(MIN(1.0f, (float)ctx.receivedLength / (float)ctx.expectedLength));
     }
 }
 
 - (void)connection:(NSURLConnection *)connection didFailWithError:(NSError *)error {
-    NSString *key = [self keyForConnection:connection];
-    GHDownloadContext *ctx = self.contexts[key];
-    if (ctx.completionBlock) {
-        ctx.completionBlock(nil, error);
-    }
-    [self.contexts removeObjectForKey:key];
+    GHDownloadContext *ctx = self.contexts[[self keyForConnection:connection]];
+    if (ctx) [self endConnection:connection context:ctx path:nil error:error];
 }
 
 - (void)connectionDidFinishLoading:(NSURLConnection *)connection {
-    NSString *key = [self keyForConnection:connection];
-    GHDownloadContext *ctx = self.contexts[key];
+    GHDownloadContext *ctx = self.contexts[[self keyForConnection:connection]];
+    if (!ctx) return;
+    [ctx.file closeFile];
+    ctx.file = nil;
 
-    NSError *writeError = nil;
-    BOOL success = [ctx.receivedData writeToFile:ctx.filePath options:NSDataWritingAtomic error:&writeError];
-    if (!success) {
-        NSString *fileName = ctx.filePath.lastPathComponent;
-        NSArray *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
-        NSMutableArray *fallbacks = [NSMutableArray array];
-        if (documents.count > 0) [fallbacks addObject:[documents[0] stringByAppendingPathComponent:@"Downloads"]];
-        [fallbacks addObject:[NSHomeDirectory() stringByAppendingPathComponent:@"Downloads"]];
-        [fallbacks addObject:[NSTemporaryDirectory() stringByAppendingPathComponent:@"Downloads"]];
-        for (NSString *directory in fallbacks) {
-            [[NSFileManager defaultManager] createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil];
-            NSString *path = [directory stringByAppendingPathComponent:fileName];
-            if ([ctx.receivedData writeToFile:path options:NSDataWritingAtomic error:nil]) {
-                ctx.filePath = path;
-                success = YES;
-                break;
-            }
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSError *error = nil;
+    for (NSString *directory in [self downloadDirectories]) {
+        BOOL isDirectory = NO;
+        if ([fm fileExistsAtPath:directory isDirectory:&isDirectory]) {
+            if (!isDirectory) continue;
+        } else if (![fm createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:&error]) {
+            continue;
+        }
+        NSString *path = [self availablePathForFileName:ctx.fileName inDirectory:directory];
+        if ([fm moveItemAtPath:ctx.temporaryPath toPath:path error:&error]) {
+            [self recordDownloadAtPath:path size:ctx.receivedLength];
+            [self endConnection:connection context:ctx path:path error:nil];
+            return;
         }
     }
-
-    if (ctx.completionBlock) {
-        if (success) {
-            ctx.completionBlock(ctx.filePath, nil);
-        } else {
-            ctx.completionBlock(nil, writeError);
-        }
-    }
-    [self.contexts removeObjectForKey:key];
+    [self endConnection:connection context:ctx path:nil error:error ?: GHDownloadError(-2, GHL(@"Не удалось сохранить файл"))];
 }
 
 @end

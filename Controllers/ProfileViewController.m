@@ -135,9 +135,7 @@
     [self fetchPinnedReposWithQuery:[NSString stringWithFormat:@"query { viewer { %@ } }", [self pinnedItemsSelection]]
                             rootKey:@"viewer"];
 
-    [[GHAPIClient sharedClient] starredRepositoriesWithCompletion:^(id jsonObject, NSError *error) {
-        [weakSelf handleStarredResponse:jsonObject error:error];
-    }];
+    [self fetchStarredCountForLogin:nil];
 
     [[GHAPIClient sharedClient] repositoriesForCurrentUserWithCompletion:^(id jsonObject, NSError *error) {
         [weakSelf handleReposResponse:jsonObject error:error];

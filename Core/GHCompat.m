@@ -530,3 +530,22 @@ static const void *kGHLegacyRefreshControlKey = &kGHLegacyRefreshControlKey;
 }
 
 @end
+UIDocumentInteractionController *GHOpenDownloadedFile(NSString *path, UIViewController *presenter) {
+    if (path.length == 0) return nil;
+    NSString *escapedPath = CFBridgingRelease(CFURLCreateStringByAddingPercentEscapes(NULL, (__bridge CFStringRef)path,
+                                                                                    NULL, CFSTR("?#%"), kCFStringEncodingUTF8));
+    UIApplication *application = [UIApplication sharedApplication];
+    for (NSString *scheme in @[@"ifile://", @"filza://view"]) {
+        NSURL *url = [NSURL URLWithString:[scheme stringByAppendingString:escapedPath ?: path]];
+        if (url && [application canOpenURL:url] && [application openURL:url]) return nil;
+    }
+
+    UIDocumentInteractionController *controller = [UIDocumentInteractionController interactionControllerWithURL:[NSURL fileURLWithPath:path]];
+    if ([controller presentOpenInMenuFromRect:presenter.view.bounds inView:presenter.view animated:YES]) return controller;
+
+    UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Нет подходящих приложений")
+                                                   message:GHL(@"На устройстве не нашлось приложения, заявившего поддержку этого типа файлов.")
+                                                  delegate:nil cancelButtonTitle:@"OK" otherButtonTitles:nil];
+    [alert show];
+    return nil;
+}

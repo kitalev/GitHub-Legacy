@@ -14,5 +14,6 @@ extern NSString * const kGHOpenReadmeStateKey;
 
 - (void)selectNavigationController:(UINavigationController *)navigationController;
 - (UINavigationController *)currentNavigationController;
+- (void)rebuildInterfaceAfterStyleChange;
 
 @end

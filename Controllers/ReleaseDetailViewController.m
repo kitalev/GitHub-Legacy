@@ -15,6 +15,7 @@
 #import "GHAvatarLoader.h"
 #import "PublicProfileViewController.h"
 #import "CommitDetailViewController.h"
+#import "RepoDetailViewController.h"
 #import <QuartzCore/QuartzCore.h>
 
 typedef NS_ENUM(NSInteger, GHReleaseSectionKind) {
@@ -335,6 +336,7 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
     [self buildContributors];
     [self rebuildSections];
     [self loadReleaseNotesHTML];
+    [self updateComparisonButton];
     [self.tableView reloadData];
 }
 
@@ -372,6 +374,7 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
         [strongSelf loadReleaseNotesHTML];
         [strongSelf loadReactions];
         [strongSelf checkLatestRelease];
+        [strongSelf updateComparisonButton];
         [strongSelf.tableView reloadData];
     }];
 }
@@ -389,6 +392,7 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
         self.tableView.backgroundColor = GHCellBackgroundColor();
     }
     self.tableView.separatorColor = GHSeparatorColor();
+    [self updateComparisonButton];
 
     if (self.notesWebView != nil) {
         if (GHUsesLegacyLook()) self.notesWebView.layer.borderColor = GHSeparatorColor().CGColor;
@@ -398,6 +402,25 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
     }
 
     [self.tableView reloadData];
+}
+
+- (void)updateComparisonButton {
+    id tag = self.releaseInfo[@"tag_name"];
+    id draft = self.releaseInfo[@"draft"];
+    BOOL available = [tag isKindOfClass:[NSString class]] && [tag length] > 0 &&
+        self.ownerLogin.length > 0 && self.repoName.length > 0 &&
+        !([draft respondsToSelector:@selector(boolValue)] && [draft boolValue]);
+    self.navigationItem.rightBarButtonItem = available
+        ? [[UIBarButtonItem alloc] initWithTitle:GHL(@"Сравнить") style:UIBarButtonItemStylePlain target:self action:@selector(compareRelease)]
+        : nil;
+}
+
+- (void)compareRelease {
+    RepoDetailViewController *picker = [[RepoDetailViewController alloc] init];
+    picker.ownerLogin = self.ownerLogin;
+    picker.repoName = self.repoName;
+    picker.comparisonHeadTag = self.releaseInfo[@"tag_name"];
+    [self.navigationController pushViewController:picker animated:YES];
 }
 
 - (void)buildDownloadItems {
@@ -1052,23 +1075,23 @@ static UIImage *GHReleaseIcon(GHReleaseIconKind kind) {
         switch (kind) {
             case GHReleaseIconCommit:
                 glyph = [GHIconRenderer commitIconWithColor:white size:size];
-                color = @"526E95";
+                color = @"626D79";
                 break;
             case GHReleaseIconBranch:
                 glyph = [GHIconRenderer branchIconWithColor:white size:size];
-                color = @"526E95";
+                color = @"626D79";
                 break;
             case GHReleaseIconTag:
                 glyph = [GHIconRenderer tagIconWithColor:white size:size];
-                color = @"9C6438";
+                color = @"787269";
                 break;
             case GHReleaseIconAsset:
                 glyph = [GHIconRenderer fileZipIconWithColor:white size:size];
-                color = @"4A7780";
+                color = @"6B7178";
                 break;
             case GHReleaseIconSource:
                 glyph = [GHIconRenderer codeIconWithColor:white size:size];
-                color = @"5A65A0";
+                color = @"626E7C";
                 break;
         }
         return [GHIconRenderer tileWithIcon:glyph backgroundColor:[GHIconRenderer colorFromHexString:color]
@@ -1096,16 +1119,6 @@ static UIColor *GHReleaseBadgePreReleaseColor(void) {
     return [GHThemeManager sharedManager].darkModeEnabled
         ? [UIColor colorWithRed:0.86 green:0.48 blue:0.15 alpha:1.0]
         : [UIColor colorWithRed:0.74 green:0.34 blue:0.00 alpha:1.0];
-}
-
-static NSString *GHReleaseFormattedSize(long long bytes) {
-    if (bytes < 1024) return [NSString stringWithFormat:@"%lld %@", bytes, GHL(@"байт")];
-    double kb = (double)bytes / 1024.0;
-    if (kb < 1024.0) return [NSString stringWithFormat:@"%.0f %@", kb, GHL(@"КБ")];
-    double mb = kb / 1024.0;
-    if (mb < 10.0) return [NSString stringWithFormat:@"%.1f %@", mb, GHL(@"МБ")];
-    if (mb < 1024.0) return [NSString stringWithFormat:@"%.0f %@", mb, GHL(@"МБ")];
-    return [NSString stringWithFormat:@"%.2f %@", mb / 1024.0, GHL(@"ГБ")];
 }
 
 static NSString *GHReleaseDateString(NSString *isoString) {
@@ -1633,7 +1646,7 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
         case GHDownloadStateIdle:
             break;
     }
-    return item.sizeBytes > 0 ? GHReleaseFormattedSize(item.sizeBytes) : nil;
+    return item.sizeBytes > 0 ? GHFormattedDownloadSize(item.sizeBytes) : nil;
 }
 
 - (CGFloat)heightForAssetItem:(GHDownloadItem *)item {
@@ -1919,50 +1932,7 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
     if (alertView.cancelButtonIndex == buttonIndex) return;
     if (self.lastDownloadedFilePath.length == 0) return;
 
-    [self presentOpenInMenuForDownloadedFile];
-}
-
-- (void)presentOpenInMenuForDownloadedFile {
-    NSString *encodedPath = [self.lastDownloadedFilePath stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding] ?: self.lastDownloadedFilePath;
-
-    NSURL *iFileURL = [NSURL URLWithString:[NSString stringWithFormat:@"ifile://%@", encodedPath]];
-    if (iFileURL && [[UIApplication sharedApplication] canOpenURL:iFileURL]) {
-        [[UIApplication sharedApplication] openURL:iFileURL];
-        return;
-    }
-
-    NSURL *filzaURL = [NSURL URLWithString:[NSString stringWithFormat:@"filza://view%@", encodedPath]];
-    if (filzaURL && [[UIApplication sharedApplication] canOpenURL:filzaURL]) {
-        [[UIApplication sharedApplication] openURL:filzaURL];
-        return;
-    }
-
-    [self presentSystemOpenInMenuForDownloadedFile];
-}
-
-- (void)presentSystemOpenInMenuForDownloadedFile {
-    NSURL *fileURL = [NSURL fileURLWithPath:self.lastDownloadedFilePath];
-
-    self.documentInteractionController = [UIDocumentInteractionController interactionControllerWithURL:fileURL];
-    self.documentInteractionController.delegate = self;
-
-    BOOL didPresent = [self.documentInteractionController presentOpenInMenuFromRect:self.view.bounds
-                                                                                inView:self.view
-                                                                              animated:YES];
-    if (!didPresent) {
-        UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Нет подходящих приложений")
-                                                         message:GHL(@"На устройстве не нашлось приложения, заявившего поддержку этого типа файлов.")
-                                                        delegate:nil
-                                               cancelButtonTitle:@"OK"
-                                               otherButtonTitles:nil];
-        [alert show];
-    }
-}
-
-#pragma mark - UIDocumentInteractionControllerDelegate
-
-- (UIViewController *)documentInteractionControllerViewControllerForPreview:(UIDocumentInteractionController *)controller {
-    return self;
+    self.documentInteractionController = GHOpenDownloadedFile(self.lastDownloadedFilePath, self);
 }
 
 @end

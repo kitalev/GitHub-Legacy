@@ -83,6 +83,7 @@ GitHubLegacy_FILES = Core/GHLegacyRuntime.m Core/GHLegacyDyldGlue.m Core/GHLegac
 	Cells/GHContributionsCell.m \
 	Core/GHMarkdownRenderer.m \
 	Core/DownloadManager.m \
+	Controllers/DownloadHistoryViewController.m \
 	Controllers/SettingsViewController.m \
 	Core/GHAvatarLoader.m Core/GHDiskCache.m Core/GHTwemojiURLProtocol.m Core/GHListPager.m Core/GHEmojiShortcodes.m \
 	Core/GHThemeManager.m \
