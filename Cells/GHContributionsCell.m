@@ -1,6 +1,7 @@
 #import "GHContributionsCell.h"
 #import <QuartzCore/QuartzCore.h>
 #import "GHThemeManager.h"
+#import "GHIconRenderer.h"
 #import "GHLocalization.h"
 
 static const CGFloat kGHContribSquare = 11;
@@ -33,6 +34,35 @@ static UIColor *GHContribColorForLevel(NSInteger level) {
         case 4: return [UIColor colorWithRed:0.129 green:0.431 blue:0.224 alpha:1.0];
         default: return [UIColor colorWithRed:0.922 green:0.929 blue:0.941 alpha:1.0];
     }
+}
+
+static UIImage *GHContribLegacySwatch(NSInteger level) {
+    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+    NSString *key = [NSString stringWithFormat:@"contribution-swatch-%ld-%d", (long)level, dark];
+    return [GHIconRenderer cachedImageForKey:key drawing:^UIImage *{
+        CGRect bounds = CGRectMake(0, 0, kGHContribSquare, kGHContribSquare);
+        UIGraphicsBeginImageContextWithOptions(bounds.size, NO, 0);
+        UIBezierPath *swatch = [UIBezierPath bezierPathWithRoundedRect:bounds cornerRadius:2];
+        [GHContribColorForLevel(level) setFill];
+        [swatch fill];
+        [swatch addClip];
+
+        // Empty days are recessed. Days with activity have a raised, glossy face.
+        CGFloat highlight = dark ? 0.17 : 0.36;
+        [[UIColor colorWithWhite:1 alpha:highlight] setFill];
+        UIRectFillUsingBlendMode(CGRectMake(1, level ? 1 : kGHContribSquare - 2, kGHContribSquare - 2, 1),
+                                 kCGBlendModeNormal);
+        if (level) {
+            [[UIColor colorWithWhite:1 alpha:highlight * 0.42] setFill];
+            UIRectFillUsingBlendMode(CGRectMake(1, 2, kGHContribSquare - 2, 3), kCGBlendModeNormal);
+        }
+        [[UIColor colorWithWhite:0 alpha:dark ? 0.55 : 0.28] setStroke];
+        UIBezierPath *rim = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(bounds, 0.5, 0.5) cornerRadius:1.5];
+        [rim stroke];
+        UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+        return image;
+    }];
 }
 
 static NSInteger GHContribLevel(id value) {
@@ -71,7 +101,8 @@ static NSString *GHContribMonthName(NSInteger month) {
 }
 
 - (void)drawRect:(CGRect)rect {
-    UIFont *font = [UIFont systemFontOfSize:10];
+    BOOL legacy = GHUsesLegacyLook();
+    UIFont *font = legacy ? [UIFont boldSystemFontOfSize:10] : [UIFont systemFontOfSize:10];
     [GHSecondaryTextColor() set];
 
     NSInteger previousMonth = 0;
@@ -92,6 +123,10 @@ static NSString *GHContribMonthName(NSInteger month) {
         lastLabelEnd = x + size.width;
     }
 
+    UIImage *swatches[5] = {nil};
+    if (legacy) {
+        for (NSInteger level = 0; level < 5; level++) swatches[level] = GHContribLegacySwatch(level);
+    }
     for (NSUInteger i = 0; i < self.weeks.count; i++) {
         NSDictionary *week = [self.weeks[i] isKindOfClass:[NSDictionary class]] ? self.weeks[i] : nil;
         NSArray *days = [week[@"contributionDays"] isKindOfClass:[NSArray class]] ? week[@"contributionDays"] : nil;
@@ -102,8 +137,13 @@ static NSString *GHContribMonthName(NSInteger month) {
             NSInteger weekday = [weekdayValue respondsToSelector:@selector(integerValue)] ? [weekdayValue integerValue] : (NSInteger)j;
             if (weekday < 0 || weekday > 6) continue;
             CGRect square = CGRectMake(i * kGHContribStep, kGHContribMonthHeight + weekday * kGHContribStep, kGHContribSquare, kGHContribSquare);
-            [GHContribColorForLevel(GHContribLevel(day[@"contributionLevel"])) setFill];
-            [[UIBezierPath bezierPathWithRoundedRect:square cornerRadius:2] fill];
+            NSInteger level = GHContribLevel(day[@"contributionLevel"]);
+            if (legacy) {
+                [swatches[level] drawAtPoint:square.origin];
+            } else {
+                [GHContribColorForLevel(level) setFill];
+                [[UIBezierPath bezierPathWithRoundedRect:square cornerRadius:2] fill];
+            }
         }
     }
 }
@@ -111,6 +151,8 @@ static NSString *GHContribMonthName(NSInteger month) {
 @end
 
 @interface GHContributionsCell ()
+@property (nonatomic, strong) UIView *calendarPanel;
+@property (nonatomic, strong) CAGradientLayer *calendarGradient;
 @property (nonatomic, strong) UIScrollView *scrollView;
 @property (nonatomic, strong) GHContributionGridView *gridView;
 @property (nonatomic, strong) NSArray *dayLabels;
@@ -129,7 +171,7 @@ static NSString *GHContribMonthName(NSInteger month) {
 - (UILabel *)makeSmallLabel {
     UILabel *label = [[UILabel alloc] init];
     label.backgroundColor = [UIColor clearColor];
-    label.font = [UIFont systemFontOfSize:10];
+    label.font = GHUsesLegacyLook() ? [UIFont boldSystemFontOfSize:10] : [UIFont systemFontOfSize:10];
     [self.contentView addSubview:label];
     return label;
 }
@@ -138,6 +180,17 @@ static NSString *GHContribMonthName(NSInteger month) {
     self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
     if (self) {
         self.selectionStyle = UITableViewCellSelectionStyleNone;
+
+        if (GHUsesLegacyLook()) {
+            _calendarPanel = [[UIView alloc] init];
+            _calendarPanel.userInteractionEnabled = NO;
+            _calendarPanel.layer.cornerRadius = 6;
+            _calendarPanel.layer.borderWidth = 1;
+            _calendarPanel.layer.masksToBounds = YES;
+            _calendarGradient = [CAGradientLayer layer];
+            [_calendarPanel.layer addSublayer:_calendarGradient];
+            [self.contentView addSubview:_calendarPanel];
+        }
 
         _scrollView = [[UIScrollView alloc] init];
         _scrollView.showsHorizontalScrollIndicator = NO;
@@ -159,7 +212,7 @@ static NSString *GHContribMonthName(NSInteger month) {
         _moreLabel = [self makeSmallLabel];
         NSMutableArray *squares = [NSMutableArray array];
         for (NSUInteger i = 0; i < 5; i++) {
-            UIView *square = [[UIView alloc] init];
+            UIImageView *square = [[UIImageView alloc] init];
             square.layer.cornerRadius = 2;
             [self.contentView addSubview:square];
             [squares addObject:square];
@@ -175,18 +228,36 @@ static NSString *GHContribMonthName(NSInteger month) {
     [self.gridView setNeedsDisplay];
 
     BOOL russian = GHContribRussian();
+    BOOL legacy = GHUsesLegacyLook();
+    if (legacy) {
+        BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+        UIColor *top = dark ? [UIColor colorWithWhite:0.10 alpha:1] : [UIColor colorWithWhite:0.91 alpha:1];
+        UIColor *bottom = dark ? [UIColor colorWithWhite:0.17 alpha:1] : [UIColor colorWithWhite:0.98 alpha:1];
+        self.calendarGradient.colors = @[(__bridge id)top.CGColor, (__bridge id)bottom.CGColor];
+        self.calendarPanel.layer.borderColor = [UIColor colorWithWhite:dark ? 0.06 : 0.77 alpha:1].CGColor;
+    }
     NSArray *dayNames = russian ? @[@"Пн", @"Ср", @"Пт"] : @[@"Mon", @"Wed", @"Fri"];
     for (NSUInteger i = 0; i < self.dayLabels.count; i++) {
         UILabel *label = self.dayLabels[i];
         label.text = dayNames[i];
         label.textColor = GHSecondaryTextColor();
+        if (legacy) GHApplyEngravedText(label, NO);
     }
     self.lessLabel.text = russian ? @"Меньше" : @"Less";
     self.moreLabel.text = russian ? @"Больше" : @"More";
     self.lessLabel.textColor = GHSecondaryTextColor();
     self.moreLabel.textColor = GHSecondaryTextColor();
+    if (legacy) {
+        GHApplyEngravedText(self.lessLabel, NO);
+        GHApplyEngravedText(self.moreLabel, NO);
+    }
     for (NSUInteger i = 0; i < self.legendSquares.count; i++) {
-        [(UIView *)self.legendSquares[i] setBackgroundColor:GHContribColorForLevel((NSInteger)i)];
+        UIImageView *square = self.legendSquares[i];
+        if (legacy) {
+            square.image = GHContribLegacySwatch((NSInteger)i);
+        } else {
+            square.backgroundColor = GHContribColorForLevel((NSInteger)i);
+        }
     }
     self.backgroundColor = GHCellBackgroundColor();
     [self setNeedsLayout];
@@ -195,6 +266,10 @@ static NSString *GHContribMonthName(NSInteger month) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat width = self.contentView.bounds.size.width;
+    if (self.calendarPanel) {
+        self.calendarPanel.frame = CGRectInset(self.contentView.bounds, 6, 6);
+        self.calendarGradient.frame = self.calendarPanel.bounds;
+    }
     CGSize gridSize = [GHContributionGridView sizeForWeekCount:self.gridView.weeks.count];
 
     CGFloat gridLeft = kGHContribPadding + kGHContribDayLabelWidth;

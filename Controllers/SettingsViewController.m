@@ -45,20 +45,10 @@ static const CGFloat kGHSwitchCellGap = 4.0;
 + (CGFloat)heightForDescription:(NSString *)description cellWidth:(CGFloat)cellWidth;
 @end
 
-static BOOL GHUsesPreFlatDesignDefaults(void) {
-    static BOOL legacy;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        NSString *version = [[UIDevice currentDevice] systemVersion];
-        legacy = [version compare:@"7.0" options:NSNumericSearch] == NSOrderedAscending;
-    });
-    return legacy;
-}
-
 @implementation GHSwitchDescriptionCell
 
 + (UIFont *)titleFont {
-    return GHUsesPreFlatDesignDefaults() ? [UIFont boldSystemFontOfSize:17] : [UIFont systemFontOfSize:17];
+    return GHUsesLegacyLook() ? [UIFont boldSystemFontOfSize:17] : [UIFont systemFontOfSize:17];
 }
 
 + (UIFont *)descriptionFont {
@@ -184,9 +174,7 @@ static const NSInteger kUpdateAlertTag = 2;
 }
 
 - (void)applyTheme {
-    self.tableView.backgroundColor = GHGroupedBackgroundColor();
-
-    self.tableView.backgroundView = nil;
+    GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
     [self.tableView reloadData];
 }

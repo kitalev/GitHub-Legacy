@@ -3,9 +3,11 @@
 #import "GHCompat.h"
 #import "GHIconRenderer.h"
 #import "GHLocalization.h"
+#import "AppDelegate.h"
 
 NSString * const kGHThemeDidChangeNotification = @"GHThemeDidChangeNotification";
 static NSString * const kDarkModeDefaultsKey = @"GHDarkModeEnabled";
+static UIImage *GHDarkPadNavigationBarBackground(void);
 
 @interface UINavigationBar (GHBarTintCompat)
 - (void)setBarTintColor:(UIColor *)color;
@@ -45,13 +47,16 @@ static NSString * const kDarkModeDefaultsKey = @"GHDarkModeEnabled";
     [[NSUserDefaults standardUserDefaults] setBool:darkModeEnabled forKey:kDarkModeDefaultsKey];
     [[NSUserDefaults standardUserDefaults] synchronize];
 
-    [self applyToWindow:[[UIApplication sharedApplication] keyWindow]];
+    UIApplication *application = [UIApplication sharedApplication];
+    AppDelegate *delegate = (AppDelegate *)application.delegate;
+    [self applyToWindow:delegate.window ?: application.keyWindow];
     [[NSNotificationCenter defaultCenter] postNotificationName:kGHThemeDidChangeNotification object:self];
 }
 
 - (void)applyToWindow:(UIWindow *)window {
 
     BOOL supportsBarTintColor = [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)];
+    BOOL legacyPad = !supportsBarTintColor && UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad;
 
     UIColor *barBackground = self.darkModeEnabled ? [UIColor colorWithWhite:0.11 alpha:1.0] : nil;
 
@@ -74,14 +79,20 @@ static NSString * const kDarkModeDefaultsKey = @"GHDarkModeEnabled";
     [[UINavigationBar appearance] setTitleTextAttributes:titleAttrs];
     [[UITabBar appearance] setTintColor:barButtonTint];
 
+    UIImage *padBarBackground = legacyPad && self.darkModeEnabled ? GHDarkPadNavigationBarBackground() : nil;
     void (^styleNav)(UINavigationController *) = ^(UINavigationController *nav) {
-        nav.navigationBar.barStyle = barStyle;
+        UINavigationBar *bar = nav.navigationBar;
+        bar.barStyle = barStyle;
         if (supportsBarTintColor) {
-            nav.navigationBar.barTintColor = barBackground;
-            nav.navigationBar.translucent = NO;
+            bar.barTintColor = barBackground;
+            bar.translucent = NO;
         }
-        nav.navigationBar.tintColor = barButtonTint;
-        nav.navigationBar.titleTextAttributes = titleAttrs;
+        bar.tintColor = barButtonTint;
+        bar.titleTextAttributes = titleAttrs;
+        if (legacyPad) {
+            [bar setBackgroundImage:padBarBackground forBarMetrics:UIBarMetricsDefault];
+            [bar setNeedsLayout];
+        }
     };
 
     UIViewController *root = window.rootViewController;
@@ -601,9 +612,25 @@ UIColor *GHLegacyAccentColor(void) {
         : [UIColor colorWithRed:0.22 green:0.33 blue:0.53 alpha:1.0];
 }
 
-static UIImage *GHBarButtonBackground(BOOL dark, BOOL pressed) {
-    static UIImage *images[4];
-    int index = (dark ? 2 : 0) + (pressed ? 1 : 0);
+static UIImage *GHDarkPadNavigationBarBackground(void) {
+    static UIImage *image;
+    if (!image) {
+        CGSize size = CGSizeMake(1, 44);
+        CGRect bounds = CGRectMake(0, 0, size.width, size.height);
+        UIGraphicsBeginImageContextWithOptions(size, YES, 0);
+        GHFillVerticalGradient(UIGraphicsGetCurrentContext(), bounds, [UIColor colorWithWhite:0.35 alpha:1],
+                               [UIColor colorWithWhite:0.09 alpha:1]);
+        [[UIColor colorWithWhite:0.06 alpha:1] setFill];
+        UIRectFill(CGRectMake(0, size.height - 1, size.width, 1));
+        image = UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+    }
+    return image;
+}
+
+static UIImage *GHBarButtonBackground(BOOL dark, BOOL pressed, BOOL silver) {
+    static UIImage *images[6];
+    int index = (dark ? 2 : (silver ? 4 : 0)) + (pressed ? 1 : 0);
     if (images[index] == nil) {
         UIImage *image;
         if (dark) {
@@ -612,6 +639,14 @@ static UIImage *GHBarButtonBackground(BOOL dark, BOOL pressed) {
             image = pressed
                 ? GHDrawGlossyImage([UIColor colorWithWhite:0.14 alpha:1.0], [UIColor colorWithWhite:0.06 alpha:1.0], border, 0.03, 5, 31, emboss)
                 : GHDrawGlossyImage([UIColor colorWithWhite:0.34 alpha:1.0], [UIColor colorWithWhite:0.10 alpha:1.0], border, 0.08, 5, 31, emboss);
+        } else if (silver) {
+            UIColor *border = [UIColor colorWithRed:0.29 green:0.31 blue:0.35 alpha:1];
+            UIColor *emboss = [UIColor colorWithWhite:1 alpha:0.4];
+            CGFloat top = pressed ? 0.50 : 0.68;
+            CGFloat bottom = pressed ? 0.33 : 0.43;
+            image = GHDrawGlossyImage([UIColor colorWithRed:top - 0.02 green:top blue:top + 0.03 alpha:1],
+                                      [UIColor colorWithRed:bottom - 0.02 green:bottom blue:bottom + 0.03 alpha:1],
+                                      border, pressed ? 0.04 : 0.10, 5, 31, emboss);
         } else {
             UIColor *border = [UIColor colorWithRed:0.22 green:0.29 blue:0.40 alpha:1.0];
             UIColor *emboss = [UIColor colorWithWhite:1.0 alpha:0.35];
@@ -626,7 +661,7 @@ static UIImage *GHBarButtonBackground(BOOL dark, BOOL pressed) {
     return images[index];
 }
 
-void GHStyleBarIconButton(UIButton *button, UIImage *icon) {
+static void GHStyleIconButton(UIButton *button, UIImage *icon, BOOL silver) {
     if (button == nil) return;
     [button setImage:icon forState:UIControlStateNormal];
     CGRect frame = button.frame;
@@ -639,12 +674,22 @@ void GHStyleBarIconButton(UIButton *button, UIImage *icon) {
         return;
     }
     BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
-    [button setBackgroundImage:GHBarButtonBackground(dark, NO) forState:UIControlStateNormal];
-    [button setBackgroundImage:GHBarButtonBackground(dark, YES) forState:UIControlStateHighlighted];
+    [button setBackgroundImage:GHBarButtonBackground(dark, NO, silver) forState:UIControlStateNormal];
+    [button setBackgroundImage:GHBarButtonBackground(dark, YES, silver) forState:UIControlStateHighlighted];
     button.adjustsImageWhenHighlighted = NO;
     button.imageEdgeInsets = UIEdgeInsetsMake(-1, 0, 0, 0);
     frame.size = CGSizeMake(36, 31);
     button.frame = frame;
+}
+
+void GHStyleBarIconButton(UIButton *button, UIImage *icon) {
+    GHStyleIconButton(button, icon, NO);
+}
+
+void GHStyleSettingsButton(UIButton *button) {
+    BOOL legacy = GHUsesLegacyLook();
+    UIImage *gear = [GHIconRenderer gearIconWithColor:GHSettingsIconColor() size:legacy ? 20 : 22];
+    GHStyleIconButton(button, gear, legacy && UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad);
 }
 
 UIImage *GHGlossyDiscImage(UIImage *icon, CGFloat diameter) {
@@ -699,7 +744,22 @@ UIImage *GHGlossyDiscImageWithColors(UIImage *icon, CGFloat diameter, UIColor *t
 }
 
 UIColor *GHLegacyGroupBackgroundColor(void) {
-    return [GHThemeManager sharedManager].darkModeEnabled ? GHBackgroundColor() : [UIColor groupTableViewBackgroundColor];
+    if ([GHThemeManager sharedManager].darkModeEnabled) return GHBackgroundColor();
+
+    static UIColor *pinstripes;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        UIColor *base = [UIColor colorWithRed:0.81 green:0.83 blue:0.87 alpha:1];
+        UIGraphicsBeginImageContext(CGSizeMake(4, 1));
+        [base setFill];
+        UIRectFill(CGRectMake(0, 0, 4, 1));
+        [[UIColor colorWithRed:0.77 green:0.80 blue:0.84 alpha:1] setFill];
+        UIRectFill(CGRectMake(0, 0, 1, 1));
+        UIImage *tile = UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+        pinstripes = tile ? [UIColor colorWithPatternImage:tile] : base;
+    });
+    return pinstripes;
 }
 
 void GHApplyEngravedText(UILabel *label, BOOL heading) {
@@ -723,8 +783,18 @@ void GHStyleLegacyCard(UIView *card) {
     card.layer.borderColor = (dark ? [UIColor colorWithWhite:0.05 alpha:1.0] : [UIColor colorWithWhite:0.67 alpha:1.0]).CGColor;
 }
 
-UIColor *GHGroupedBackgroundColor(void) {
-    return GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHBackgroundColor();
+void GHApplyGroupedTableBackground(UITableView *tableView) {
+    if (GHUsesLegacyLook()) {
+        UIColor *color = GHLegacyGroupBackgroundColor();
+        UIView *background = [[UIView alloc] initWithFrame:tableView.bounds];
+        background.backgroundColor = color;
+        background.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        tableView.backgroundView = background;
+        tableView.backgroundColor = color; // UIKit on iOS 3.0 draws the table background itself.
+    } else {
+        tableView.backgroundView = nil;
+        tableView.backgroundColor = GHBackgroundColor();
+    }
 }
 
 UIView *GHGroupedSectionHeaderView(NSString *title) {

@@ -182,7 +182,7 @@ static const NSUInteger kFeedPageSize = 10;
 }
 
 - (void)applyTheme {
-    GHStyleBarIconButton(self.settingsButton, [GHIconRenderer gearIconWithColor:GHSettingsIconColor() size:GHUsesLegacyLook() ? 20 : 22]);
+    GHStyleSettingsButton(self.settingsButton);
     if (self.notificationsButton) {
         GHStyleBarIconButton(self.notificationsButton, [GHIconRenderer bellIconWithColor:GHSettingsIconColor() size:GHUsesLegacyLook() ? 20 : 22]);
         CGRect bell = self.notificationsButton.frame;

@@ -28,8 +28,7 @@ static NSString * const kLanguageCellID = @"LanguageCell";
 }
 
 - (void)applyTheme {
-    self.tableView.backgroundColor = GHGroupedBackgroundColor();
-    self.tableView.backgroundView = nil;
+    GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
     [self.tableView reloadData];
 }

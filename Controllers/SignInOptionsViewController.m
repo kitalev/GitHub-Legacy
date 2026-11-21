@@ -179,18 +179,13 @@ static UIImage *GHGoogleIcon(UIColor *color, CGFloat size) {
     }
 }
 
-- (BOOL)legacyLight {
-    return GHUsesLegacyLook() && ![GHThemeManager sharedManager].darkModeEnabled;
-}
-
 - (UIColor *)iconAccent {
     return GHUsesLegacyLook() ? GHLegacyAccentColor() : GHAccentColor();
 }
 
 - (void)applyTheme {
     BOOL legacy = GHUsesLegacyLook();
-    self.tableView.backgroundView = nil;
-    self.tableView.backgroundColor = [self legacyLight] ? [UIColor groupTableViewBackgroundColor] : GHBackgroundColor();
+    GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
 
     if (legacy) {

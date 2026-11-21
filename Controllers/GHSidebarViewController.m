@@ -35,6 +35,14 @@ static BOOL GHSidebarFlatBars(void) {
     return [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)];
 }
 
+static void GHSidebarStyleSegmentControl(UISegmentedControl *control) {
+    if (GHSidebarFlatBars()) return;
+    control.segmentedControlStyle = UISegmentedControlStyleBar;
+    control.tintColor = [GHThemeManager sharedManager].darkModeEnabled
+        ? [UIColor colorWithWhite:0.21 alpha:1]
+        : [UIColor colorWithRed:0.46 green:0.49 blue:0.54 alpha:1];
+}
+
 @interface GHSidebarContainerController : UIViewController
 @property (nonatomic, weak) GHSidebarViewController *sidebar;
 @property (nonatomic, strong) UIViewController *masterController;
@@ -246,6 +254,10 @@ static const CGFloat kGHSidebarWidth = 320;
         }
 
         _portrait = UIInterfaceOrientationIsPortrait([UIApplication sharedApplication].statusBarOrientation);
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                  selector:@selector(applyTheme)
+                                                      name:kGHThemeDidChangeNotification
+                                                    object:nil];
         [self applyState];
     }
     return self;
@@ -318,19 +330,17 @@ static const CGFloat kGHSidebarWidth = 320;
     [super viewDidLoad];
     self.tableView.rowHeight = 50;
     self.tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectZero];
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                              selector:@selector(applyTheme)
-                                                  name:kGHThemeDidChangeNotification
-                                                object:nil];
     [self applyTheme];
 }
 
 - (void)applyTheme {
-    self.tableView.backgroundColor = GHCellBackgroundColor();
-    self.tableView.backgroundView = nil;
-    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     UIImage *icon = [self toggleIcon];
     for (UIBarButtonItem *toggle in self.toggleItems) toggle.image = icon;
+    for (UISegmentedControl *control in [self.segmentControls allValues]) GHSidebarStyleSegmentControl(control);
+    if (![self isViewLoaded]) return;
+    self.tableView.backgroundView = nil;
+    self.tableView.backgroundColor = GHCellBackgroundColor();
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     [self.tableView reloadData];
 }
 
@@ -459,7 +469,7 @@ static const CGFloat kGHSidebarWidth = 320;
             [titles addObject:[self segmentTitleForIndex:i]];
         }
         control = [[UISegmentedControl alloc] initWithItems:titles];
-        if (!GHSidebarFlatBars()) control.segmentedControlStyle = UISegmentedControlStyleBar;
+        GHSidebarStyleSegmentControl(control);
         control.tag = (NSInteger)index;
         [control addTarget:self action:@selector(segmentChanged:) forControlEvents:UIControlEventValueChanged];
         self.segmentControls[key] = control;

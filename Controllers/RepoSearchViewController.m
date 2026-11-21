@@ -193,8 +193,7 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
 }
 
 - (void)applyTheme {
-    UIColor *accent = GHSettingsIconColor();
-    GHStyleBarIconButton(self.settingsButton, [GHIconRenderer gearIconWithColor:accent size:GHUsesLegacyLook() ? 20 : 22]);
+    GHStyleSettingsButton(self.settingsButton);
 
     self.tableView.backgroundColor = GHBackgroundColor();
 

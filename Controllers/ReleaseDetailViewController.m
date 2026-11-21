@@ -30,6 +30,14 @@ typedef NS_ENUM(NSInteger, GHReleaseInfoRow) {
     GHReleaseInfoRowTag
 };
 
+typedef NS_ENUM(NSInteger, GHReleaseIconKind) {
+    GHReleaseIconCommit,
+    GHReleaseIconBranch,
+    GHReleaseIconTag,
+    GHReleaseIconAsset,
+    GHReleaseIconSource
+};
+
 typedef NS_ENUM(NSInteger, GHDownloadState) {
     GHDownloadStateIdle = 0,
     GHDownloadStateDownloading,
@@ -55,6 +63,85 @@ static NSString *GHReactionEmoji(NSString *content) {
 }
 
 static const CGFloat kNotesVerticalPadding = 10.0;
+static const CGFloat kReleaseCardInset = 10.0;
+static const CGFloat kReleaseSidePadding = 16.0;
+
+static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
+    CGFloat width = tableWidth > 0 ? tableWidth : 320;
+    return width - (GHUsesLegacyLook() ? kReleaseCardInset * 2 : 0);
+}
+
+@interface GHReleaseCardBackground : UIView
+@property (nonatomic, assign) UIRectCorner corners;
+@property (nonatomic, assign) BOOL selected;
+@end
+
+@implementation GHReleaseCardBackground
+
+- (void)drawRect:(CGRect)rect {
+    BOOL first = (self.corners & UIRectCornerTopLeft) != 0;
+    BOOL last = (self.corners & UIRectCornerBottomLeft) != 0;
+    CGRect bounds = CGRectInset(self.bounds, kReleaseCardInset + 0.5, 0);
+    bounds.origin.y += first ? 0.5 : -1;
+    bounds.size.height = CGRectGetHeight(self.bounds) + (first ? -0.5 : 1) + (last ? -0.5 : 1);
+    UIBezierPath *card = [UIBezierPath bezierPathWithRoundedRect:bounds
+                                             byRoundingCorners:self.corners
+                                                   cornerRadii:CGSizeMake(9, 9)];
+    UIColor *fill = self.selected ? [UIColor colorWithRed:0.18 green:0.36 blue:0.64 alpha:1] : GHCellBackgroundColor();
+    UIColor *border = [GHThemeManager sharedManager].darkModeEnabled
+        ? [UIColor colorWithWhite:0.23 alpha:1] : [UIColor colorWithWhite:0.66 alpha:1];
+    [fill setFill];
+    [border setStroke];
+    [card fill];
+    [card stroke];
+    if (!last) {
+        CGContextRef context = UIGraphicsGetCurrentContext();
+        CGContextSetFillColorWithColor(context, GHSeparatorColor().CGColor);
+        CGContextFillRect(context, CGRectMake(CGRectGetMinX(bounds) + 0.5, CGRectGetHeight(self.bounds) - 1,
+                                              CGRectGetWidth(bounds) - 1, 1));
+    }
+}
+
+@end
+
+@interface GHReleaseCardCell : UITableViewCell
+- (void)setCardCorners:(UIRectCorner)corners;
+@end
+
+@implementation GHReleaseCardCell
+
+- (void)setCardCorners:(UIRectCorner)corners {
+    if (!self.backgroundView) {
+        GHReleaseCardBackground *background = [[GHReleaseCardBackground alloc] init];
+        background.backgroundColor = [UIColor clearColor];
+        background.opaque = NO;
+        background.contentMode = UIViewContentModeRedraw;
+        self.backgroundView = background;
+
+        GHReleaseCardBackground *selectedBackground = [[GHReleaseCardBackground alloc] init];
+        selectedBackground.backgroundColor = [UIColor clearColor];
+        selectedBackground.opaque = NO;
+        selectedBackground.contentMode = UIViewContentModeRedraw;
+        selectedBackground.selected = YES;
+        self.selectedBackgroundView = selectedBackground;
+    }
+    GHReleaseCardBackground *background = (GHReleaseCardBackground *)self.backgroundView;
+    GHReleaseCardBackground *selectedBackground = (GHReleaseCardBackground *)self.selectedBackgroundView;
+    background.corners = corners;
+    selectedBackground.corners = corners;
+    [background setNeedsDisplay];
+    [selectedBackground setNeedsDisplay];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGRect frame = self.contentView.frame;
+    frame.origin.x = kReleaseCardInset;
+    frame.size.width = GHReleaseContentWidth(CGRectGetWidth(self.bounds));
+    self.contentView.frame = frame;
+}
+
+@end
 
 @interface GHDownloadItem : NSObject
 @property (nonatomic, copy) NSString *displayName;
@@ -89,7 +176,8 @@ static const CGFloat kNotesVerticalPadding = 10.0;
 
 @property (nonatomic, assign) BOOL notesIsClipped;
 
-@property (nonatomic, copy) NSString *notesPreviewHTML;
+@property (nonatomic, copy) NSString *notesPreviewBodyHTML;
+@property (nonatomic, assign) CGFloat legacyTableWidth;
 
 @property (nonatomic, assign) BOOL notesWebViewUnloadedForBackground;
 
@@ -113,7 +201,6 @@ static const CGFloat kNotesVerticalPadding = 10.0;
 - (void)viewDidLoad {
     [super viewDidLoad];
 
-    [self.tableView gh_registerCellClass:[UITableViewCell class] forCellReuseIdentifier:@"NotesCell"];
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 1, 24)];
     self.reactionCounts = [NSMutableDictionary dictionary];
@@ -160,8 +247,21 @@ static const CGFloat kNotesVerticalPadding = 10.0;
     [self applyTheme];
 }
 
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (!GHUsesLegacyLook()) return;
+
+    CGFloat width = CGRectGetWidth(self.tableView.bounds);
+    if (width <= 0 || width == self.legacyTableWidth) return;
+    self.legacyTableWidth = width;
+    if (self.notesWebView && CGRectGetWidth(self.notesWebView.frame) != [self notesPreviewWidth]) {
+        [self renderNotesPreview];
+    }
+    [self.tableView reloadData];
+}
+
 - (void)handleAppDidEnterBackground {
-    if (!self.notesWebView || self.notesPreviewHTML.length == 0) return;
+    if (!self.notesWebView || self.notesPreviewBodyHTML.length == 0) return;
     self.notesWebViewUnloadedForBackground = YES;
 
     self.notesWebView.delegate = nil;
@@ -180,10 +280,18 @@ static const CGFloat kNotesVerticalPadding = 10.0;
 
 - (void)reloadNotesWebViewAfterBackgroundUnload {
     self.notesWebViewUnloadedForBackground = NO;
-    if (self.notesPreviewHTML.length == 0) return;
+    [self renderNotesPreview];
+}
 
+- (CGFloat)notesPreviewWidth {
+    return GHReleaseContentWidth(CGRectGetWidth(self.tableView.bounds)) - 20;
+}
+
+- (void)renderNotesPreview {
+    if (self.notesPreviewBodyHTML.length == 0 || self.notesWebViewUnloadedForBackground) return;
+
+    CGFloat width = [self notesPreviewWidth];
     if (self.notesWebView == nil) {
-        CGFloat width = self.tableView.bounds.size.width - 20.0;
         self.notesWebView = [[UIWebView alloc] initWithFrame:CGRectMake(0, 0, width, 1)];
         self.notesWebView.delegate = self;
         self.notesWebView.opaque = NO;
@@ -191,8 +299,18 @@ static const CGFloat kNotesVerticalPadding = 10.0;
         self.notesWebView.scrollView.scrollEnabled = NO;
         self.notesWebView.scrollView.bounces = NO;
         self.notesWebView.dataDetectorTypes = UIDataDetectorTypeNone;
+        if (GHUsesLegacyLook()) {
+            self.notesWebView.layer.cornerRadius = 6;
+            self.notesWebView.layer.masksToBounds = YES;
+            self.notesWebView.layer.borderWidth = 1;
+            self.notesWebView.layer.borderColor = GHSeparatorColor().CGColor;
+        }
     }
-    [self.notesWebView loadHTMLString:self.notesPreviewHTML baseURL:self.notesBaseURL];
+    CGRect frame = self.notesWebView.frame;
+    frame.size.width = width;
+    self.notesWebView.frame = frame;
+    NSString *html = [GHMarkdownRenderer htmlDocumentWrappingBody:self.notesPreviewBodyHTML pixelWidth:width];
+    [self.notesWebView loadHTMLString:html baseURL:self.notesBaseURL];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -209,6 +327,7 @@ static const CGFloat kNotesVerticalPadding = 10.0;
                                                                                action:nil];
     self.notesWebView.delegate = nil;
     [self.notesWebView stopLoading];
+    [self.notesWebView removeFromSuperview];
     self.notesWebView = nil;
     self.notesHTMLReady = NO;
     self.notesFullHTML = nil;
@@ -243,6 +362,7 @@ static const CGFloat kNotesVerticalPadding = 10.0;
         strongSelf.releaseInfo = jsonObject;
         strongSelf.notesWebView.delegate = nil;
         [strongSelf.notesWebView stopLoading];
+        [strongSelf.notesWebView removeFromSuperview];
         strongSelf.notesWebView = nil;
         strongSelf.notesHTMLReady = NO;
         strongSelf.notesFullHTML = nil;
@@ -262,12 +382,16 @@ static const CGFloat kNotesVerticalPadding = 10.0;
 }
 
 - (void)applyTheme {
-    self.tableView.backgroundColor = GHCellBackgroundColor();
-
-    self.tableView.backgroundView = nil;
+    if (GHUsesLegacyLook()) {
+        GHApplyGroupedTableBackground(self.tableView);
+    } else {
+        self.tableView.backgroundView = nil;
+        self.tableView.backgroundColor = GHCellBackgroundColor();
+    }
     self.tableView.separatorColor = GHSeparatorColor();
 
     if (self.notesWebView != nil) {
+        if (GHUsesLegacyLook()) self.notesWebView.layer.borderColor = GHSeparatorColor().CGColor;
         BOOL isDark = [GHThemeManager sharedManager].darkModeEnabled;
         NSString *js = [GHMarkdownRenderer themeToggleScriptForDarkModeEnabled:isDark];
         [self.notesWebView stringByEvaluatingJavaScriptFromString:js];
@@ -321,6 +445,7 @@ static const CGFloat kNotesVerticalPadding = 10.0;
 #pragma mark - Release notes (changelog) webview
 
 - (void)loadReleaseNotesHTML {
+    self.notesPreviewBodyHTML = nil;
     id bodyValue = self.releaseInfo[@"body"];
     NSString *body = [bodyValue isKindOfClass:[NSString class]] ? bodyValue : @"";
 
@@ -328,9 +453,6 @@ static const CGFloat kNotesVerticalPadding = 10.0;
         self.notesHTMLReady = NO;
         return;
     }
-
-    CGFloat width = self.tableView.bounds.size.width - 20.0;
-    if (width <= 0) width = 300;
 
     NSString *ownerLogin = [self ownerLoginFromReleaseURL];
     NSURL *baseURL = ownerLogin.length > 0
@@ -349,17 +471,10 @@ static const CGFloat kNotesVerticalPadding = 10.0;
             : body;
         NSString *previewBodyHTML = [GHMarkdownRenderer downscaleRemoteImagesInHTML:[GHMarkdownRenderer bodyHTMLFromMarkdown:previewMarkdown]];
         if (needsClip) {
-
-            previewBodyHTML = [GHMarkdownRenderer autoCloseUnclosedTagsInHTML:previewBodyHTML];
+            previewBodyHTML = [NSString stringWithFormat:
+                @"<div class=\"readme-clip\">%@</div><a href=\"app://release-notes-full\" class=\"show-more\">%@<span class=\"show-more-chev\"></span></a>",
+                [GHMarkdownRenderer autoCloseUnclosedTagsInHTML:previewBodyHTML], GHL(@"Читать полностью")];
         }
-
-        NSString *previewHTML = needsClip
-            ? [GHMarkdownRenderer htmlDocumentWrappingBody:
-
-                [NSString stringWithFormat:@"<div class=\"readme-clip\">%@</div><a href=\"app://release-notes-full\" class=\"show-more\">%@<span class=\"show-more-chev\"></span></a>",
-                    previewBodyHTML, GHL(@"Читать полностью")]
-                                                   pixelWidth:width]
-            : [GHMarkdownRenderer htmlDocumentWrappingBody:previewBodyHTML pixelWidth:width];
 
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -368,15 +483,8 @@ static const CGFloat kNotesVerticalPadding = 10.0;
             if (![strongSelf.releaseInfo[@"body"] isEqual:body]) return;
 
             strongSelf.notesIsClipped = needsClip;
-            strongSelf.notesPreviewHTML = previewHTML;
-            strongSelf.notesWebView = [[UIWebView alloc] initWithFrame:CGRectMake(0, 0, width, 1)];
-            strongSelf.notesWebView.delegate = strongSelf;
-            strongSelf.notesWebView.opaque = NO;
-            strongSelf.notesWebView.backgroundColor = [UIColor clearColor];
-            strongSelf.notesWebView.scrollView.scrollEnabled = NO;
-            strongSelf.notesWebView.scrollView.bounces = NO;
-            strongSelf.notesWebView.dataDetectorTypes = UIDataDetectorTypeNone;
-            [strongSelf.notesWebView loadHTMLString:previewHTML baseURL:strongSelf.notesBaseURL];
+            strongSelf.notesPreviewBodyHTML = previewBodyHTML;
+            [strongSelf renderNotesPreview];
         });
 
         if (!needsClip) return;
@@ -505,12 +613,12 @@ static const CGFloat kReactionsRowHeight = 46.0;
 - (void)layoutReactionButtonsInCell:(UITableViewCell *)cell topY:(CGFloat)topY {
     [[cell.contentView viewWithTag:kReactionsScrollViewTag] removeFromSuperview];
 
-    CGFloat width = cell.contentView.bounds.size.width > 0 ? cell.contentView.bounds.size.width : self.tableView.bounds.size.width;
+    CGFloat width = GHReleaseContentWidth(CGRectGetWidth(self.tableView.bounds));
     CGFloat scrollY = topY + (kReactionsRowHeight - kReactionButtonHeight) / 2.0;
 
     UIScrollView *scrollView = [[UIScrollView alloc] initWithFrame:CGRectMake(0, scrollY, width, kReactionButtonHeight)];
     scrollView.tag = kReactionsScrollViewTag;
-    scrollView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    if (!GHUsesLegacyLook()) scrollView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     scrollView.showsHorizontalScrollIndicator = NO;
     scrollView.showsVerticalScrollIndicator = NO;
     scrollView.backgroundColor = [UIColor clearColor];
@@ -862,7 +970,7 @@ static const CGFloat kReactionsRowHeight = 46.0;
 
 - (void)webViewDidFinishLoad:(UIWebView *)webView {
 
-    if (self.notesWebViewUnloadedForBackground) return;
+    if (webView != self.notesWebView || self.notesWebViewUnloadedForBackground) return;
     NSString *heightString = [self.notesWebView stringByEvaluatingJavaScriptFromString:@"document.body.scrollHeight"];
     CGFloat height = [heightString floatValue];
     if (height <= 0) height = 44;
@@ -888,7 +996,6 @@ static const CGFloat kReactionsRowHeight = 46.0;
 
 #pragma mark - Helpers (новый дизайн)
 
-static const CGFloat kReleaseSidePadding = 16.0;
 static const CGFloat kReleaseSectionHeaderHeight = 56.0;
 static const CGFloat kReleaseContributorRowHeight = 64.0;
 static const CGFloat kReleaseViewAllRowHeight = 72.0;
@@ -904,6 +1011,7 @@ static const NSInteger kHeaderBadgeLabelTag = 7104;
 static const NSInteger kHeaderAuthorAvatarTag = 7105;
 static const NSInteger kHeaderAuthorLoginTag = 7106;
 static const NSInteger kHeaderReleasedLabelTag = 7107;
+static const NSInteger kNotesPlaceholderTag = 7110;
 
 static const NSInteger kContributorAvatarTag = 7201;
 static const NSInteger kContributorLoginTag = 7202;
@@ -920,6 +1028,53 @@ static const NSInteger kAssetPillTag = 7403;
 static const NSInteger kAssetPillIconTag = 7404;
 static const NSInteger kAssetPillLabelTag = 7405;
 static const NSInteger kAssetMoreButtonTag = 7406;
+static const CGFloat kLegacyReleaseIconSize = 28;
+
+static UIImage *GHReleaseIcon(GHReleaseIconKind kind) {
+    BOOL legacy = GHUsesLegacyLook();
+    if (!legacy) {
+        UIColor *color = GHSecondaryTextColor();
+        switch (kind) {
+            case GHReleaseIconCommit: return [GHIconRenderer commitIconWithColor:color size:22];
+            case GHReleaseIconBranch: return [GHIconRenderer branchIconWithColor:color size:22];
+            case GHReleaseIconTag: return [GHIconRenderer tagIconWithColor:color size:22];
+            case GHReleaseIconAsset: return [GHIconRenderer fileZipIconWithColor:color size:24];
+            case GHReleaseIconSource: return [GHIconRenderer codeIconWithColor:color size:22];
+        }
+    }
+
+    NSString *key = [NSString stringWithFormat:@"release-icon-%ld", (long)kind];
+    return [GHIconRenderer cachedImageForKey:key drawing:^UIImage *{
+        UIColor *white = [UIColor whiteColor];
+        CGFloat size = 17;
+        UIImage *glyph = nil;
+        NSString *color = nil;
+        switch (kind) {
+            case GHReleaseIconCommit:
+                glyph = [GHIconRenderer commitIconWithColor:white size:size];
+                color = @"526E95";
+                break;
+            case GHReleaseIconBranch:
+                glyph = [GHIconRenderer branchIconWithColor:white size:size];
+                color = @"526E95";
+                break;
+            case GHReleaseIconTag:
+                glyph = [GHIconRenderer tagIconWithColor:white size:size];
+                color = @"9C6438";
+                break;
+            case GHReleaseIconAsset:
+                glyph = [GHIconRenderer fileZipIconWithColor:white size:size];
+                color = @"4A7780";
+                break;
+            case GHReleaseIconSource:
+                glyph = [GHIconRenderer codeIconWithColor:white size:size];
+                color = @"5A65A0";
+                break;
+        }
+        return [GHIconRenderer tileWithIcon:glyph backgroundColor:[GHIconRenderer colorFromHexString:color]
+                                      size:kLegacyReleaseIconSize];
+    }];
+}
 
 static NSString *GHReleaseString(NSDictionary *dict, NSString *key) {
     id value = [dict isKindOfClass:[NSDictionary class]] ? dict[key] : nil;
@@ -993,6 +1148,7 @@ static UILabel *GHReleaseLabel(UIView *container, NSInteger tag) {
         label = [[UILabel alloc] initWithFrame:CGRectZero];
         label.tag = tag;
         label.backgroundColor = [UIColor clearColor];
+        if (GHUsesLegacyLook()) label.highlightedTextColor = [UIColor whiteColor];
         [container addSubview:label];
     }
     return label;
@@ -1134,6 +1290,7 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
 
 // Один и тот же код и меряет высоту (container == nil), и раскладывает вьюхи.
 - (CGFloat)layoutHeaderInView:(UIView *)container width:(CGFloat)width {
+    BOOL legacy = GHUsesLegacyLook();
     CGFloat textWidth = width - kReleaseSidePadding * 2;
     CGFloat y = 18;
 
@@ -1160,7 +1317,7 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
     NSString *name = GHReleaseString(self.releaseInfo, @"name");
     NSString *tag = GHReleaseString(self.releaseInfo, @"tag_name");
     NSString *titleText = GHTextByReplacingEmojiShortcodes(name.length > 0 ? name : (tag.length > 0 ? tag : GHL(@"Релиз")));
-    UIFont *titleFont = [UIFont boldSystemFontOfSize:30];
+    UIFont *titleFont = [UIFont boldSystemFontOfSize:legacy ? 23 : 30];
     CGSize titleSize = [titleText sizeWithFont:titleFont
                              constrainedToSize:CGSizeMake(textWidth, CGFLOAT_MAX)
                                  lineBreakMode:NSLineBreakByWordWrapping];
@@ -1178,7 +1335,8 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
     NSString *badge = [self badgeText];
     UILabel *badgeLabel = container ? GHReleaseLabel(container, kHeaderBadgeLabelTag) : nil;
     if (badge.length > 0) {
-        UIFont *badgeFont = [UIFont systemFontOfSize:16];
+        UIFont *badgeFont = legacy ? [UIFont boldSystemFontOfSize:13] : [UIFont systemFontOfSize:16];
+        CGFloat badgeHeight = legacy ? 25 : 32;
         CGSize badgeSize = [badge sizeWithFont:badgeFont];
         if (badgeLabel) {
             UIColor *color = [self badgeColor];
@@ -1192,9 +1350,9 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
             badgeLabel.layer.masksToBounds = YES;
             badgeLabel.layer.borderWidth = 1.0;
             badgeLabel.layer.borderColor = [color colorWithAlphaComponent:0.45].CGColor;
-            badgeLabel.frame = CGRectMake(kReleaseSidePadding, y, MIN(ceil(badgeSize.width) + 24, textWidth), 32);
+            badgeLabel.frame = CGRectMake(kReleaseSidePadding, y, MIN(ceil(badgeSize.width) + 24, textWidth), badgeHeight);
         }
-        y += 32 + 16;
+        y += badgeHeight + 16;
     } else {
         badgeLabel.hidden = YES;
     }
@@ -1209,12 +1367,13 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
     UILabel *releasedLabel = container ? GHReleaseLabel(container, kHeaderReleasedLabelTag) : nil;
 
     if (authorLogin.length > 0 || dateText.length > 0) {
+        BOOL stackAuthorAndDate = legacy && authorLogin.length > 0 && dateText.length > 0;
         if (container) {
             CGFloat x = kReleaseSidePadding;
             authorAvatar.hidden = authorLogin.length == 0;
             loginLabel.hidden = authorLogin.length == 0;
             if (authorLogin.length > 0) {
-                authorAvatar.frame = CGRectMake(x, y, 28, 28);
+                authorAvatar.frame = CGRectMake(x, y + (stackAuthorAndDate ? 3 : 0), 28, 28);
                 authorAvatar.backgroundColor = GHReactionPillBackgroundColor();
                 NSString *avatarURL = GHReleaseString(author, @"avatar_url");
                 GHReleaseLoadAvatar(authorAvatar, avatarURL.length > 0 ? avatarURL : GHReleaseAvatarURLForLogin(authorLogin));
@@ -1225,18 +1384,18 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
                 loginLabel.text = authorLogin;
                 CGSize loginSize = [authorLogin sizeWithFont:loginLabel.font];
                 CGFloat loginWidth = MIN(ceil(loginSize.width), width - kReleaseSidePadding - x);
-                loginLabel.frame = CGRectMake(x, y + 4, loginWidth, 20);
-                x += loginWidth + 5;
+                loginLabel.frame = CGRectMake(x, y + (stackAuthorAndDate ? 0 : 4), loginWidth, 20);
+                if (!stackAuthorAndDate) x += loginWidth + 5;
             }
 
             releasedLabel.hidden = dateText.length == 0;
-            releasedLabel.font = [UIFont systemFontOfSize:16];
+            releasedLabel.font = [UIFont systemFontOfSize:legacy ? 14 : 16];
             releasedLabel.textColor = GHSecondaryTextColor();
             releasedLabel.lineBreakMode = NSLineBreakByTruncatingTail;
             releasedLabel.text = [NSString stringWithFormat:GHL(@"опубликовал(а) %@"), dateText];
-            releasedLabel.frame = CGRectMake(x, y + 4, MAX(0, width - kReleaseSidePadding - x), 20);
+            releasedLabel.frame = CGRectMake(x, y + (stackAuthorAndDate ? 19 : 4), MAX(0, width - kReleaseSidePadding - x), 20);
         }
-        y += 28 + 18;
+        y += stackAuthorAndDate ? 52 : 46;
     } else if (container) {
         authorAvatar.hidden = YES;
         loginLabel.hidden = YES;
@@ -1263,6 +1422,11 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
 
 - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
     NSString *title = [self titleForSectionKind:[self kindForSection:section]];
+    if (GHUsesLegacyLook()) {
+        UIView *header = GHGroupedSectionHeaderView(title);
+        header.backgroundColor = GHLegacyGroupBackgroundColor();
+        return header;
+    }
     if (title.length == 0) return nil;
 
     CGFloat width = tableView.bounds.size.width;
@@ -1287,6 +1451,7 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
     NSString *title = [self titleForSectionKind:[self kindForSection:section]];
+    if (GHUsesLegacyLook()) return GHGroupedSectionHeaderHeight(title);
     return title.length > 0 ? kReleaseSectionHeaderHeight : 0;
 }
 
@@ -1302,13 +1467,26 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
     return 0;
 }
 
-- (UITableViewCell *)plainCellForTableView:(UITableView *)tableView identifier:(NSString *)identifier {
+- (UITableViewCell *)releaseCellForTableView:(UITableView *)tableView identifier:(NSString *)identifier indexPath:(NSIndexPath *)indexPath {
+    BOOL legacy = GHUsesLegacyLook();
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier];
     if (!cell) {
-        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
+        Class cellClass = legacy ? [GHReleaseCardCell class] : [UITableViewCell class];
+        cell = [[cellClass alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
     }
-    cell.backgroundColor = GHCellBackgroundColor();
-    cell.contentView.backgroundColor = GHCellBackgroundColor();
+    if (legacy) {
+        UIRectCorner corners = 0;
+        if (indexPath.row == 0) corners |= UIRectCornerTopLeft | UIRectCornerTopRight;
+        if (indexPath.row + 1 == [self tableView:tableView numberOfRowsInSection:indexPath.section]) {
+            corners |= UIRectCornerBottomLeft | UIRectCornerBottomRight;
+        }
+        cell.backgroundColor = [UIColor clearColor];
+        cell.contentView.backgroundColor = [UIColor clearColor];
+        [(GHReleaseCardCell *)cell setCardCorners:corners];
+    } else {
+        cell.backgroundColor = GHCellBackgroundColor();
+        cell.contentView.backgroundColor = GHCellBackgroundColor();
+    }
     cell.textLabel.text = nil;
     cell.accessoryType = UITableViewCellAccessoryNone;
     cell.accessoryView = nil;
@@ -1317,25 +1495,26 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     GHReleaseSectionKind kind = [self kindForSection:indexPath.section];
-    CGFloat width = tableView.bounds.size.width;
+    CGFloat width = GHReleaseContentWidth(CGRectGetWidth(tableView.bounds));
+    BOOL legacy = GHUsesLegacyLook();
+    UITableViewCellSelectionStyle selection = legacy ? UITableViewCellSelectionStyleBlue : UITableViewCellSelectionStyleGray;
 
     if (kind == GHReleaseSectionKindHeader) {
-        UITableViewCell *cell = [self plainCellForTableView:tableView identifier:@"ReleaseHeaderCell"];
+        UITableViewCell *cell = [self releaseCellForTableView:tableView identifier:@"ReleaseHeaderCell" indexPath:indexPath];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         [self layoutHeaderInView:cell.contentView width:width];
         return cell;
     }
 
     if (kind == GHReleaseSectionKindNotes) {
-        UITableViewCell *cell = [tableView gh_dequeueCellWithIdentifier:@"NotesCell" forIndexPath:indexPath];
-        cell.backgroundColor = GHCellBackgroundColor();
-        cell.contentView.backgroundColor = GHCellBackgroundColor();
+        UITableViewCell *cell = [self releaseCellForTableView:tableView identifier:@"NotesCell" indexPath:indexPath];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
 
         CGFloat notesHeight = [self notesContentHeight];
+        UILabel *placeholder = GHReleaseLabel(cell.contentView, kNotesPlaceholderTag);
+        placeholder.hidden = self.notesHTMLReady && self.notesWebView != nil;
 
-        if (self.notesHTMLReady && self.notesWebView) {
-            cell.textLabel.text = nil;
+        if (placeholder.hidden) {
             if (self.notesWebView.superview != cell.contentView) {
                 [self.notesWebView removeFromSuperview];
                 [cell.contentView addSubview:self.notesWebView];
@@ -1346,12 +1525,11 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
         } else {
             id bodyValue = self.releaseInfo[@"body"];
             BOOL hasBody = [bodyValue isKindOfClass:[NSString class]] && [(NSString *)bodyValue length] > 0;
-            cell.textLabel.text = hasBody ? GHL(@"Загрузка описания…") : GHL(@"У этого релиза нет описания");
-            cell.textLabel.backgroundColor = [UIColor clearColor];
-            cell.textLabel.textColor = GHSecondaryTextColor();
-            cell.textLabel.numberOfLines = 0;
-            cell.textLabel.font = [UIFont systemFontOfSize:15];
-            cell.textLabel.frame = CGRectMake(kReleaseSidePadding, kNotesVerticalPadding, width - kReleaseSidePadding * 2, notesHeight);
+            placeholder.text = hasBody ? GHL(@"Загрузка описания…") : GHL(@"У этого релиза нет описания");
+            placeholder.textColor = GHSecondaryTextColor();
+            placeholder.numberOfLines = 0;
+            placeholder.font = [UIFont systemFontOfSize:15];
+            placeholder.frame = CGRectMake(kReleaseSidePadding, kNotesVerticalPadding, width - kReleaseSidePadding * 2, notesHeight);
         }
 
         [self layoutReactionButtonsInCell:cell topY:kNotesVerticalPadding + notesHeight];
@@ -1360,18 +1538,20 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
 
     if (kind == GHReleaseSectionKindContributors) {
         if (indexPath.row >= [self visibleContributorCount]) {
-            UITableViewCell *cell = [self plainCellForTableView:tableView identifier:@"ReleaseViewAllCell"];
-            cell.selectionStyle = UITableViewCellSelectionStyleGray;
+            UITableViewCell *cell = [self releaseCellForTableView:tableView identifier:@"ReleaseViewAllCell" indexPath:indexPath];
+            cell.selectionStyle = selection;
 
-            CGFloat hairline = 1.0 / [UIScreen mainScreen].scale;
-            UIView *line = [cell.contentView viewWithTag:kViewAllHairlineTag];
-            if (!line) {
-                line = [[UIView alloc] initWithFrame:CGRectZero];
-                line.tag = kViewAllHairlineTag;
-                [cell.contentView addSubview:line];
+            if (!legacy) {
+                CGFloat hairline = 1.0 / [UIScreen mainScreen].scale;
+                UIView *line = [cell.contentView viewWithTag:kViewAllHairlineTag];
+                if (!line) {
+                    line = [[UIView alloc] initWithFrame:CGRectZero];
+                    line.tag = kViewAllHairlineTag;
+                    [cell.contentView addSubview:line];
+                }
+                line.backgroundColor = GHSeparatorColor();
+                line.frame = CGRectMake(72, 0, width - 72, hairline);
             }
-            line.backgroundColor = GHSeparatorColor();
-            line.frame = CGRectMake(72, 0, width - 72, hairline);
 
             UILabel *title = GHReleaseLabel(cell.contentView, kViewAllTitleTag);
             title.font = [UIFont systemFontOfSize:18];
@@ -1387,8 +1567,8 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
             return cell;
         }
 
-        UITableViewCell *cell = [self plainCellForTableView:tableView identifier:@"ReleaseContributorCell"];
-        cell.selectionStyle = UITableViewCellSelectionStyleGray;
+        UITableViewCell *cell = [self releaseCellForTableView:tableView identifier:@"ReleaseContributorCell" indexPath:indexPath];
+        cell.selectionStyle = selection;
         NSString *login = self.contributors[indexPath.row];
 
         UIImageView *avatar = GHReleaseImageView(cell.contentView, kContributorAvatarTag, 20);
@@ -1406,37 +1586,38 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
     }
 
     if (kind == GHReleaseSectionKindInfo) {
-        UITableViewCell *cell = [self plainCellForTableView:tableView identifier:@"ReleaseInfoCell"];
+        UITableViewCell *cell = [self releaseCellForTableView:tableView identifier:@"ReleaseInfoCell" indexPath:indexPath];
         NSArray *rows = [self infoRows];
         GHReleaseInfoRow row = (GHReleaseInfoRow)[rows[indexPath.row] integerValue];
 
         UIImageView *icon = GHReleaseImageView(cell.contentView, kInfoIconTag, 0);
         icon.contentMode = UIViewContentModeCenter;
-        icon.frame = CGRectMake(kReleaseSidePadding, (kReleaseInfoRowHeight - 24) / 2.0, 24, 24);
+        CGFloat iconSize = legacy ? kLegacyReleaseIconSize : 24;
+        icon.frame = CGRectMake(kReleaseSidePadding, floor((kReleaseInfoRowHeight - iconSize) / 2.0), iconSize, iconSize);
 
         UILabel *label = GHReleaseLabel(cell.contentView, kInfoLabelTag);
-        label.font = [UIFont systemFontOfSize:18];
-        label.textColor = GHSecondaryTextColor();
+        label.font = [UIFont systemFontOfSize:legacy ? 16 : 18];
+        label.textColor = legacy ? GHPrimaryTextColor() : GHSecondaryTextColor();
         label.lineBreakMode = NSLineBreakByTruncatingMiddle;
         label.frame = CGRectMake(56, (kReleaseInfoRowHeight - 24) / 2.0, width - 56 - kReleaseSidePadding, 24);
 
         if (row == GHReleaseInfoRowCommit) {
             NSString *target = GHReleaseString(self.releaseInfo, @"target_commitish");
             BOOL isSHA = [self targetIsCommitSHA];
-            icon.image = isSHA ? [GHIconRenderer commitIconWithColor:GHSecondaryTextColor() size:22]
-                               : [GHIconRenderer branchIconWithColor:GHSecondaryTextColor() size:22];
+            icon.image = GHReleaseIcon(isSHA ? GHReleaseIconCommit : GHReleaseIconBranch);
+            if (legacy && isSHA) label.textColor = GHLegacyAccentColor();
             label.text = (isSHA && target.length > 7) ? [target substringToIndex:7] : target;
-            cell.selectionStyle = isSHA ? UITableViewCellSelectionStyleGray : UITableViewCellSelectionStyleNone;
+            cell.selectionStyle = isSHA ? selection : UITableViewCellSelectionStyleNone;
         } else {
-            icon.image = [GHIconRenderer tagIconWithColor:GHSecondaryTextColor() size:22];
+            icon.image = GHReleaseIcon(GHReleaseIconTag);
             label.text = GHReleaseString(self.releaseInfo, @"tag_name");
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
         }
         return cell;
     }
 
-    UITableViewCell *cell = [self plainCellForTableView:tableView identifier:@"ReleaseAssetCell"];
-    cell.selectionStyle = UITableViewCellSelectionStyleGray;
+    UITableViewCell *cell = [self releaseCellForTableView:tableView identifier:@"ReleaseAssetCell" indexPath:indexPath];
+    cell.selectionStyle = selection;
     [self configureAssetCell:cell atRow:indexPath.row width:width];
     return cell;
 }
@@ -1464,15 +1645,14 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
     GHDownloadItem *item = self.downloadItems[row];
     NSString *pillText = [self pillTextForItem:item];
     BOOL hasPill = pillText.length > 0;
+    BOOL legacy = GHUsesLegacyLook();
     CGFloat rowHeight = hasPill ? kReleaseAssetRowHeight : kReleaseAssetCompactRowHeight;
 
     UIImageView *icon = GHReleaseImageView(cell.contentView, kAssetIconTag, 0);
     icon.contentMode = UIViewContentModeCenter;
-    UIImage *fileIcon = item.isSourceArchive
-        ? [GHIconRenderer codeIconWithColor:GHSecondaryTextColor() size:22]
-        : [GHIconRenderer fileZipIconWithColor:GHSecondaryTextColor() size:24];
-    icon.image = fileIcon;
-    icon.frame = CGRectMake(kReleaseSidePadding, hasPill ? 16 : (rowHeight - 26) / 2.0, 26, 26);
+    icon.image = GHReleaseIcon(item.isSourceArchive ? GHReleaseIconSource : GHReleaseIconAsset);
+    CGFloat iconSize = legacy ? kLegacyReleaseIconSize : 26;
+    icon.frame = CGRectMake(kReleaseSidePadding, hasPill ? 16 : floor((rowHeight - iconSize) / 2.0), iconSize, iconSize);
 
     CGFloat moreSize = 44;
     UIButton *moreButton = (UIButton *)[cell.contentView viewWithTag:kAssetMoreButtonTag];
@@ -1482,13 +1662,18 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
         [moreButton addTarget:self action:@selector(assetMoreButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
         [cell.contentView addSubview:moreButton];
     }
-    [moreButton setImage:[GHIconRenderer moreIconWithColor:GHSecondaryTextColor() size:22] forState:UIControlStateNormal];
-    moreButton.frame = CGRectMake(width - moreSize - 6, hasPill ? 8 : (rowHeight - moreSize) / 2.0, moreSize, moreSize);
+    if (legacy) {
+        GHStyleBarIconButton(moreButton, [GHIconRenderer moreIconWithColor:[UIColor whiteColor] size:18]);
+        moreButton.frame = CGRectMake(width - moreSize - 2, floor((rowHeight - 31) / 2.0), 36, 31);
+    } else {
+        [moreButton setImage:[GHIconRenderer moreIconWithColor:GHSecondaryTextColor() size:22] forState:UIControlStateNormal];
+        moreButton.frame = CGRectMake(width - moreSize - 6, hasPill ? 8 : (rowHeight - moreSize) / 2.0, moreSize, moreSize);
+    }
 
     CGFloat textX = 56;
     CGFloat textWidth = width - textX - moreSize - 10;
     UILabel *nameLabel = GHReleaseLabel(cell.contentView, kAssetNameTag);
-    nameLabel.font = [UIFont systemFontOfSize:17];
+    nameLabel.font = legacy ? [UIFont boldSystemFontOfSize:16] : [UIFont systemFontOfSize:17];
     nameLabel.textColor = GHPrimaryTextColor();
     nameLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
     nameLabel.text = item.displayName;
@@ -1499,7 +1684,7 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
         pill = [[UIView alloc] initWithFrame:CGRectZero];
         pill.tag = kAssetPillTag;
         pill.userInteractionEnabled = NO;
-        pill.layer.cornerRadius = 12;
+        pill.layer.cornerRadius = legacy ? 6 : 12;
         pill.layer.masksToBounds = YES;
         [cell.contentView addSubview:pill];
     }
@@ -1507,22 +1692,29 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
     if (!hasPill) return;
 
     pill.backgroundColor = GHReactionPillBackgroundColor();
+    if (legacy) {
+        pill.layer.borderWidth = 1;
+        pill.layer.borderColor = GHReactionPillBorderColor().CGColor;
+    }
     UIColor *pillTextColor = item.state == GHDownloadStateSaved ? GHReleaseBadgeLatestColor()
                            : (item.state == GHDownloadStateFailed ? [UIColor colorWithRed:0.85 green:0.25 blue:0.22 alpha:1.0]
                                                                   : GHSecondaryTextColor());
 
-    UIImageView *pillIcon = GHReleaseImageView(pill, kAssetPillIconTag, 0);
-    pillIcon.contentMode = UIViewContentModeCenter;
-    pillIcon.image = [GHIconRenderer fileZipIconWithColor:pillTextColor size:13];
-    pillIcon.frame = CGRectMake(9, 5, 14, 14);
+    if (!legacy) {
+        UIImageView *pillIcon = GHReleaseImageView(pill, kAssetPillIconTag, 0);
+        pillIcon.contentMode = UIViewContentModeCenter;
+        pillIcon.image = [GHIconRenderer fileZipIconWithColor:pillTextColor size:13];
+        pillIcon.frame = CGRectMake(9, 5, 14, 14);
+    }
 
     UILabel *pillLabel = GHReleaseLabel(pill, kAssetPillLabelTag);
-    pillLabel.font = [UIFont systemFontOfSize:14];
+    pillLabel.font = legacy ? [UIFont boldSystemFontOfSize:12] : [UIFont systemFontOfSize:14];
     pillLabel.textColor = pillTextColor;
     pillLabel.text = pillText;
     CGSize pillTextSize = [pillText sizeWithFont:pillLabel.font];
-    CGFloat pillWidth = MIN(ceil(pillTextSize.width) + 9 + 14 + 6 + 10, textWidth);
-    pillLabel.frame = CGRectMake(9 + 14 + 6, 3, pillWidth - (9 + 14 + 6) - 10, 18);
+    CGFloat inset = legacy ? 9 : 29;
+    CGFloat pillWidth = MIN(ceil(pillTextSize.width) + inset + 10, textWidth);
+    pillLabel.frame = CGRectMake(inset, 3, MAX(0, pillWidth - inset - 10), 18);
     pill.frame = CGRectMake(textX, 48, pillWidth, 24);
 }
 
@@ -1532,7 +1724,7 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
     if (section < 0 || row == NSNotFound) return;
     NSIndexPath *indexPath = [NSIndexPath indexPathForRow:row inSection:section];
     UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:indexPath];
-    if (cell) [self configureAssetCell:cell atRow:row width:self.tableView.bounds.size.width];
+    if (cell) [self configureAssetCell:cell atRow:row width:GHReleaseContentWidth(CGRectGetWidth(self.tableView.bounds))];
 }
 
 - (void)reloadAssetRowForItem:(GHDownloadItem *)item {
@@ -1552,7 +1744,7 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
     BOOL hasBody = [bodyValue isKindOfClass:[NSString class]] && [(NSString *)bodyValue length] > 0;
     NSString *placeholder = hasBody ? GHL(@"Загрузка описания…") : GHL(@"У этого релиза нет описания");
 
-    CGFloat width = self.tableView.bounds.size.width - kReleaseSidePadding * 2;
+    CGFloat width = GHReleaseContentWidth(CGRectGetWidth(self.tableView.bounds)) - kReleaseSidePadding * 2;
     CGSize size = [placeholder sizeWithFont:[UIFont systemFontOfSize:15]
                            constrainedToSize:CGSizeMake(width, CGFLOAT_MAX)
                                lineBreakMode:NSLineBreakByWordWrapping];
@@ -1562,7 +1754,7 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     switch ([self kindForSection:indexPath.section]) {
         case GHReleaseSectionKindHeader:
-            return [self layoutHeaderInView:nil width:tableView.bounds.size.width];
+            return [self layoutHeaderInView:nil width:GHReleaseContentWidth(CGRectGetWidth(tableView.bounds))];
         case GHReleaseSectionKindNotes:
             return (kNotesVerticalPadding * 2) + [self notesContentHeight] + kReactionsRowHeight;
         case GHReleaseSectionKindContributors:

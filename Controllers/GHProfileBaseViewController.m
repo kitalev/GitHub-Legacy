@@ -142,8 +142,7 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
 #pragma mark - Theme & header
 
 - (void)applyTheme {
-    self.tableView.backgroundView = nil;
-    self.tableView.backgroundColor = GHGroupedBackgroundColor();
+    GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
     [self.headerView applyTheme];
@@ -396,14 +395,38 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 }
 
 - (UIImage *)activityIconForKind:(NSString *)kind {
-    UIColor *color = GHSecondaryTextColor();
-    if ([kind isEqualToString:@"commit"]) return [GHIconRenderer commitIconWithColor:color size:20];
-    if ([kind isEqualToString:@"repo"]) return [GHIconRenderer repoIconWithColor:color size:20];
-    if ([kind isEqualToString:@"pull"]) return [GHIconRenderer pullRequestIconWithColor:color size:20];
-    if ([kind isEqualToString:@"issue"]) return [GHIconRenderer issueOpenIconWithColor:color size:20];
-    if ([kind isEqualToString:@"review"]) return [GHIconRenderer commentIconWithColor:color size:20];
-    if ([kind isEqualToString:@"private"]) return [GHIconRenderer keyIconWithColor:color size:20];
-    return [GHIconRenderer calendarIconWithColor:color size:20];
+    BOOL legacy = GHUsesLegacyLook();
+    NSString *key = legacy ? [@"profile-activity-" stringByAppendingString:kind ?: @"none"] : nil;
+    return [GHIconRenderer cachedImageForKey:key drawing:^UIImage *{
+        UIColor *color = legacy ? [UIColor whiteColor] : GHSecondaryTextColor();
+        CGFloat size = legacy ? 16 : 20;
+        UIImage *glyph;
+        NSString *tileColor;
+        if ([kind isEqualToString:@"commit"]) {
+            glyph = [GHIconRenderer commitIconWithColor:color size:size];
+            tileColor = @"526E95";
+        } else if ([kind isEqualToString:@"repo"]) {
+            glyph = [GHIconRenderer repoIconWithColor:color size:size];
+            tileColor = @"545C66";
+        } else if ([kind isEqualToString:@"pull"]) {
+            glyph = [GHIconRenderer pullRequestIconWithColor:color size:size];
+            tileColor = @"69518D";
+        } else if ([kind isEqualToString:@"issue"]) {
+            glyph = [GHIconRenderer issueOpenIconWithColor:color size:size];
+            tileColor = @"8F602F";
+        } else if ([kind isEqualToString:@"review"]) {
+            glyph = [GHIconRenderer commentIconWithColor:color size:size];
+            tileColor = @"447680";
+        } else if ([kind isEqualToString:@"private"]) {
+            glyph = [GHIconRenderer keyIconWithColor:color size:size];
+            tileColor = @"806238";
+        } else {
+            glyph = [GHIconRenderer calendarIconWithColor:color size:size];
+            tileColor = @"487253";
+        }
+        return legacy ? [GHIconRenderer tileWithIcon:glyph backgroundColor:[GHIconRenderer colorFromHexString:tileColor] size:26]
+                      : glyph;
+    }];
 }
 
 - (void)viewDidLayoutSubviews {
@@ -629,32 +652,40 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     return [self kindOfSection:section] == GHProfileSectionPinned;
 }
 
-- (UIView *)titledSectionHeaderWithTitle:(NSString *)title subtitle:(NSString *)subtitle {
+- (UIView *)titledSectionHeaderWithTitle:(NSString *)title subtitle:(NSString *)subtitle icon:(UIImage *)icon {
     CGFloat height = subtitle.length > 0 ? 58 : 40;
     UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, height)];
     container.backgroundColor = [UIColor clearColor];
     container.autoresizingMask = UIViewAutoresizingFlexibleWidth;
 
-    UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(16, 10, container.bounds.size.width - 32, 24)];
+    CGFloat textX = 16.0;
+    if (icon) {
+        UIImageView *imageView = [[UIImageView alloc] initWithImage:icon];
+        imageView.frame = CGRectMake(16, floor((height - icon.size.height) / 2.0), icon.size.width, icon.size.height);
+        [container addSubview:imageView];
+        textX += icon.size.width + 8;
+    }
+    CGFloat textWidth = MAX(0, container.bounds.size.width - textX - 16);
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(textX, 10, textWidth, 24)];
     label.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     label.backgroundColor = [UIColor clearColor];
     label.font = [UIFont boldSystemFontOfSize:18];
     label.adjustsFontSizeToFitWidth = YES;
     label.textColor = GHPrimaryTextColor();
     label.text = title;
-    if (GHUsesLegacyLook()) GHApplyEngravedText(label, NO);
+    if (icon) GHApplyEngravedText(label, YES);
     [container addSubview:label];
 
     if (subtitle.length > 0) {
-        UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(16, 34, container.bounds.size.width - 32, 18)];
+        UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(textX, 34, textWidth, 18)];
         sub.autoresizingMask = UIViewAutoresizingFlexibleWidth;
         sub.backgroundColor = [UIColor clearColor];
         sub.font = [UIFont systemFontOfSize:14];
         sub.textColor = GHSecondaryTextColor();
         sub.text = subtitle;
-        if (GHUsesLegacyLook()) {
+        if (icon) {
             GHApplyEngravedText(sub, NO);
-            sub.font = [UIFont systemFontOfSize:14];
+            sub.font = [UIFont boldSystemFontOfSize:13];
         }
         [container addSubview:sub];
     }
@@ -706,11 +737,13 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
         case GHProfileSectionGraph: {
             NSString *count = GHProfileCount(self.contributionTotal, @"contribution", @"contributions", @"вклад", @"вклада", @"вкладов");
             NSString *title = [NSString stringWithFormat:(GHProfileRussian() ? @"%@ за последний год" : @"%@ in the last year"), count];
-            return [self titledSectionHeaderWithTitle:title subtitle:nil];
+            return [self titledSectionHeaderWithTitle:title subtitle:nil
+                                                icon:GHUsesLegacyLook() ? [self activityIconForKind:@"calendar"] : nil];
         }
         case GHProfileSectionActivity:
             return [self titledSectionHeaderWithTitle:(GHProfileRussian() ? @"Активность" : @"Contribution activity")
-                                             subtitle:[self activityMonthTitle]];
+                                             subtitle:[self activityMonthTitle]
+                                                 icon:GHUsesLegacyLook() ? [self activityIconForKind:@"commit"] : nil];
         default:
             return GHGroupedSectionHeaderView(nil);
     }
@@ -783,6 +816,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
         return cell;
     }
     if (kind == GHProfileSectionActivity) {
+        BOOL legacy = GHUsesLegacyLook();
         UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:kGHProfileActivityCellID];
         if (!cell) {
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:kGHProfileActivityCellID];
@@ -795,7 +829,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
         BOOL isRepo = item[@"repo"] != nil;
         cell.backgroundColor = GHCellBackgroundColor();
         cell.textLabel.font = isRepo ? [UIFont systemFontOfSize:15] : [UIFont boldSystemFontOfSize:15];
-        cell.textLabel.textColor = isRepo ? GHAccentColor() : GHPrimaryTextColor();
+        cell.textLabel.textColor = isRepo ? (legacy ? GHLegacyAccentColor() : GHAccentColor()) : GHPrimaryTextColor();
         cell.textLabel.text = item[@"text"];
         cell.detailTextLabel.font = [UIFont systemFontOfSize:14];
         cell.detailTextLabel.textColor = GHSecondaryTextColor();

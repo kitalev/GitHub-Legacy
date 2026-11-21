@@ -43,6 +43,7 @@ BOOL GHUsesLegacyLook(void);
 UIColor *GHLegacyAccentColor(void);
 // A navigation bar icon button: on iOS 3-6 drawn like a bordered bar button of the current bar.
 void GHStyleBarIconButton(UIButton *button, UIImage *icon);
+void GHStyleSettingsButton(UIButton *button);
 // A round glossy badge with the icon on it, for screen headers on iOS 3-6.
 UIImage *GHGlossyDiscImage(UIImage *icon, CGFloat diameter);
 // iOS 3-6 grouped-screen pieces: background, text engraved into it, and a bordered card.
@@ -53,7 +54,7 @@ void GHStyleLegacyCard(UIView *card);
 // the pale secondary grey so it stays readable on the pinstripe background.
 void GHEngraveTextInView(UIView *view);
 // Grouped tables: pinstripes and engraved section titles on iOS 3-6, the usual look elsewhere.
-UIColor *GHGroupedBackgroundColor(void);
+void GHApplyGroupedTableBackground(UITableView *tableView);
 // An empty list: one tall row with a large pale icon and a caption, centred in the table.
 // Pass a nil icon for transient states such as "Loading…".
 void GHConfigureEmptyStateCell(UITableViewCell *cell, UIImage *icon, NSString *text);

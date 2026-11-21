@@ -787,7 +787,7 @@ static UIView *GHWebLoginMakeCard(void) {
 - (void)applyLegacyTheme {
     BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
     UIColor *accent = GHLegacyAccentColor();
-    UIColor *background = dark ? GHBackgroundColor() : [UIColor groupTableViewBackgroundColor];
+    UIColor *background = GHLegacyGroupBackgroundColor();
     self.view.backgroundColor = background;
     self.scrollView.backgroundColor = background;
 

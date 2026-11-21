@@ -301,9 +301,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 }
 
 - (void)applyTheme {
-    self.tableView.backgroundColor = GHGroupedBackgroundColor();
-
-    self.tableView.backgroundView = nil;
+    GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
 
     if (self.readmeHTMLReady && self.readmeWebView) {

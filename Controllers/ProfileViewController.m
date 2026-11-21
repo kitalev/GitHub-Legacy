@@ -60,7 +60,7 @@
 }
 
 - (void)applyTheme {
-    GHStyleBarIconButton(self.settingsButton, [GHIconRenderer gearIconWithColor:GHSettingsIconColor() size:GHUsesLegacyLook() ? 20 : 22]);
+    GHStyleSettingsButton(self.settingsButton);
     [super applyTheme];
     if (![self showsProfileContent]) [self showSignedOutPlaceholder];
 }
