@@ -94,7 +94,7 @@ You'll also need:
 
 - a Clang toolchain targeting iOS (e.g. `$THEOS/toolchain/linux/iphone/bin`);
 - `iPhoneOS9.3.sdk` under `$THEOS/sdks/` — the Makefile builds against it and derives an `armv6`-capable copy from it automatically;
-- `plistutil` (`sudo apt install libplist-utils`) to convert `Info.plist` to binary and set the `.ipa` bundle ID.
+- Python 3 to prepare the binary `Info.plist` for each package.
 
 `MinimumOSVersion` in `Info.plist` restricts the app to iOS 3.0+ at runtime.
 
@@ -107,12 +107,14 @@ make package FINALPACKAGE=1
 make clean
 make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
 
-# .ipa (regular app, sideloadable) — written to GitHubLegacy.ipa in the project root
+# .ipa (regular app, sideloadable)
 make clean
 make ipa FINALPACKAGE=1 PACKAGE_FORMAT=ipa
 ```
 
 Built `.deb` packages land in `packages/`.
+The rootful `.deb` selects its Home Screen icon during installation.
+The IPA build writes `GitHubLegacy-iOS3-6.ipa` with the glossy icon and `GitHubLegacy.ipa` with the flat icon for iOS 7 and newer. Both use the same bundle ID for in-place updates.
 
 ## Uninstall
 

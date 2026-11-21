@@ -94,7 +94,7 @@ export THEOS=/opt/theos
 
 - Clang-toolchain с таргетингом на iOS (например, `$THEOS/toolchain/linux/iphone/bin`);
 - `iPhoneOS9.3.sdk` в `$THEOS/sdks/` — Makefile собирает с ним и сам делает из него копию с поддержкой `armv6`;
-- `plistutil` (`sudo apt install libplist-utils`) — для перевода `Info.plist` в бинарный формат и смены идентификатора `.ipa`.
+- Python 3 для подготовки бинарного `Info.plist` для каждого пакета.
 
 `MinimumOSVersion` в `Info.plist` ограничивает приложение устройствами с iOS 3.0+ во время выполнения.
 
@@ -107,12 +107,14 @@ make package FINALPACKAGE=1
 make clean
 make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
 
-# .ipa (обычное приложение для сайдлоада) — появится как GitHubLegacy.ipa в корне проекта
+# .ipa (обычное приложение для сайдлоада)
 make clean
 make ipa FINALPACKAGE=1 PACKAGE_FORMAT=ipa
 ```
 
 Готовые `.deb` появятся в `packages/`.
+Rootful-пакет `.deb` выбирает иконку домашнего экрана при установке.
+Сборка IPA создаёт `GitHubLegacy-iOS3-6.ipa` с глянцевой иконкой и `GitHubLegacy.ipa` с плоской иконкой для iOS 7 и новее. У обеих сборок один идентификатор приложения, поэтому их можно ставить поверх предыдущей версии IPA.
 
 ## Удаление
 

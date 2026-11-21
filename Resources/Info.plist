@@ -40,10 +40,6 @@
 		<string>Icon@2x.png</string>
 		<string>Icon-72.png</string>
 		<string>Icon-72@2x.png</string>
-		<string>Icon-76.png</string>
-		<string>Icon-76@2x.png</string>
-		<string>Icon-60@2x.png</string>
-		<string>Icon-60@3x.png</string>
 	</array>
 	<key>CFBundleIcons</key>
 	<dict>
@@ -53,8 +49,6 @@
 			<array>
 				<string>Icon.png</string>
 				<string>Icon@2x.png</string>
-				<string>Icon-60@2x.png</string>
-				<string>Icon-60@3x.png</string>
 			</array>
 			<key>UIPrerenderedIcon</key>
 			<true/>
@@ -66,12 +60,8 @@
 		<dict>
 			<key>CFBundleIconFiles</key>
 			<array>
-				<string>Icon.png</string>
-				<string>Icon@2x.png</string>
 				<string>Icon-72.png</string>
 				<string>Icon-72@2x.png</string>
-				<string>Icon-76.png</string>
-				<string>Icon-76@2x.png</string>
 			</array>
 			<key>UIPrerenderedIcon</key>
 			<true/>

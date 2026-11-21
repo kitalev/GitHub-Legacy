@@ -137,14 +137,15 @@ after-install::
 
 STAGED_APP  = $(THEOS_STAGING_DIR)/Applications/$(APPLICATION_NAME).app
 STAGED_INFO = $(STAGED_APP)/Info.plist
+PACKAGE_PLIST = python3 "$(CURDIR)/scripts/package-plist.py"
 
 after-stage::
-	@if command -v plistutil >/dev/null 2>&1; then \
-		plistutil -i "$(STAGED_INFO)" -o "$(STAGED_INFO).bin" >/dev/null 2>&1 && \
-		mv -f "$(STAGED_INFO).bin" "$(STAGED_INFO)" && echo "[*] Info.plist -> binary"; \
-	else \
-		echo "[!] plistutil not found: sudo apt install libplist-utils"; \
-	fi
+ifeq ($(THEOS_PACKAGE_SCHEME),rootless)
+	@$(PACKAGE_PLIST) modern "$(STAGED_INFO)" "$(STAGED_INFO)"
+else
+	@$(PACKAGE_PLIST) modern "$(STAGED_INFO)" "$(STAGED_APP)/Info-Modern.plist"
+	@$(PACKAGE_PLIST) legacy "$(STAGED_INFO)" "$(STAGED_INFO)"
+endif
 	@find "$(THEOS_STAGING_DIR)" \( -name '.DS_Store' -o -name '._*' -o -name 'Thumbs.db' \) -delete 2>/dev/null || true
 	@chmod -R go-w "$(STAGED_APP)"
 
@@ -159,16 +160,23 @@ endif
 
 IPA_APP = .theos/ipa/Payload/$(APPLICATION_NAME).app
 IPA_BUNDLE_ID = com.githublegacy.ipa
+IPA_OUTPUT_DIR ?= $(CURDIR)
 
-ipa: package
+.PHONY: ipa
+ipa: stage
 	@rm -rf .theos/ipa && mkdir -p .theos/ipa/Payload
 	@cp -a "$(STAGED_APP)" .theos/ipa/Payload/
 # Separate bundle ID: installd refuses an IPA that shares its ID with the deb's
 # /Applications copy ("system app upgrade is missing upgrade entitlement").
-	@plistutil -i "$(IPA_APP)/Info.plist" -o "$(IPA_APP)/Info.xml" -f xml
-	@sed -i 's|<string>com.githublegacy.app</string>|<string>$(IPA_BUNDLE_ID)</string>|' "$(IPA_APP)/Info.xml"
-	@plistutil -i "$(IPA_APP)/Info.xml" -o "$(IPA_APP)/Info.plist" -f bin && rm -f "$(IPA_APP)/Info.xml"
+	@$(PACKAGE_PLIST) modern "$(STAGED_INFO)" "$(IPA_APP)/Info.plist" --bundle-id "$(IPA_BUNDLE_ID)"
+	@rm -f "$(IPA_APP)/Info-Modern.plist"
 	@$(TARGET_CODESIGN) -S "$(IPA_APP)/$(APPLICATION_NAME)"
-	@rm -f "$(CURDIR)/$(APPLICATION_NAME).ipa"
-	@cd .theos/ipa && zip -qr9 -X "$(CURDIR)/$(APPLICATION_NAME).ipa" Payload -x "*.DS_Store" "*__MACOSX*"
-	@echo "[*] IPA: $(CURDIR)/$(APPLICATION_NAME).ipa"
+	@mkdir -p "$(IPA_OUTPUT_DIR)"
+	@rm -f "$(IPA_OUTPUT_DIR)/$(APPLICATION_NAME).ipa" "$(IPA_OUTPUT_DIR)/$(APPLICATION_NAME)-iOS3-6.ipa"
+	@cd .theos/ipa && zip -qr9 -X "$(abspath $(IPA_OUTPUT_DIR))/$(APPLICATION_NAME).ipa" Payload -x "*.DS_Store" "*__MACOSX*" "*/Icon.png" "*/Icon@2x.png" "*/Icon-72*.png"
+	@echo "[*] iOS 7+: $(IPA_OUTPUT_DIR)/$(APPLICATION_NAME).ipa"
+ifneq ($(filter armv6 armv7,$(ARCHS)),)
+	@$(PACKAGE_PLIST) legacy "$(CURDIR)/Resources/Info.plist" "$(IPA_APP)/Info.plist" --bundle-id "$(IPA_BUNDLE_ID)"
+	@cd .theos/ipa && zip -qr9 -X "$(abspath $(IPA_OUTPUT_DIR))/$(APPLICATION_NAME)-iOS3-6.ipa" Payload -x "*.DS_Store" "*__MACOSX*" "*/Icon-60*.png" "*/Icon-76*.png"
+	@echo "[*] iOS 3-6: $(IPA_OUTPUT_DIR)/$(APPLICATION_NAME)-iOS3-6.ipa"
+endif
