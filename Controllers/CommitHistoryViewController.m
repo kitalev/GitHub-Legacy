@@ -120,6 +120,7 @@ static const NSInteger kCommitsPerPage = 30;
 @property (nonatomic, assign) NSUInteger loadGeneration;
 @property (nonatomic, assign) BOOL comparisonLoaded;
 @property (nonatomic, assign) NSUInteger comparisonCommitCount;
+@property (nonatomic, copy) NSArray *comparisonFiles;
 @end
 
 @implementation CommitHistoryViewController
@@ -265,6 +266,7 @@ static const NSInteger kCommitsPerPage = 30;
         self.comparisonLoaded = YES;
         id total = response[@"total_commits"];
         self.comparisonCommitCount = [total isKindOfClass:[NSNumber class]] ? [total unsignedIntegerValue] : 0;
+        self.comparisonFiles = [response[@"files"] isKindOfClass:[NSArray class]] ? response[@"files"] : nil;
     }
     id commits = response[@"commits"];
     return [commits isKindOfClass:[NSArray class]] ? commits : @[];
@@ -275,12 +277,25 @@ static const NSInteger kCommitsPerPage = 30;
     return page.count > 0 && self.commits.count < self.comparisonCommitCount;
 }
 
+- (void)updateFilesButton {
+    self.navigationItem.rightBarButtonItem = self.comparisonFiles
+        ? [[UIBarButtonItem alloc] initWithTitle:GHL(@"Файлы") style:UIBarButtonItemStylePlain target:self action:@selector(openComparisonFiles)]
+        : [[UIBarButtonItem alloc] initWithCustomView:self.spinner];
+}
+
+- (void)openComparisonFiles {
+    CommitDetailViewController *detail = [[CommitDetailViewController alloc] init];
+    detail.comparisonFiles = self.comparisonFiles;
+    [self.navigationController pushViewController:detail animated:YES];
+}
+
 - (void)loadCommits {
     NSUInteger generation = ++self.loadGeneration;
     self.nextPage = 1;
     self.hasMoreCommits = NO;
     self.loadingMore = NO;
     self.loadMoreFailed = NO;
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:self.spinner];
     [self.spinner startAnimating];
 
     __weak typeof(self) weakSelf = self;
@@ -291,6 +306,7 @@ static const NSInteger kCommitsPerPage = 30;
         if (GHPullToRefreshAvailable()) { [strongSelf.refreshControl endRefreshing]; } else { [strongSelf.gh_legacyRefreshControl endRefreshing]; }
 
         if (error) {
+            [strongSelf updateFilesButton];
             UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Ошибка")
                                                              message:error.localizedDescription
                                                             delegate:nil
@@ -302,6 +318,7 @@ static const NSInteger kCommitsPerPage = 30;
 
         [strongSelf.commits removeAllObjects];
         NSArray *page = [strongSelf commitsFromResponse:jsonObject firstPage:YES];
+        [strongSelf updateFilesButton];
         [strongSelf.commits addObjectsFromArray:page];
         strongSelf.hasMoreCommits = [strongSelf hasMoreAfterCommitPage:page];
         strongSelf.nextPage = 2;

@@ -23,6 +23,9 @@ static CGFloat GHExploreHeaderBlockHeight(void) {
 @property (nonatomic, strong) UILabel *captionLabel;
 @property (nonatomic, strong) UILabel *dateLabel;
 @property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UILabel *repoLabel;
+@property (nonatomic, strong) UIButton *profileLink;
+@property (nonatomic, strong) UIButton *repoLink;
 @end
 
 @implementation GHExploreFeedCell
@@ -61,6 +64,17 @@ static CGFloat GHExploreHeaderBlockHeight(void) {
         self.titleLabel.numberOfLines = 1;
         self.titleLabel.backgroundColor = [UIColor clearColor];
         [self.contentView addSubview:self.titleLabel];
+
+        self.repoLabel = [[UILabel alloc] init];
+        self.repoLabel.font = [UIFont boldSystemFontOfSize:13];
+        self.repoLabel.backgroundColor = [UIColor clearColor];
+        [self.contentView addSubview:self.repoLabel];
+        self.profileLink = [UIButton buttonWithType:UIButtonTypeCustom];
+        [self.profileLink addTarget:self action:@selector(profileTapped) forControlEvents:UIControlEventTouchUpInside];
+        [self.contentView addSubview:self.profileLink];
+        self.repoLink = [UIButton buttonWithType:UIButtonTypeCustom];
+        [self.repoLink addTarget:self action:@selector(repoTapped) forControlEvents:UIControlEventTouchUpInside];
+        [self.contentView addSubview:self.repoLink];
     }
     return self;
 }
@@ -68,7 +82,7 @@ static CGFloat GHExploreHeaderBlockHeight(void) {
 + (CGFloat)heightForEntryWithRepo:(NSDictionary *)repo release:(NSDictionary *)release width:(CGFloat)width {
     CGFloat height = kMargin;
     height += GHExploreHeaderBlockHeight() + kSectionSpacing;
-    height += kTitleRowHeight;
+    height += kTitleRowHeight * 2;
     height += kMargin;
     return height;
 }
@@ -86,7 +100,10 @@ static CGFloat GHExploreHeaderBlockHeight(void) {
     NSString *releaseTitle = releaseName.length > 0 ? releaseName : (tagName ?: GHL(@"новый релиз"));
 
     self.usernameLabel.text = ownerLogin;
-    self.usernameLabel.textColor = GHPrimaryTextColor();
+    UIColor *link = GHUsesLegacyLook() ? GHLegacyAccentColor() : GHAccentColor();
+    self.usernameLabel.textColor = ownerLogin.length > 0 ? link : GHPrimaryTextColor();
+    self.profileLink.hidden = ownerLogin.length == 0;
+    self.profileLink.accessibilityLabel = ownerLogin;
 
     self.captionLabel.text = GHL(@"опубликовал релиз");
     self.captionLabel.textColor = GHSecondaryTextColor();
@@ -94,8 +111,11 @@ static CGFloat GHExploreHeaderBlockHeight(void) {
     self.dateLabel.text = relativeDate;
     self.dateLabel.textColor = GHSecondaryTextColor();
 
-    self.titleLabel.text = [NSString stringWithFormat:@"%@ · %@", repoName.length > 0 ? repoName : @"?",
-                            GHTextByReplacingEmojiShortcodes(releaseTitle)];
+    self.repoLabel.text = repoName;
+    self.repoLabel.textColor = link;
+    self.repoLink.hidden = repoName.length == 0;
+    self.repoLink.accessibilityLabel = repoName;
+    self.titleLabel.text = GHTextByReplacingEmojiShortcodes(releaseTitle);
     self.titleLabel.textColor = GHPrimaryTextColor();
 
     [[GHAvatarLoader sharedLoader] loadAvatarWithURLString:avatarURL intoImageView:self.avatarView];
@@ -124,7 +144,16 @@ static CGFloat GHExploreHeaderBlockHeight(void) {
     self.captionLabel.frame = CGRectMake(headerX, captionY, width - headerX - kMargin, kCaptionRowHeight);
 
     CGFloat titleY = kMargin + headerBlockHeight + kSectionSpacing;
-    self.titleLabel.frame = CGRectMake(kMargin, titleY, contentWidth, kTitleRowHeight);
+    self.repoLabel.frame = CGRectMake(kMargin, titleY, contentWidth, kTitleRowHeight);
+    self.titleLabel.frame = CGRectMake(kMargin, titleY + kTitleRowHeight, contentWidth, kTitleRowHeight);
+
+    CGFloat nameWidth = MIN(self.usernameLabel.frame.size.width, ceil([self.usernameLabel.text sizeWithFont:self.usernameLabel.font].width));
+    self.profileLink.frame = CGRectMake(kMargin, kMargin - 4, headerX - kMargin + nameWidth + 6, headerBlockHeight + 8);
+    CGFloat repoWidth = MIN(contentWidth, ceil([self.repoLabel.text sizeWithFont:self.repoLabel.font].width) + 8);
+    self.repoLink.frame = CGRectMake(kMargin, titleY, repoWidth, kTitleRowHeight);
 }
+
+- (void)profileTapped { if (self.onProfileTapped) self.onProfileTapped(); }
+- (void)repoTapped { if (self.onRepoTapped) self.onRepoTapped(); }
 
 @end

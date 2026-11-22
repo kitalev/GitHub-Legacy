@@ -11,8 +11,8 @@ static const CGFloat kGHProfileRowHeight = 24;
 static const CGFloat kGHProfileRowSpacing = 6;
 static const CGFloat kGHProfileIconSize = 16;
 
-static BOOL GHProfileUsesLightCard(void) {
-    return GHUsesLegacyLook() && ![GHThemeManager sharedManager].darkModeEnabled;
+static BOOL GHProfileUsesCard(void) {
+    return GHUsesLegacyLook();
 }
 
 typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
@@ -107,14 +107,7 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
 
         _profileCard = [[UIView alloc] init];
         _profileCard.userInteractionEnabled = NO;
-        _profileCard.layer.cornerRadius = 9;
-        _profileCard.layer.borderWidth = 1;
-        _profileCard.layer.masksToBounds = YES;
         _identityPlate = [CAGradientLayer layer];
-        _identityPlate.colors = @[(__bridge id)[UIColor whiteColor].CGColor,
-                                  (__bridge id)[UIColor colorWithRed:0.87 green:0.90 blue:0.93 alpha:1].CGColor,
-                                  (__bridge id)[UIColor colorWithRed:0.65 green:0.69 blue:0.75 alpha:1].CGColor];
-        _identityPlate.locations = @[@0, @0.988, @1];
         [_profileCard.layer addSublayer:_identityPlate];
         [self addSubview:_profileCard];
 
@@ -460,7 +453,7 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
 }
 
 - (void)styleInfoRow:(GHProfileInfoRow *)row {
-    BOOL card = GHProfileUsesLightCard();
+    BOOL card = GHProfileUsesCard();
     UIColor *iconColor = card ? [UIColor whiteColor] : GHSecondaryTextColor();
     switch (row.iconKind) {
         case GHProfileInfoIconOrganization:
@@ -482,7 +475,7 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
         row.iconView.image = [GHIconRenderer tileWithIcon:row.iconView.image backgroundColor:plate size:22];
     }
     row.topRule.hidden = !card;
-    row.topRule.backgroundColor = [UIColor colorWithRed:0.81 green:0.83 blue:0.87 alpha:1];
+    row.topRule.backgroundColor = GHSeparatorColor();
     row.chevron.hidden = !card || !isLink;
     if (!row.chevron.hidden) {
         row.chevron.image = [GHIconRenderer disclosureChevronWithColor:GHLegacyAccentColor() size:CGSizeMake(12, 20)];
@@ -519,10 +512,9 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
 #pragma mark - Theme
 
 - (void)applyTheme {
-    BOOL card = GHProfileUsesLightCard();
+    BOOL card = GHProfileUsesCard();
     self.profileCard.hidden = !card;
-    self.profileCard.backgroundColor = [UIColor colorWithWhite:0.98 alpha:1];
-    self.profileCard.layer.borderColor = [UIColor colorWithRed:0.62 green:0.66 blue:0.72 alpha:1].CGColor;
+    if (card) GHStyleLegacyIdentityCard(self.profileCard, self.identityPlate);
     self.avatarView.layer.cornerRadius = card ? 10 : kGHProfileAvatarSize / 2;
     self.avatarView.layer.borderWidth = card ? 1 : 0;
     self.avatarView.layer.borderColor = [UIColor colorWithWhite:0 alpha:0.24].CGColor;
@@ -560,22 +552,24 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
 }
 
 - (CGFloat)layoutForWidth:(CGFloat)width apply:(BOOL)apply {
-    BOOL card = GHProfileUsesLightCard();
-    CGFloat contentWidth = MAX(width - kGHProfilePadding * 2, 100);
-    CGFloat y = kGHProfilePadding + 4;
+    BOOL card = GHProfileUsesCard();
+    CGFloat inset = GHLegacyGroupedInset(width);
+    CGFloat padding = card ? inset + 8 : kGHProfilePadding;
+    CGFloat contentWidth = MAX(width - padding * 2, 100);
+    CGFloat y = padding + 4;
 
-    CGFloat textX = kGHProfilePadding + kGHProfileAvatarSize + 16;
-    CGFloat textWidth = MAX(width - textX - kGHProfilePadding, 60);
+    CGFloat textX = padding + kGHProfileAvatarSize + 16;
+    CGFloat textWidth = MAX(width - textX - padding, 60);
     CGFloat nameHeight = 30;
     CGFloat loginHeight = self.loginLabel.text.length > 0 ? 22 : 0;
     CGFloat namesHeight = nameHeight + (loginHeight > 0 ? 2 + loginHeight : 0);
     CGFloat namesTop = y + floor((kGHProfileAvatarSize - namesHeight) / 2.0);
 
     if (apply) {
-        self.avatarView.frame = CGRectMake(kGHProfilePadding, y, kGHProfileAvatarSize, kGHProfileAvatarSize);
+        self.avatarView.frame = CGRectMake(padding, y, kGHProfileAvatarSize, kGHProfileAvatarSize);
         self.nameLabel.frame = CGRectMake(textX, namesTop, textWidth, nameHeight);
         self.loginLabel.frame = CGRectMake(textX, namesTop + nameHeight + 2, textWidth, loginHeight);
-        self.statusBadge.frame = CGRectMake(kGHProfilePadding + kGHProfileAvatarSize - 24, y + kGHProfileAvatarSize - 24, 28, 28);
+        self.statusBadge.frame = CGRectMake(padding + kGHProfileAvatarSize - 24, y + kGHProfileAvatarSize - 24, 28, 28);
         self.statusEmojiView.frame = CGRectMake(5, 5, 18, 18);
     }
     y += kGHProfileAvatarSize + 16;
@@ -585,7 +579,7 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
         CGSize statusSize = [self.statusLabel.text sizeWithFont:self.statusLabel.font];
         CGFloat statusWidth = MIN(contentWidth, ceil(statusSize.width) + 26);
         if (apply) {
-            self.statusView.frame = CGRectMake(kGHProfilePadding, y, statusWidth, 30);
+            self.statusView.frame = CGRectMake(padding, y, statusWidth, 30);
             self.statusLabel.frame = CGRectMake(13, 0, statusWidth - 26, 30);
         }
         y += 30 + 14;
@@ -596,10 +590,10 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
                                          constrainedToSize:CGSizeMake(contentWidth, CGFLOAT_MAX)
                                              lineBreakMode:NSLineBreakByWordWrapping];
         CGFloat bioHeight = ceil(bioSize.height);
-        if (apply) self.bioLabel.frame = CGRectMake(kGHProfilePadding, y, contentWidth, bioHeight);
+        if (apply) self.bioLabel.frame = CGRectMake(padding, y, contentWidth, bioHeight);
         y += bioHeight + 14;
     } else if (apply) {
-        self.bioLabel.frame = CGRectMake(kGHProfilePadding, y, contentWidth, 0);
+        self.bioLabel.frame = CGRectMake(padding, y, contentWidth, 0);
     }
 
     CGFloat infoRowHeight = card ? 34 : kGHProfileRowHeight;
@@ -607,7 +601,7 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
         if (apply) {
             CGSize textSize = [row.textLabel.text sizeWithFont:row.textLabel.font];
             CGFloat rowWidth = card ? contentWidth : MIN(contentWidth, kGHProfileIconSize + 10 + ceil(textSize.width));
-            row.frame = CGRectMake(kGHProfilePadding, y, rowWidth, infoRowHeight);
+            row.frame = CGRectMake(padding, y, rowWidth, infoRowHeight);
         }
         y += infoRowHeight + (card ? 0 : kGHProfileRowSpacing);
     }
@@ -615,16 +609,16 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
     if (!self.followersButton.hidden) {
         if (card && self.infoRows.count > 0) y += 6;
         if (apply) {
-            self.followersIconView.frame = CGRectMake(kGHProfilePadding, y + floor((kGHProfileRowHeight - kGHProfileIconSize) / 2.0),
+            self.followersIconView.frame = CGRectMake(padding, y + floor((kGHProfileRowHeight - kGHProfileIconSize) / 2.0),
                                                       kGHProfileIconSize, kGHProfileIconSize);
-            CGFloat x = kGHProfilePadding + kGHProfileIconSize + 10;
+            CGFloat x = padding + kGHProfileIconSize + 10;
             CGFloat followersWidth = self.followersButton.bounds.size.width;
             self.followersButton.frame = CGRectMake(x, y, followersWidth, kGHProfileRowHeight);
             x += followersWidth + 6;
             [self.followersSeparatorLabel sizeToFit];
             self.followersSeparatorLabel.frame = CGRectMake(x, y, self.followersSeparatorLabel.bounds.size.width, kGHProfileRowHeight);
             x += self.followersSeparatorLabel.bounds.size.width + 6;
-            CGFloat followingWidth = MIN(self.followingButton.bounds.size.width, MAX(width - kGHProfilePadding - x, 40));
+            CGFloat followingWidth = MIN(self.followingButton.bounds.size.width, MAX(width - padding - x, 40));
             self.followingButton.frame = CGRectMake(x, y, followingWidth, kGHProfileRowHeight);
         }
         y += kGHProfileRowHeight;
@@ -632,12 +626,12 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
 
     if (self.actionButton && !self.actionButton.hidden) {
         y += 16;
-        if (apply) self.actionButton.frame = CGRectMake(kGHProfilePadding, y, contentWidth, 36);
+        if (apply) self.actionButton.frame = CGRectMake(padding, y, contentWidth, 36);
         y += 36;
     }
 
     if (apply && card) {
-        self.profileCard.frame = CGRectMake(8, 8, MAX(0, width - 16), y + 4);
+        self.profileCard.frame = CGRectMake(inset, 8, MAX(0, width - inset * 2), y + 4);
         self.identityPlate.frame = CGRectMake(0, 0, self.profileCard.bounds.size.width, identityHeight);
     }
     y += 20;

@@ -611,7 +611,7 @@ static UIImage *GHNewIssueRemoveBadge(void) {
                 [row.card addSubview:label];
                 [labels addObject:label];
 
-                UISwitch *toggle = [[UISwitch alloc] init];
+                UISwitch *toggle = GHMakeSwitch();
                 [toggle addTarget:self action:@selector(checkboxChanged:) forControlEvents:UIControlEventValueChanged];
                 [row.card addSubview:toggle];
                 [switches addObject:toggle];

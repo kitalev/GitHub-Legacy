@@ -12,6 +12,7 @@
 #import "GHExploreFeedCell.h"
 #import "GHLocalization.h"
 #import "NotificationsViewController.h"
+#import "PublicProfileViewController.h"
 #import <QuartzCore/QuartzCore.h>
 
 static NSString * const kExploreCellID = @"ExploreFeedCell";
@@ -484,6 +485,23 @@ static const NSUInteger kFeedPageSize = 10;
     NSString *publishedAt = [self safeStringForKey:@"published_at" inDict:release];
 
     [cell configureWithRepo:repo release:release relativeDate:[self relativeDateStringFromISOString:publishedAt]];
+    NSDictionary *owner = [repo[@"owner"] isKindOfClass:[NSDictionary class]] ? repo[@"owner"] : nil;
+    NSString *login = [self safeStringForKey:@"login" inDict:owner];
+    __weak typeof(self) weakSelf = self;
+    cell.onProfileTapped = ^{
+        if (login.length == 0) return;
+        PublicProfileViewController *profile = [[PublicProfileViewController alloc] init];
+        profile.login = login;
+        [weakSelf.navigationController pushViewController:profile animated:YES];
+    };
+    cell.onRepoTapped = ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || login.length == 0) return;
+        RepoOverviewViewController *overview = [[RepoOverviewViewController alloc] init];
+        overview.repo = repo;
+        overview.title = [strongSelf safeStringForKey:@"name" inDict:repo];
+        [strongSelf.navigationController pushViewController:overview animated:YES];
+    };
 
     return cell;
 }

@@ -222,7 +222,7 @@ static const CGFloat kGHSidebarWidth = 320;
 @implementation GHSidebarViewController
 
 - (id)initWithSectionControllers:(NSArray *)sectionControllers {
-    self = [super initWithStyle:UITableViewStylePlain];
+    self = [super initWithStyle:!GHSidebarFlatBars() && GHUsesLegacyLook() ? UITableViewStyleGrouped : UITableViewStylePlain];
     if (self) {
         _sectionControllers = [sectionControllers copy];
         _segmentControls = [NSMutableDictionary dictionary];
@@ -350,9 +350,15 @@ static const CGFloat kGHSidebarWidth = 320;
     for (UIBarButtonItem *toggle in self.toggleItems) toggle.image = icon;
     for (UISegmentedControl *control in [self.segmentControls allValues]) GHSidebarStyleSegmentControl(control);
     if (![self isViewLoaded]) return;
-    self.tableView.backgroundView = nil;
-    self.tableView.backgroundColor = GHCellBackgroundColor();
-    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
+    if (self.tableView.style == UITableViewStyleGrouped) {
+        GHApplyGroupedTableBackground(self.tableView);
+        self.tableView.separatorStyle = UITableViewCellSeparatorStyleSingleLine;
+        self.tableView.separatorColor = GHSeparatorColor();
+    } else {
+        self.tableView.backgroundView = nil;
+        self.tableView.backgroundColor = GHCellBackgroundColor();
+        self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
+    }
     [self.tableView reloadData];
 }
 
@@ -583,6 +589,16 @@ static const CGFloat kGHSidebarWidth = 320;
     cell.textLabel.font = selected ? [UIFont boldSystemFontOfSize:18] : [UIFont systemFontOfSize:18];
     cell.textLabel.textColor = color;
     cell.imageView.image = GHSidebarTintedImage(root.tabBarItem.image, color, 26);
+    if (tableView.style == UITableViewStyleGrouped) {
+        BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+        UIColor *tile = selected ? [UIColor colorWithRed:0.24 green:0.41 blue:0.66 alpha:1]
+                                 : [UIColor colorWithRed:0.37 green:0.43 blue:0.51 alpha:1];
+        cell.backgroundColor = selected ? (dark ? [UIColor colorWithWhite:0.28 alpha:1] :
+            [UIColor colorWithRed:0.80 green:0.86 blue:0.94 alpha:1]) : GHCellBackgroundColor();
+        cell.imageView.image = [GHIconRenderer tileWithIcon:GHSidebarTintedImage(root.tabBarItem.image, [UIColor whiteColor], 18)
+                                           backgroundColor:tile size:30];
+        GHApplyEngravedText(cell.textLabel, YES);
+    }
 
     NSString *badge = root.tabBarItem.badgeValue;
     cell.accessoryView = badge.length > 0 ? [self badgeLabelWithText:badge] : nil;

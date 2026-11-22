@@ -434,8 +434,10 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     [super viewDidLayoutSubviews];
     if (![self showsProfileContent] || self.tableView.tableHeaderView != self.headerView) return;
     CGFloat width = self.tableView.bounds.size.width;
-    if (fabs(self.headerView.frame.size.width - width) > 0.5) {
+    CGFloat previousWidth = self.headerView.frame.size.width;
+    if (fabs(previousWidth - width) > 0.5) {
         [self refreshHeader];
+        if (GHLegacyGroupedInset(previousWidth) != GHLegacyGroupedInset(width)) [self.tableView reloadData];
     }
 }
 
@@ -665,14 +667,15 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     container.backgroundColor = [UIColor clearColor];
     container.autoresizingMask = UIViewAutoresizingFlexibleWidth;
 
-    CGFloat textX = 16.0;
+    CGFloat inset = MAX(16, GHLegacyGroupedInset(container.bounds.size.width));
+    CGFloat textX = inset;
     if (icon) {
         UIImageView *imageView = [[UIImageView alloc] initWithImage:icon];
-        imageView.frame = CGRectMake(16, floor((height - icon.size.height) / 2.0), icon.size.width, icon.size.height);
+        imageView.frame = CGRectMake(inset, floor((height - icon.size.height) / 2.0), icon.size.width, icon.size.height);
         [container addSubview:imageView];
         textX += icon.size.width + 8;
     }
-    CGFloat textWidth = MAX(0, container.bounds.size.width - textX - 16);
+    CGFloat textWidth = MAX(0, container.bounds.size.width - textX - inset);
     UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(textX, 10, textWidth, 24)];
     label.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     label.backgroundColor = [UIColor clearColor];
@@ -708,7 +711,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     UIImage *glyph = [GHIconRenderer pinIconWithColor:legacy ? [UIColor whiteColor] : GHSecondaryTextColor() size:legacy ? 15 : 18];
     UIImage *image = legacy ? [GHIconRenderer tileWithIcon:glyph backgroundColor:[GHIconRenderer colorFromHexString:@"777D86"] size:24] : glyph;
     UIImageView *icon = [[UIImageView alloc] initWithImage:image];
-    icon.frame = CGRectMake(16, legacy ? 8 : 13, image.size.width, image.size.height);
+    icon.frame = CGRectMake(MAX(16, GHLegacyGroupedInset(container.bounds.size.width)), legacy ? 8 : 13, image.size.width, image.size.height);
     [container addSubview:icon];
 
     CGFloat left = CGRectGetMaxX(icon.frame) + 10;

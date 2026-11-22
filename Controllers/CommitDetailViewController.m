@@ -67,7 +67,7 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
 
-    self.title = GHL(@"Коммит");
+    self.title = self.comparisonFiles ? GHL(@"Изменённые файлы") : GHL(@"Коммит");
     self.view.backgroundColor = GHBackgroundColor();
 
     [self installWebView];
@@ -112,6 +112,13 @@
 }
 
 - (void)loadCommitDetail {
+    if (self.comparisonFiles) {
+        [self.refreshControl endRefreshing];
+        [self.legacyRefreshControl endRefreshing];
+        self.lastCommitJSON = @{@"files": self.comparisonFiles};
+        [self renderCommitJSON:self.lastCommitJSON];
+        return;
+    }
     [self.spinner startAnimating];
 
     __weak typeof(self) weakSelf = self;
@@ -991,33 +998,42 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
 
     NSMutableString *body = [NSMutableString string];
 
-    [body appendFormat:@"<div class=\"tabs\">"
-                         "<div class=\"tab active\" id=\"tab-btn-changes\" ontouchstart=\"fileTouchStart(event)\" ontouchend=\"tabTouchEnd(event,'changes')\">%@</div>"
-                         "<div class=\"tab\" id=\"tab-btn-details\" ontouchstart=\"fileTouchStart(event)\" ontouchend=\"tabTouchEnd(event,'details')\">%@</div>"
-                         "</div>",
-                         GHCommitL(@"ИЗМЕНЕНИЯ", @"CHANGES"), GHCommitL(@"ПОДРОБНЕЕ", @"DETAILS")];
+    if (!self.comparisonFiles) {
+        [body appendFormat:@"<div class=\"tabs\">"
+                             "<div class=\"tab active\" id=\"tab-btn-changes\" ontouchstart=\"fileTouchStart(event)\" ontouchend=\"tabTouchEnd(event,'changes')\">%@</div>"
+                             "<div class=\"tab\" id=\"tab-btn-details\" ontouchstart=\"fileTouchStart(event)\" ontouchend=\"tabTouchEnd(event,'details')\">%@</div>"
+                             "</div>",
+                             GHCommitL(@"ИЗМЕНЕНИЯ", @"CHANGES"), GHCommitL(@"ПОДРОБНЕЕ", @"DETAILS")];
 
-    [body appendString:@"<div id=\"tab-changes\">"];
-
-    NSString *who = authorLogin.length > 0 ? authorLogin : authorName;
-    [body appendFormat:@"<div class=\"commit-header\">"
-                         "<div class=\"author-row\"><span class=\"author-date\">%@</span>%@"
-                         "<span class=\"author-name\">%@</span> <span class=\"author-verb\">%@</span></div>"
-                         "<div class=\"commit-title\">%@</div>",
-                         [self escapeHTML:[self relativeDateFromISOString:date]],
-                         [self avatarHTML:authorAvatar size:26],
-                         [self escapeHTML:who], GHCommitL(@"автор", @"authored"),
-                         GHHTMLByReplacingEmojiShortcodes([self escapeHTML:titleLine.length > 0 ? titleLine : GHL(@"(без сообщения)")])];
-    if (bodyText.length > 0) {
-        [body appendFormat:@"<pre class=\"commit-body\">%@</pre>", GHHTMLByReplacingEmojiShortcodes([self escapeHTML:bodyText])];
     }
-    [body appendString:@"</div><div class=\"gap\"></div>"];
+    [body appendString:@"<div id=\"tab-changes\">"];
+    if (!self.comparisonFiles) {
+        NSString *who = authorLogin.length > 0 ? authorLogin : authorName;
+        [body appendFormat:@"<div class=\"commit-header\">"
+                             "<div class=\"author-row\"><span class=\"author-date\">%@</span>%@"
+                             "<span class=\"author-name\">%@</span> <span class=\"author-verb\">%@</span></div>"
+                             "<div class=\"commit-title\">%@</div>",
+                             [self escapeHTML:[self relativeDateFromISOString:date]],
+                             [self avatarHTML:authorAvatar size:26],
+                             [self escapeHTML:who], GHCommitL(@"автор", @"authored"),
+                             GHHTMLByReplacingEmojiShortcodes([self escapeHTML:titleLine.length > 0 ? titleLine : GHL(@"(без сообщения)")])];
+        if (bodyText.length > 0) {
+            [body appendFormat:@"<pre class=\"commit-body\">%@</pre>", GHHTMLByReplacingEmojiShortcodes([self escapeHTML:bodyText])];
+        }
+        [body appendString:@"</div><div class=\"gap\"></div>"];
+
+    }
 
     [body appendFormat:@"<div class=\"summary\"><div class=\"summary-title\">%@</div>"
                          "<div class=\"summary-stats\"><span class=\"sum-add\">%@ %@</span>&nbsp;&nbsp;<span class=\"sum-del\">%@ %@</span></div></div>",
                          [self escapeHTML:[self filesChangedText:files.count]],
                          [self groupedNumber:totalAdd], GHCommitL(@"добавлено", totalAdd == 1 ? @"addition" : @"additions"),
                          [self groupedNumber:totalDel], GHCommitL(@"удалено", totalDel == 1 ? @"deletion" : @"deletions")];
+
+    if (self.comparisonFiles && files.count >= 300) {
+        [body appendFormat:@"<div class=\"no-files\">%@</div>",
+         GHCommitL(@"GitHub показывает до 300 файлов в сравнении.", @"GitHub shows up to 300 files in a comparison.")];
+    }
 
     if (files.count == 0) {
         [body appendFormat:@"<div class=\"no-files\">%@</div>", GHCommitL(@"Нет данных об изменённых файлах.", @"No changed files.")];
@@ -1058,7 +1074,7 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
 
         if (patch.length > 0) {
             [body appendString:[self diffHTMLFromPatch:patch fileIndex:fileIndex]];
-        } else if ([self isImageFilename:filename]) {
+        } else if (!self.comparisonFiles && [self isImageFilename:filename]) {
             NSString *imageSHA = [status isEqualToString:@"removed"] ? parentSHA : sha;
             NSString *imageURL = [self rawURLForFilename:filename atSHA:imageSHA];
             [body appendFormat:@"<div class=\"image-preview\"><img src=\"%@\" alt=\"%@\"/></div>",
@@ -1074,37 +1090,39 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
 
     [body appendString:@"</div>"];
 
-    [body appendString:@"<div id=\"tab-details\" style=\"display:none;\">"];
-    [body appendFormat:@"<div class=\"detail-section\"><div class=\"detail-label\">%@</div>"
-                         "<div class=\"detail-row\"><a class=\"copy-link\" href=\"ghlegacy-copy://sha\" ontouchend=\"copyTouched(this)\">%@</a>"
-                         "<span class=\"commit-icon\"></span><span class=\"mono\">%@</span></div></div>",
-                         GHCommitL(@"Коммит", @"Commit"), GHCommitL(@"КОПИРОВАТЬ", @"COPY"), [self escapeHTML:shortSHA]];
+    if (!self.comparisonFiles) {
+        [body appendString:@"<div id=\"tab-details\" style=\"display:none;\">"];
+        [body appendFormat:@"<div class=\"detail-section\"><div class=\"detail-label\">%@</div>"
+                             "<div class=\"detail-row\"><a class=\"copy-link\" href=\"ghlegacy-copy://sha\" ontouchend=\"copyTouched(this)\">%@</a>"
+                             "<span class=\"commit-icon\"></span><span class=\"mono\">%@</span></div></div>",
+                             GHCommitL(@"Коммит", @"Commit"), GHCommitL(@"КОПИРОВАТЬ", @"COPY"), [self escapeHTML:shortSHA]];
 
-    [body appendFormat:@"<div class=\"detail-section\"><div class=\"detail-label\">%@</div>", GHCommitL(@"Участники", @"Contributors")];
-    [body appendString:[self personRowHTMLWithLogin:authorLogin name:authorName avatarURL:authorAvatar]];
-    NSString *committerLogin = [self safeStringForKey:@"login" inDict:ghCommitter];
-    NSString *committerName = [self safeStringForKey:@"name" inDict:committerData];
-    BOOL sameCommitter = (committerLogin.length > 0 && [committerLogin isEqualToString:authorLogin])
-                      || (committerLogin.length == 0 && [committerName isEqualToString:authorName]);
-    if (!sameCommitter && ![committerLogin isEqualToString:@"web-flow"] && (committerLogin.length > 0 || committerName.length > 0)) {
-        [body appendString:[self personRowHTMLWithLogin:committerLogin name:committerName
-                                               avatarURL:[self safeStringForKey:@"avatar_url" inDict:ghCommitter]]];
-    }
-    [body appendString:@"</div>"];
+        [body appendFormat:@"<div class=\"detail-section\"><div class=\"detail-label\">%@</div>", GHCommitL(@"Участники", @"Contributors")];
+        [body appendString:[self personRowHTMLWithLogin:authorLogin name:authorName avatarURL:authorAvatar]];
+        NSString *committerLogin = [self safeStringForKey:@"login" inDict:ghCommitter];
+        NSString *committerName = [self safeStringForKey:@"name" inDict:committerData];
+        BOOL sameCommitter = (committerLogin.length > 0 && [committerLogin isEqualToString:authorLogin])
+                          || (committerLogin.length == 0 && [committerName isEqualToString:authorName]);
+        if (!sameCommitter && ![committerLogin isEqualToString:@"web-flow"] && (committerLogin.length > 0 || committerName.length > 0)) {
+            [body appendString:[self personRowHTMLWithLogin:committerLogin name:committerName
+                                                   avatarURL:[self safeStringForKey:@"avatar_url" inDict:ghCommitter]]];
+        }
+        [body appendString:@"</div>"];
 
-    if (parents.count > 0) {
-        [body appendFormat:@"<div class=\"detail-section\"><div class=\"detail-label\">%@</div>", GHCommitL(@"Родители", @"Parents")];
-        for (NSDictionary *parent in parents) {
-            if (![parent isKindOfClass:[NSDictionary class]]) continue;
-            NSString *psha = [self safeStringForKey:@"sha" inDict:parent];
-            if (psha.length == 0) continue;
-            NSString *pshort = psha.length >= 7 ? [psha substringToIndex:7] : psha;
-            [body appendFormat:@"<a class=\"detail-row\" href=\"https://github.com/%@/%@/commit/%@\"><span class=\"commit-icon\"></span><span class=\"mono\">%@</span></a>",
-                                 self.ownerLogin, self.repoName, psha, pshort];
+        if (parents.count > 0) {
+            [body appendFormat:@"<div class=\"detail-section\"><div class=\"detail-label\">%@</div>", GHCommitL(@"Родители", @"Parents")];
+            for (NSDictionary *parent in parents) {
+                if (![parent isKindOfClass:[NSDictionary class]]) continue;
+                NSString *psha = [self safeStringForKey:@"sha" inDict:parent];
+                if (psha.length == 0) continue;
+                NSString *pshort = psha.length >= 7 ? [psha substringToIndex:7] : psha;
+                [body appendFormat:@"<a class=\"detail-row\" href=\"https://github.com/%@/%@/commit/%@\"><span class=\"commit-icon\"></span><span class=\"mono\">%@</span></a>",
+                                     self.ownerLogin, self.repoName, psha, pshort];
+            }
+            [body appendString:@"</div>"];
         }
         [body appendString:@"</div>"];
     }
-    [body appendString:@"</div>"];
 
     NSString *css =
         @"html,body{-webkit-text-size-adjust:100%;-webkit-overflow-scrolling:touch;}"

@@ -116,6 +116,7 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
 
     self.searchBar.scopeButtonTitles = [self localizedScopeButtonTitles];
     BOOL legacyScopeBar = ![UISegmentedControl instancesRespondToSelector:@selector(setBackgroundImage:forState:barMetrics:)];
+    if (!GHUsesLegacyLook() && ![UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)]) legacyScopeBar = YES;
     self.searchBar.showsScopeBar = !legacyScopeBar;
     [self.searchBar sizeToFit];
     if (legacyScopeBar) {

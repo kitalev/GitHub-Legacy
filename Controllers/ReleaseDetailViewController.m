@@ -16,6 +16,7 @@
 #import "PublicProfileViewController.h"
 #import "CommitDetailViewController.h"
 #import "RepoDetailViewController.h"
+#import "RepoOverviewViewController.h"
 #import <QuartzCore/QuartzCore.h>
 
 typedef NS_ENUM(NSInteger, GHReleaseSectionKind) {
@@ -157,7 +158,29 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
 @implementation GHDownloadItem
 @end
 
+@interface GHReleaseReactionOverlay : UIControl
+@property (nonatomic, weak) UIButton *anchor;
+@property (nonatomic, strong) UIView *card;
+@end
+
+@implementation GHReleaseReactionOverlay
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize size = self.card.bounds.size;
+    CGRect anchor = self.anchor.window ? [self.anchor convertRect:self.anchor.bounds toView:self]
+        : CGRectMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds), 0, 0);
+    CGFloat x = MIN(MAX(8, CGRectGetMidX(anchor) - size.width / 2), MAX(8, CGRectGetWidth(self.bounds) - size.width - 8));
+    CGFloat y = CGRectGetMaxY(anchor) + 8;
+    if (y + size.height > CGRectGetHeight(self.bounds) - 8) y = CGRectGetMinY(anchor) - size.height - 8;
+    y = MIN(MAX(8, y), MAX(8, CGRectGetHeight(self.bounds) - size.height - 8));
+    self.card.center = CGPointMake(x + size.width / 2, y + size.height / 2);
+}
+
+@end
+
 @interface ReleaseDetailViewController () <UIActionSheetDelegate>
+@property (nonatomic, strong) GHReleaseReactionOverlay *reactionOverlay;
 @property (nonatomic, strong) NSArray *downloadItems;
 @property (nonatomic, strong) NSArray *sectionKinds;
 @property (nonatomic, strong) NSArray *contributors;
@@ -248,8 +271,14 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
     [self applyTheme];
 }
 
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [self dismissReactionPicker];
+}
+
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    [self.reactionOverlay setNeedsLayout];
     if (!GHUsesLegacyLook()) return;
 
     CGFloat width = CGRectGetWidth(self.tableView.bounds);
@@ -774,33 +803,25 @@ static const CGFloat kReactionsRowHeight = 46.0;
 #pragma mark - Попап выбора реакции
 
 - (void)presentReactionPickerFromButton:(UIButton *)button {
-    UIWindow *window = [UIApplication sharedApplication].keyWindow;
-    if (!window) return;
+    UIView *host = self.navigationController.view ?: self.view;
+    [self.reactionOverlay removeFromSuperview];
 
-    static const CGFloat kCardWidth = 210;
+    static const CGFloat kCardWidth = 196;
     static const CGFloat kCellSize = 60;
     static const NSInteger kColumns = 3;
     NSArray *contents = GHReactionContents();
     NSInteger rows = (contents.count + kColumns - 1) / kColumns;
     CGFloat cardHeight = rows * kCellSize + 16;
 
-    UIControl *dimmer = [[UIControl alloc] initWithFrame:window.bounds];
+    GHReleaseReactionOverlay *dimmer = [[GHReleaseReactionOverlay alloc] initWithFrame:host.bounds];
+    dimmer.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     dimmer.backgroundColor = [UIColor colorWithWhite:0 alpha:0.25];
-    dimmer.tag = 9500;
-    dimmer.alpha = 0;
+    dimmer.anchor = button;
     [dimmer addTarget:self action:@selector(dismissReactionPicker) forControlEvents:UIControlEventTouchUpInside];
-    [window addSubview:dimmer];
+    self.reactionOverlay = dimmer;
+    [host addSubview:dimmer];
 
-    CGRect buttonFrameInWindow = [button convertRect:button.bounds toView:window];
-    CGFloat cardX = MIN(MAX(buttonFrameInWindow.origin.x - (kCardWidth - buttonFrameInWindow.size.width) / 2.0, 8),
-                         window.bounds.size.width - kCardWidth - 8);
-    BOOL showAbove = (buttonFrameInWindow.origin.y + buttonFrameInWindow.size.height + cardHeight + 12) > window.bounds.size.height;
-    CGFloat cardY = showAbove
-        ? buttonFrameInWindow.origin.y - cardHeight - 8
-        : buttonFrameInWindow.origin.y + buttonFrameInWindow.size.height + 8;
-
-    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(cardX, cardY, kCardWidth, cardHeight)];
-    card.tag = 9501;
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(0, 0, kCardWidth, cardHeight)];
     card.backgroundColor = GHCellBackgroundColor();
     card.layer.cornerRadius = 14;
     card.layer.masksToBounds = NO;
@@ -810,19 +831,15 @@ static const CGFloat kReactionsRowHeight = 46.0;
     card.layer.shadowOffset = CGSizeMake(0, 3);
     card.alpha = 0;
     card.transform = CGAffineTransformMakeScale(0.85, 0.85);
-    [window addSubview:card];
-
-    UIView *clip = [[UIView alloc] initWithFrame:card.bounds];
-    clip.layer.cornerRadius = 14;
-    clip.layer.masksToBounds = YES;
-    clip.backgroundColor = [UIColor clearColor];
-    clip.userInteractionEnabled = NO;
-    [card addSubview:clip];
+    dimmer.card = card;
+    [dimmer addSubview:card];
+    [dimmer setNeedsLayout];
+    [dimmer layoutIfNeeded];
 
     for (NSInteger i = 0; i < contents.count; i++) {
         NSInteger row = i / kColumns;
         NSInteger col = i % kColumns;
-        CGRect cellFrame = CGRectMake(col * kCellSize, row * kCellSize + 8, kCellSize, kCellSize);
+        CGRect cellFrame = CGRectMake(col * kCellSize + 8, row * kCellSize + 8, kCellSize, kCellSize);
         BOOL isMine = self.myReactionIDs[contents[i]] != nil;
 
         if (isMine) {
@@ -853,16 +870,15 @@ static const CGFloat kReactionsRowHeight = 46.0;
 }
 
 - (void)dismissReactionPicker {
-    UIWindow *window = [UIApplication sharedApplication].keyWindow;
-    UIView *dimmer = [window viewWithTag:9500];
-    UIView *card = [window viewWithTag:9501];
+    GHReleaseReactionOverlay *overlay = self.reactionOverlay;
+    self.reactionOverlay = nil;
+    if (!overlay) return;
+    overlay.userInteractionEnabled = NO;
     [UIView animateWithDuration:0.15 animations:^{
-        dimmer.alpha = 0;
-        card.alpha = 0;
-        card.transform = CGAffineTransformMakeScale(0.85, 0.85);
+        overlay.alpha = 0;
+        overlay.card.transform = CGAffineTransformMakeScale(0.85, 0.85);
     } completion:^(BOOL finished) {
-        [dimmer removeFromSuperview];
-        [card removeFromSuperview];
+        [overlay removeFromSuperview];
     }];
 }
 
@@ -1301,6 +1317,32 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
 
 #pragma mark - Header layout
 
+- (void)openReleaseRepository {
+    [RepoOverviewViewController pushRepoOverviewForOwnerLogin:self.ownerLogin
+                                                     repoName:self.repoName
+                                           fromViewController:self];
+}
+
+- (void)openReleaseAuthor {
+    NSString *login = GHReleaseString(self.releaseInfo[@"author"], @"login");
+    if (login.length == 0) return;
+    PublicProfileViewController *profile = [[PublicProfileViewController alloc] init];
+    profile.login = login;
+    [self.navigationController pushViewController:profile animated:YES];
+}
+
+- (UIButton *)headerLinkInView:(UIView *)view tag:(NSInteger)tag action:(SEL)action {
+    if (!view) return nil;
+    UIButton *button = (UIButton *)[view viewWithTag:tag];
+    if (!button) {
+        button = [UIButton buttonWithType:UIButtonTypeCustom];
+        button.tag = tag;
+        [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+        [view addSubview:button];
+    }
+    return button;
+}
+
 // Один и тот же код и меряет высоту (container == nil), и раскладывает вьюхи.
 - (CGFloat)layoutHeaderInView:(UIView *)container width:(CGFloat)width {
     BOOL legacy = GHUsesLegacyLook();
@@ -1310,6 +1352,8 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
     NSString *repoText = (self.ownerLogin.length > 0 && self.repoName.length > 0)
         ? [NSString stringWithFormat:@"%@ / %@", self.ownerLogin, self.repoName]
         : @"";
+    UIButton *repoLink = [self headerLinkInView:container tag:7108 action:@selector(openReleaseRepository)];
+    repoLink.hidden = repoText.length == 0;
     if (repoText.length > 0) {
         if (container) {
             UIImageView *ownerAvatar = GHReleaseImageView(container, kHeaderOwnerAvatarTag, 12);
@@ -1319,10 +1363,12 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
 
             UILabel *repoLabel = GHReleaseLabel(container, kHeaderRepoLabelTag);
             repoLabel.font = [UIFont systemFontOfSize:16];
-            repoLabel.textColor = GHSecondaryTextColor();
+            repoLabel.textColor = legacy ? GHLegacyAccentColor() : GHAccentColor();
             repoLabel.lineBreakMode = NSLineBreakByTruncatingTail;
             repoLabel.text = repoText;
             repoLabel.frame = CGRectMake(kReleaseSidePadding + 34, y + 2, textWidth - 34, 20);
+            repoLink.frame = CGRectMake(kReleaseSidePadding, y - 4, textWidth, 32);
+            repoLink.accessibilityLabel = repoText;
         }
         y += 24 + 14;
     }
@@ -1379,6 +1425,8 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
     UILabel *loginLabel = container ? GHReleaseLabel(container, kHeaderAuthorLoginTag) : nil;
     UILabel *releasedLabel = container ? GHReleaseLabel(container, kHeaderReleasedLabelTag) : nil;
 
+    UIButton *authorLink = [self headerLinkInView:container tag:7109 action:@selector(openReleaseAuthor)];
+    authorLink.hidden = authorLogin.length == 0;
     if (authorLogin.length > 0 || dateText.length > 0) {
         BOOL stackAuthorAndDate = legacy && authorLogin.length > 0 && dateText.length > 0;
         if (container) {
@@ -1393,11 +1441,13 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
                 x += 28 + 10;
 
                 loginLabel.font = [UIFont boldSystemFontOfSize:16];
-                loginLabel.textColor = GHPrimaryTextColor();
+                loginLabel.textColor = legacy ? GHLegacyAccentColor() : GHAccentColor();
                 loginLabel.text = authorLogin;
                 CGSize loginSize = [authorLogin sizeWithFont:loginLabel.font];
                 CGFloat loginWidth = MIN(ceil(loginSize.width), width - kReleaseSidePadding - x);
                 loginLabel.frame = CGRectMake(x, y + (stackAuthorAndDate ? 0 : 4), loginWidth, 20);
+                authorLink.frame = CGRectMake(kReleaseSidePadding, y, x - kReleaseSidePadding + loginWidth, stackAuthorAndDate ? 34 : 28);
+                authorLink.accessibilityLabel = authorLogin;
                 if (!stackAuthorAndDate) x += loginWidth + 5;
             }
 

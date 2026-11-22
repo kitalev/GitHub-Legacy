@@ -1,5 +1,7 @@
 #import <UIKit/UIKit.h>
 
+@class CAGradientLayer;
+
 extern NSString * const kGHThemeDidChangeNotification;
 
 typedef NS_ENUM(NSInteger, GHInterfaceStyle) {
@@ -59,6 +61,8 @@ UIImage *GHGlossyDiscImage(UIImage *icon, CGFloat diameter);
 UIColor *GHLegacyGroupBackgroundColor(void);
 void GHApplyEngravedText(UILabel *label, BOOL heading);
 void GHStyleLegacyCard(UIView *card);
+void GHStyleLegacyIdentityCard(UIView *card, CAGradientLayer *plate);
+CGFloat GHLegacyGroupedInset(CGFloat width);
 // Engraves every label and button title inside `view` (skipping bordered cards), darkening
 // the pale secondary grey so it stays readable on the pinstripe background.
 void GHEngraveTextInView(UIView *view);
@@ -73,6 +77,7 @@ UIView *GHGroupedSectionHeaderView(NSString *title);
 CGFloat GHGroupedSectionHeaderHeight(NSString *title);
 UIImage *GHGlossyDiscImageWithColors(UIImage *icon, CGFloat diameter, UIColor *top, UIColor *bottom, UIColor *border);
 void GHStyleSegmentedControl(UISegmentedControl *control);
+UISwitch *GHMakeSwitch(void);
 
 void GHApplyDisclosureIndicator(UITableViewCell *cell);
 

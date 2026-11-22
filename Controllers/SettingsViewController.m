@@ -85,7 +85,7 @@ static const CGFloat kGHSwitchCellGap = 4.0;
         _descriptionLabel.lineBreakMode = NSLineBreakByWordWrapping;
         [self.contentView addSubview:_descriptionLabel];
 
-        _toggle = [[UISwitch alloc] init];
+        _toggle = GHMakeSwitch();
         [self.contentView addSubview:_toggle];
 
         self.selectionStyle = UITableViewCellSelectionStyleNone;
@@ -406,7 +406,7 @@ static const NSInteger kStyleAlertTag = 3;
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
             cell.accessoryType = UITableViewCellAccessoryNone;
 
-            UISwitch *darkSwitch = [[UISwitch alloc] init];
+            UISwitch *darkSwitch = GHMakeSwitch();
             darkSwitch.on = [GHThemeManager sharedManager].darkModeEnabled;
             [darkSwitch addTarget:self action:@selector(darkModeSwitchToggled:) forControlEvents:UIControlEventValueChanged];
             cell.accessoryView = darkSwitch;

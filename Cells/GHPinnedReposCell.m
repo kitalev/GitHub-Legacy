@@ -253,15 +253,16 @@ static const CGFloat kGHPinnedVerticalInset = 6;
     self.scrollView.frame = CGRectMake(0, kGHPinnedVerticalInset, width, kGHPinnedCardHeight);
 
     NSUInteger count = self.cardViews.count;
-    CGFloat available = width - kGHPinnedInset * 2;
+    CGFloat inset = MAX(kGHPinnedInset, GHLegacyGroupedInset(width));
+    CGFloat available = width - inset * 2;
     CGFloat cardWidth = count > 1 ? MIN(available - 36, 300) : MIN(available, 460);
 
-    CGFloat x = kGHPinnedInset;
+    CGFloat x = inset;
     for (GHPinnedRepoCardView *card in self.cardViews) {
         card.frame = CGRectMake(x, 0, cardWidth, kGHPinnedCardHeight);
         x += cardWidth + kGHPinnedCardSpacing;
     }
-    CGFloat contentWidth = count > 0 ? x - kGHPinnedCardSpacing + kGHPinnedInset : width;
+    CGFloat contentWidth = count > 0 ? x - kGHPinnedCardSpacing + inset : width;
     self.scrollView.contentSize = CGSizeMake(MAX(contentWidth, width), kGHPinnedCardHeight);
 }
 

@@ -26,6 +26,8 @@ static UIColor *GHRepoStarYellow(void) {
 }
 
 @interface GHRepoHeaderView ()
+@property (nonatomic, strong) UIView *repoCard;
+@property (nonatomic, strong) CAGradientLayer *identityPlate;
 @property (nonatomic, strong) UIControl *ownerControl;
 @property (nonatomic, strong) UIImageView *ownerAvatarView;
 @property (nonatomic, strong) UILabel *ownerLabel;
@@ -69,6 +71,14 @@ static UIColor *GHRepoStarYellow(void) {
     if (self) {
         self.backgroundColor = [UIColor clearColor];
         self.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+        if (GHUsesLegacyLook()) {
+            _repoCard = [[UIView alloc] init];
+            _repoCard.userInteractionEnabled = NO;
+            _identityPlate = [CAGradientLayer layer];
+            [_repoCard.layer addSublayer:_identityPlate];
+            [self addSubview:_repoCard];
+        }
+
 
         _ownerControl = [[UIControl alloc] init];
         [_ownerControl addTarget:self action:@selector(ownerTapped) forControlEvents:UIControlEventTouchUpInside];
@@ -271,6 +281,7 @@ static UIColor *GHRepoStarYellow(void) {
 #pragma mark - Theme
 
 - (void)applyTheme {
+    if (self.repoCard) GHStyleLegacyIdentityCard(self.repoCard, self.identityPlate);
     self.ownerAvatarView.backgroundColor = GHSeparatorColor();
     self.ownerLabel.textColor = GHSecondaryTextColor();
     self.nameLabel.textColor = GHPrimaryTextColor();
@@ -307,13 +318,15 @@ static UIColor *GHRepoStarYellow(void) {
 }
 
 - (CGFloat)layoutForWidth:(CGFloat)width apply:(BOOL)apply {
-    CGFloat contentWidth = MAX(width - kGHRepoPadding * 2, 100);
-    CGFloat y = kGHRepoPadding + 4;
+    CGFloat inset = GHLegacyGroupedInset(width);
+    CGFloat padding = self.repoCard ? inset + 8 : kGHRepoPadding;
+    CGFloat contentWidth = MAX(width - padding * 2, 100);
+    CGFloat y = padding + 4;
 
     if (!self.ownerControl.hidden) {
         if (apply) {
             CGFloat labelWidth = MIN(ceil([self.ownerLabel.text sizeWithFont:self.ownerLabel.font].width), contentWidth - 32);
-            self.ownerControl.frame = CGRectMake(kGHRepoPadding, y, 32 + labelWidth, 24);
+            self.ownerControl.frame = CGRectMake(padding, y, 32 + labelWidth, 24);
             self.ownerAvatarView.frame = CGRectMake(0, 0, 24, 24);
             self.ownerLabel.frame = CGRectMake(32, 0, labelWidth, 24);
         }
@@ -321,15 +334,16 @@ static UIColor *GHRepoStarYellow(void) {
     }
 
     CGFloat nameHeight = MAX([self textHeight:self.nameLabel.text font:self.nameLabel.font width:contentWidth], 34);
-    if (apply) self.nameLabel.frame = CGRectMake(kGHRepoPadding, y, contentWidth, nameHeight);
+    if (apply) self.nameLabel.frame = CGRectMake(padding, y, contentWidth, nameHeight);
     y += nameHeight + 10;
+    CGFloat identityHeight = y - 10;
 
     if (!self.parentControl.hidden) {
         y -= 6;
         if (apply) {
             CGFloat prefixWidth = ceil([self.parentPrefixLabel.text sizeWithFont:self.parentPrefixLabel.font].width);
             CGFloat nameWidth = MIN(ceil([self.parentNameLabel.text sizeWithFont:self.parentNameLabel.font].width), MAX(contentWidth - prefixWidth, 0));
-            self.parentControl.frame = CGRectMake(kGHRepoPadding, y, prefixWidth + nameWidth, 20);
+            self.parentControl.frame = CGRectMake(padding, y, prefixWidth + nameWidth, 20);
             self.parentPrefixLabel.frame = CGRectMake(0, 0, prefixWidth, 20);
             self.parentNameLabel.frame = CGRectMake(prefixWidth, 0, nameWidth, 20);
         }
@@ -337,13 +351,13 @@ static UIColor *GHRepoStarYellow(void) {
     }
 
     CGFloat descriptionHeight = [self textHeight:self.descriptionLabel.text font:self.descriptionLabel.font width:contentWidth];
-    if (apply) self.descriptionLabel.frame = CGRectMake(kGHRepoPadding, y, contentWidth, descriptionHeight);
+    if (apply) self.descriptionLabel.frame = CGRectMake(padding, y, contentWidth, descriptionHeight);
     if (descriptionHeight > 0) y += descriptionHeight + 16;
 
     if (!self.homepageControl.hidden) {
         if (apply) {
             CGFloat labelWidth = MIN(ceil([self.homepageLabel.text sizeWithFont:self.homepageLabel.font].width), contentWidth - kGHRepoIconSize - 10);
-            self.homepageControl.frame = CGRectMake(kGHRepoPadding, y, kGHRepoIconSize + 10 + labelWidth, kGHRepoRowHeight);
+            self.homepageControl.frame = CGRectMake(padding, y, kGHRepoIconSize + 10 + labelWidth, kGHRepoRowHeight);
             self.homepageIconView.frame = CGRectMake(0, floor((kGHRepoRowHeight - kGHRepoIconSize) / 2.0), kGHRepoIconSize, kGHRepoIconSize);
             self.homepageLabel.frame = CGRectMake(kGHRepoIconSize + 10, 0, labelWidth, kGHRepoRowHeight);
         }
@@ -352,7 +366,7 @@ static UIColor *GHRepoStarYellow(void) {
 
     if (apply) {
         CGFloat iconY = y + floor((kGHRepoRowHeight - kGHRepoIconSize) / 2.0);
-        CGFloat x = kGHRepoPadding;
+        CGFloat x = padding;
         self.starsIconView.frame = CGRectMake(x, iconY, kGHRepoIconSize, kGHRepoIconSize);
         x += kGHRepoIconSize + 8;
         CGFloat w = ceil([self.starsCountLabel.text sizeWithFont:self.starsCountLabel.font].width);
@@ -368,7 +382,7 @@ static UIColor *GHRepoStarYellow(void) {
         w = ceil([self.forksCountLabel.text sizeWithFont:self.forksCountLabel.font].width);
         self.forksCountLabel.frame = CGRectMake(fx, 0, w, kGHRepoRowHeight);
         fx += w + 5;
-        w = MIN(ceil([self.forksCaptionLabel.text sizeWithFont:self.forksCaptionLabel.font].width), MAX(width - kGHRepoPadding - x - fx, 20));
+        w = MIN(ceil([self.forksCaptionLabel.text sizeWithFont:self.forksCaptionLabel.font].width), MAX(width - padding - x - fx, 20));
         self.forksCaptionLabel.frame = CGRectMake(fx, 0, w, kGHRepoRowHeight);
         fx += w;
         self.forksControl.frame = CGRectMake(x, y, fx, kGHRepoRowHeight);
@@ -377,10 +391,14 @@ static UIColor *GHRepoStarYellow(void) {
 
     if (!self.starButton.hidden) {
         y += 16;
-        if (apply) self.starButton.frame = CGRectMake(kGHRepoPadding, y, contentWidth, 40);
+        if (apply) self.starButton.frame = CGRectMake(padding, y, contentWidth, 40);
         y += 40;
     }
 
+    if (apply && self.repoCard) {
+        self.repoCard.frame = CGRectMake(inset, 8, MAX(0, width - inset * 2), y + 4);
+        self.identityPlate.frame = CGRectMake(0, 0, self.repoCard.bounds.size.width, identityHeight);
+    }
     y += 18;
     return y;
 }

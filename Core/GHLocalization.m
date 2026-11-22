@@ -451,6 +451,7 @@ static NSDictionary *GHTranslations(void) {
 
             @"Коммит": @"Commit",
             @"Коммиты": @"Commits",
+            @"Изменённые файлы": @"Changed Files",
             @"Не удалось загрузить коммит": @"Failed to load commit",
             @"(без сообщения)": @"(no message)",
             @"строк": @"lines",

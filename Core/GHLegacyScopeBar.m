@@ -1,4 +1,5 @@
 #import "GHLegacyScopeBar.h"
+#import "GHThemeManager.h"
 
 // Geometry and colors are sampled from the stock iOS 5/6 scope bar.
 static const CGFloat kScopeHorizontalInset = 5.0;
@@ -73,6 +74,24 @@ static void GHFillVerticalGradient(CGContextRef context, CGRect rect, UIColor *t
     CGRect control = [self controlRect];
     NSUInteger count = self.titles.count;
     if (count == 0 || control.size.width <= 0) return;
+
+    if (!GHUsesLegacyLook()) {
+        UIFont *font = [UIFont boldSystemFontOfSize:12];
+        [GHSeparatorColor() setFill];
+        UIRectFill(control);
+        for (NSUInteger i = 0; i < count; i++) {
+            CGRect segment = [self segmentRectAtIndex:i inRect:control];
+            BOOL selected = (NSInteger)i == self.selectedIndex;
+            UIColor *fill = selected ? [UIColor colorWithRed:0.13 green:0.40 blue:0.71 alpha:1] : GHCellBackgroundColor();
+            [fill setFill];
+            UIRectFill(CGRectInset(segment, 0.5, 1));
+            [(selected ? [UIColor whiteColor] : GHPrimaryTextColor()) setFill];
+            CGRect text = CGRectMake(segment.origin.x + 3, floor(CGRectGetMidY(segment) - font.lineHeight / 2),
+                                     MAX(0, segment.size.width - 6), font.lineHeight);
+            [self.titles[i] drawInRect:text withFont:font lineBreakMode:NSLineBreakByTruncatingTail alignment:NSTextAlignmentCenter];
+        }
+        return;
+    }
 
     UIColor *normalTop, *normalBottom, *selectedTop, *selectedBottom;
     UIColor *borderTop, *borderBottom, *divider, *emboss;
