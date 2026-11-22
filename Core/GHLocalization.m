@@ -400,6 +400,7 @@ static NSDictionary *GHTranslations(void) {
             @"Релизы": @"Releases",
             @"Сравнить": @"Compare",
             @"Сравнение релизов": @"Compare Releases",
+            @"Не удалось найти коммит для тега %@.": @"Could not find a commit for tag %@.",
             @"Выберите более старый релиз": @"Choose the older release",
             @"Выберите более новый релиз": @"Choose the newer release",
             @"Нет других релизов": @"No other releases",

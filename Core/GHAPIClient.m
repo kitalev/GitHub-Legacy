@@ -275,17 +275,84 @@ static NSError *GHAPIRateLimitError(NSHTTPURLResponse *response, BOOL signedIn) 
     [self getListFromPath:[NSString stringWithFormat:@"/repos/%@/%@/releases", owner, repo] page:page completion:completion];
 }
 
-static NSString *GHEscapedTagComponent(NSString *tag) {
-    NSString *ref = [@"tags/" stringByAppendingString:tag];
+static NSString *GHEscapedComparisonRef(NSString *ref) {
     return CFBridgingRelease(CFURLCreateStringByAddingPercentEscapes(NULL, (__bridge CFStringRef)ref, NULL,
                                                                     CFSTR("/:?#[]@!$&'()*+,;=%"), kCFStringEncodingUTF8));
 }
 
+- (void)compareRefsForRepositoryPath:(NSString *)repository base:(NSString *)base head:(NSString *)head
+                                page:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
+    NSString *path = [NSString stringWithFormat:@"%@/compare/%@...%@?per_page=30&page=%ld", repository,
+                      GHEscapedComparisonRef(base), GHEscapedComparisonRef(head), (long)page];
+    [self getJSONFromPath:path completion:completion];
+}
+
+- (void)resolveTagObject:(id)object repositoryPath:(NSString *)repository remainingDepth:(NSUInteger)remainingDepth
+              completion:(GHTextCompletionBlock)completion {
+    NSString *sha = [object isKindOfClass:[NSDictionary class]] && [object[@"sha"] isKindOfClass:[NSString class]]
+        ? object[@"sha"] : nil;
+    NSString *type = sha.length > 0 && [object[@"type"] isKindOfClass:[NSString class]] ? object[@"type"] : nil;
+    if ([type isEqualToString:@"commit"]) {
+        completion(sha, nil);
+    } else if (remainingDepth > 0 && [type isEqualToString:@"tag"]) {
+        NSString *path = [NSString stringWithFormat:@"%@/git/tags/%@", repository, GHEscapedComparisonRef(sha)];
+        [self getJSONFromPath:path completion:^(id result, NSError *error) {
+            if (error) {
+                completion(nil, error);
+            } else {
+                id target = [result isKindOfClass:[NSDictionary class]] ? result[@"object"] : nil;
+                [self resolveTagObject:target repositoryPath:repository remainingDepth:remainingDepth - 1 completion:completion];
+            }
+        }];
+    } else {
+        completion(nil, nil);
+    }
+}
+
+- (void)commitForReleaseTag:(NSString *)tag repositoryPath:(NSString *)repository completion:(GHTextCompletionBlock)completion {
+    NSString *path = [NSString stringWithFormat:@"%@/git/ref/tags/%@", repository, GHEscapedComparisonRef(tag)];
+    [self getJSONFromPath:path completion:^(id result, NSError *error) {
+        if (error) {
+            completion(nil, error);
+        } else {
+            id object = [result isKindOfClass:[NSDictionary class]] ? result[@"object"] : nil;
+            [self resolveTagObject:object repositoryPath:repository remainingDepth:8 completion:completion];
+        }
+    }];
+}
+
 - (void)compareReleaseTagsForOwner:(NSString *)owner repo:(NSString *)repo base:(NSString *)base head:(NSString *)head
                              page:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
-    NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/compare/%@...%@?per_page=30&page=%ld", owner, repo,
-                      GHEscapedTagComponent(base), GHEscapedTagComponent(head), (long)page];
-    [self getJSONFromPath:path completion:completion];
+    if (!completion) return;
+    NSString *repository = [NSString stringWithFormat:@"/repos/%@/%@", owner, repo];
+    [self compareRefsForRepositoryPath:repository base:[@"tags/" stringByAppendingString:base]
+                                  head:[@"tags/" stringByAppendingString:head] page:page completion:^(id result, NSError *error) {
+        BOOL rejectedTag = [error.domain isEqualToString:@"GHAPIClient"] && (error.code == 404 || error.code == 422);
+        if (!rejectedTag) {
+            completion(result, error);
+            return;
+        }
+        [self commitForReleaseTag:base repositoryPath:repository completion:^(NSString *baseSHA, NSError *baseError) {
+            if (baseSHA.length == 0) {
+                completion(nil, [self comparisonErrorForTag:base underlyingError:baseError ?: error]);
+                return;
+            }
+            [self commitForReleaseTag:head repositoryPath:repository completion:^(NSString *headSHA, NSError *headError) {
+                if (headSHA.length == 0) {
+                    completion(nil, [self comparisonErrorForTag:head underlyingError:headError ?: error]);
+                    return;
+                }
+                [self compareRefsForRepositoryPath:repository base:baseSHA head:headSHA page:page completion:completion];
+            }];
+        }];
+    }];
+}
+
+- (NSError *)comparisonErrorForTag:(NSString *)tag underlyingError:(NSError *)error {
+    if (![error.domain isEqualToString:@"GHAPIClient"] || (error.code != 404 && error.code != 422)) return error;
+    NSString *message = [NSString stringWithFormat:GHL(@"Не удалось найти коммит для тега %@."), tag];
+    return [NSError errorWithDomain:error.domain code:error.code
+                           userInfo:@{NSLocalizedDescriptionKey: message, NSUnderlyingErrorKey: error}];
 }
 
 - (void)releaseForOwner:(NSString *)owner repo:(NSString *)repo releaseID:(long long)releaseID completion:(GHJSONCompletionBlock)completion {

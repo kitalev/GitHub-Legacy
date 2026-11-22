@@ -718,7 +718,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     label.font = [UIFont boldSystemFontOfSize:18];
     label.textColor = GHPrimaryTextColor();
     label.text = GHL(@"Закреплённые");
-    if (GHUsesLegacyLook()) GHApplyEngravedText(label, NO);
+    if (legacy) GHApplyEngravedText(label, YES);
     [container addSubview:label];
     return container;
 }

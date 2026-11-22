@@ -11,6 +11,10 @@ static const CGFloat kGHProfileRowHeight = 24;
 static const CGFloat kGHProfileRowSpacing = 6;
 static const CGFloat kGHProfileIconSize = 16;
 
+static BOOL GHProfileUsesLightCard(void) {
+    return GHUsesLegacyLook() && ![GHThemeManager sharedManager].darkModeEnabled;
+}
+
 typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
     GHProfileInfoIconOrganization,
     GHProfileInfoIconLocation,
@@ -23,6 +27,8 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
 @property (nonatomic, strong) UILabel *textLabel;
 @property (nonatomic, strong) NSURL *url;
 @property (nonatomic, assign) GHProfileInfoIcon iconKind;
+@property (nonatomic, strong) UIView *topRule;
+@property (nonatomic, strong) UIImageView *chevron;
 @end
 
 @implementation GHProfileInfoRow
@@ -38,6 +44,11 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
         _textLabel.backgroundColor = [UIColor clearColor];
         _textLabel.lineBreakMode = NSLineBreakByTruncatingTail;
         [self addSubview:_textLabel];
+        _topRule = [[UIView alloc] init];
+        _topRule.userInteractionEnabled = NO;
+        [self addSubview:_topRule];
+        _chevron = [[UIImageView alloc] init];
+        [self addSubview:_chevron];
     }
     return self;
 }
@@ -45,9 +56,14 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat height = self.bounds.size.height;
-    self.iconView.frame = CGRectMake(0, floor((height - kGHProfileIconSize) / 2.0), kGHProfileIconSize, kGHProfileIconSize);
-    CGFloat textX = kGHProfileIconSize + 10;
-    self.textLabel.frame = CGRectMake(textX, 0, self.bounds.size.width - textX, height);
+    CGFloat width = self.bounds.size.width;
+    CGFloat iconSize = self.topRule.hidden ? kGHProfileIconSize : 22;
+    self.iconView.frame = CGRectMake(0, floor((height - iconSize) / 2), iconSize, iconSize);
+    CGFloat textX = iconSize + 10;
+    CGFloat accessoryWidth = self.chevron.hidden ? 0 : 20;
+    self.textLabel.frame = CGRectMake(textX, 0, MAX(0, width - textX - accessoryWidth), height);
+    self.topRule.frame = CGRectMake(0, 0, width, 1.0 / [UIScreen mainScreen].scale);
+    self.chevron.frame = CGRectMake(width - 12, floor((height - 20) / 2), 12, 20);
 }
 
 - (void)setHighlighted:(BOOL)highlighted {
@@ -58,6 +74,8 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
 @end
 
 @interface GHProfileHeaderView ()
+@property (nonatomic, strong) UIView *profileCard;
+@property (nonatomic, strong) CAGradientLayer *identityPlate;
 @property (nonatomic, strong) UIImageView *avatarView;
 @property (nonatomic, strong) UILabel *nameLabel;
 @property (nonatomic, strong) UILabel *loginLabel;
@@ -86,6 +104,19 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
     if (self) {
         self.backgroundColor = [UIColor clearColor];
         self.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+
+        _profileCard = [[UIView alloc] init];
+        _profileCard.userInteractionEnabled = NO;
+        _profileCard.layer.cornerRadius = 9;
+        _profileCard.layer.borderWidth = 1;
+        _profileCard.layer.masksToBounds = YES;
+        _identityPlate = [CAGradientLayer layer];
+        _identityPlate.colors = @[(__bridge id)[UIColor whiteColor].CGColor,
+                                  (__bridge id)[UIColor colorWithRed:0.87 green:0.90 blue:0.93 alpha:1].CGColor,
+                                  (__bridge id)[UIColor colorWithRed:0.65 green:0.69 blue:0.75 alpha:1].CGColor];
+        _identityPlate.locations = @[@0, @0.988, @1];
+        [_profileCard.layer addSublayer:_identityPlate];
+        [self addSubview:_profileCard];
 
         _avatarView = [[UIImageView alloc] init];
         _avatarView.layer.cornerRadius = kGHProfileAvatarSize / 2.0;
@@ -429,7 +460,8 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
 }
 
 - (void)styleInfoRow:(GHProfileInfoRow *)row {
-    UIColor *iconColor = GHSecondaryTextColor();
+    BOOL card = GHProfileUsesLightCard();
+    UIColor *iconColor = card ? [UIColor whiteColor] : GHSecondaryTextColor();
     switch (row.iconKind) {
         case GHProfileInfoIconOrganization:
             row.iconView.image = [GHIconRenderer organizationIconWithColor:iconColor size:kGHProfileIconSize];
@@ -445,8 +477,19 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
             break;
     }
     BOOL isLink = row.url != nil;
+    if (card) {
+        UIColor *plate = [UIColor colorWithRed:0.40 green:0.47 blue:0.57 alpha:1];
+        row.iconView.image = [GHIconRenderer tileWithIcon:row.iconView.image backgroundColor:plate size:22];
+    }
+    row.topRule.hidden = !card;
+    row.topRule.backgroundColor = [UIColor colorWithRed:0.81 green:0.83 blue:0.87 alpha:1];
+    row.chevron.hidden = !card || !isLink;
+    if (!row.chevron.hidden) {
+        row.chevron.image = [GHIconRenderer disclosureChevronWithColor:GHLegacyAccentColor() size:CGSizeMake(12, 20)];
+    }
+    row.textLabel.lineBreakMode = card && isLink ? NSLineBreakByTruncatingMiddle : NSLineBreakByTruncatingTail;
     row.textLabel.font = isLink ? [UIFont boldSystemFontOfSize:15] : [UIFont systemFontOfSize:15];
-    row.textLabel.textColor = GHPrimaryTextColor();
+    row.textLabel.textColor = card && isLink ? GHLegacyAccentColor() : GHPrimaryTextColor();
 }
 
 - (void)loadAvatarIfNeeded {
@@ -476,6 +519,13 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
 #pragma mark - Theme
 
 - (void)applyTheme {
+    BOOL card = GHProfileUsesLightCard();
+    self.profileCard.hidden = !card;
+    self.profileCard.backgroundColor = [UIColor colorWithWhite:0.98 alpha:1];
+    self.profileCard.layer.borderColor = [UIColor colorWithRed:0.62 green:0.66 blue:0.72 alpha:1].CGColor;
+    self.avatarView.layer.cornerRadius = card ? 10 : kGHProfileAvatarSize / 2;
+    self.avatarView.layer.borderWidth = card ? 1 : 0;
+    self.avatarView.layer.borderColor = [UIColor colorWithWhite:0 alpha:0.24].CGColor;
     self.avatarView.backgroundColor = GHSeparatorColor();
     self.nameLabel.textColor = GHPrimaryTextColor();
     self.loginLabel.textColor = GHSecondaryTextColor();
@@ -510,6 +560,7 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
 }
 
 - (CGFloat)layoutForWidth:(CGFloat)width apply:(BOOL)apply {
+    BOOL card = GHProfileUsesLightCard();
     CGFloat contentWidth = MAX(width - kGHProfilePadding * 2, 100);
     CGFloat y = kGHProfilePadding + 4;
 
@@ -528,6 +579,7 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
         self.statusEmojiView.frame = CGRectMake(5, 5, 18, 18);
     }
     y += kGHProfileAvatarSize + 16;
+    CGFloat identityHeight = y - 8 - 6;
 
     if (!self.statusView.hidden) {
         CGSize statusSize = [self.statusLabel.text sizeWithFont:self.statusLabel.font];
@@ -550,16 +602,18 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
         self.bioLabel.frame = CGRectMake(kGHProfilePadding, y, contentWidth, 0);
     }
 
+    CGFloat infoRowHeight = card ? 34 : kGHProfileRowHeight;
     for (GHProfileInfoRow *row in self.infoRows) {
         if (apply) {
             CGSize textSize = [row.textLabel.text sizeWithFont:row.textLabel.font];
-            CGFloat rowWidth = MIN(contentWidth, kGHProfileIconSize + 10 + ceil(textSize.width));
-            row.frame = CGRectMake(kGHProfilePadding, y, rowWidth, kGHProfileRowHeight);
+            CGFloat rowWidth = card ? contentWidth : MIN(contentWidth, kGHProfileIconSize + 10 + ceil(textSize.width));
+            row.frame = CGRectMake(kGHProfilePadding, y, rowWidth, infoRowHeight);
         }
-        y += kGHProfileRowHeight + kGHProfileRowSpacing;
+        y += infoRowHeight + (card ? 0 : kGHProfileRowSpacing);
     }
 
     if (!self.followersButton.hidden) {
+        if (card && self.infoRows.count > 0) y += 6;
         if (apply) {
             self.followersIconView.frame = CGRectMake(kGHProfilePadding, y + floor((kGHProfileRowHeight - kGHProfileIconSize) / 2.0),
                                                       kGHProfileIconSize, kGHProfileIconSize);
@@ -582,6 +636,10 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
         y += 36;
     }
 
+    if (apply && card) {
+        self.profileCard.frame = CGRectMake(8, 8, MAX(0, width - 16), y + 4);
+        self.identityPlate.frame = CGRectMake(0, 0, self.profileCard.bounds.size.width, identityHeight);
+    }
     y += 20;
     return y;
 }

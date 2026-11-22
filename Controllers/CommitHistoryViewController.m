@@ -201,7 +201,40 @@ static const NSInteger kCommitsPerPage = 30;
     self.tableView.backgroundView = nil;
     self.tableView.separatorColor = GHSeparatorColor();
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
+    [self updateComparisonHeader];
     [self.tableView reloadData];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (self.baseTag.length > 0 && self.tableView.tableHeaderView.frame.size.width != self.tableView.bounds.size.width) {
+        [self updateComparisonHeader];
+    }
+}
+
+- (void)updateComparisonHeader {
+    if (self.baseTag.length == 0) return;
+    CGFloat width = self.tableView.bounds.size.width;
+    if (width <= kCommitMargin * 2) return;
+
+    NSString *title = [NSString stringWithFormat:@"%@ → %@", self.baseTag, self.headTag];
+    UIFont *font = [UIFont boldSystemFontOfSize:16];
+    CGFloat textWidth = width - kCommitMargin * 2;
+    CGSize size = [title sizeWithFont:font constrainedToSize:CGSizeMake(textWidth, CGFLOAT_MAX) lineBreakMode:NSLineBreakByWordWrapping];
+    CGFloat textHeight = ceil(MIN(size.height, font.lineHeight * 2));
+    CGRect frame = CGRectMake(0, 0, width, textHeight + 22);
+    UIView *header = [[UIView alloc] initWithFrame:frame];
+    header.backgroundColor = GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHBackgroundColor();
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(kCommitMargin, 11, textWidth, textHeight)];
+    label.backgroundColor = [UIColor clearColor];
+    label.font = font;
+    label.textColor = GHPrimaryTextColor();
+    label.numberOfLines = 2;
+    label.lineBreakMode = NSLineBreakByTruncatingTail;
+    label.text = title;
+    if (GHUsesLegacyLook()) GHApplyEngravedText(label, YES);
+    [header addSubview:label];
+    self.tableView.tableHeaderView = header;
 }
 
 - (NSDictionary *)safeDictForKey:(NSString *)key inDict:(NSDictionary *)dict {
@@ -358,16 +391,6 @@ static const NSInteger kCommitsPerPage = 30;
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return self.comparisonLoaded && self.commits.count == 0 ? 1 : self.commits.count;
-}
-
-- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
-    if (self.baseTag.length == 0) return nil;
-    NSString *title = [NSString stringWithFormat:@"%@ → %@", self.baseTag, self.headTag];
-    return GHGroupedSectionHeaderView(title);
-}
-
-- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
-    return self.baseTag.length > 0 ? GHGroupedSectionHeaderHeight(self.baseTag) : 0;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {

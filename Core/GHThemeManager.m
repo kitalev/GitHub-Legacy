@@ -23,6 +23,103 @@ static UIImage *GHFlatNavigationBarImage(BOOL dark);
 - (void)setBarStyle:(UIBarStyle)barStyle;
 @end
 
+static UIColor *GHFlatTabColor(BOOL selected) {
+    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+    if (!selected) return [UIColor colorWithWhite:dark ? 0.68 : 0.35 alpha:1];
+    return dark ? [UIColor colorWithRed:0.36 green:0.65 blue:1 alpha:1]
+                : [UIColor colorWithRed:0 green:0.36 blue:0.78 alpha:1];
+}
+
+static UIImage *GHFlatTabIcon(UIImage *source, UIColor *color) {
+    if (!source) return nil;
+    UIGraphicsBeginImageContextWithOptions(source.size, NO, 0);
+    CGRect bounds = CGRectMake(0, 0, source.size.width, source.size.height);
+    [source drawInRect:bounds];
+    [color setFill];
+    UIRectFillUsingBlendMode(bounds, kCGBlendModeSourceIn);
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return image;
+}
+
+// Before iOS 5 the system always applies highlights to the tab icon masks.
+// Leave the native tab controls in place to handle taps and accessibility.
+@interface GHFlatTabBarOverlay : UIView
+@end
+
+@implementation GHFlatTabBarOverlay
+
+- (void)drawRect:(CGRect)rect {
+    UITabBar *tabBar = (UITabBar *)self.superview;
+    NSArray *items = tabBar.items;
+    if (items.count == 0) return;
+    CGFloat width = self.bounds.size.width / items.count;
+    CGFloat height = self.bounds.size.height;
+    for (NSUInteger index = 0; index < items.count; index++) {
+        UITabBarItem *item = items[index];
+        UIColor *color = GHFlatTabColor(item == tabBar.selectedItem);
+        UIImage *icon = GHFlatTabIcon(item.image, color);
+        CGFloat x = width * index;
+        [icon drawAtPoint:CGPointMake(floor(x + (width - icon.size.width) / 2), MAX(0, floor((height - 14 - icon.size.height) / 2)))];
+        [color set];
+        [item.title drawInRect:CGRectMake(x + 2, MAX(0, height - 15), width - 4, 13)
+                      withFont:[UIFont boldSystemFontOfSize:10] lineBreakMode:NSLineBreakByTruncatingTail alignment:NSTextAlignmentCenter];
+    }
+}
+
+@end
+
+static BOOL GHSupportsOriginalTabImages(void) {
+    return [UIImage instancesRespondToSelector:@selector(imageWithRenderingMode:)] ||
+        [UITabBarItem instancesRespondToSelector:@selector(setFinishedSelectedImage:withFinishedUnselectedImage:)];
+}
+
+void GHRefreshFlatTabBar(UITabBar *tabBar) {
+    static const NSInteger overlayTag = 3408;
+    UIView *overlay = [tabBar viewWithTag:overlayTag];
+    if (GHUsesLegacyLook() || GHSupportsOriginalTabImages()) {
+        [overlay removeFromSuperview];
+        return;
+    }
+    if (!tabBar) return;
+    if (!overlay) {
+        overlay = [[GHFlatTabBarOverlay alloc] initWithFrame:tabBar.bounds];
+        overlay.tag = overlayTag;
+        overlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        overlay.contentMode = UIViewContentModeRedraw;
+        overlay.userInteractionEnabled = NO;
+        [tabBar addSubview:overlay];
+    }
+    overlay.backgroundColor = GHCellBackgroundColor();
+    [tabBar bringSubviewToFront:overlay];
+    [overlay setNeedsDisplay];
+}
+
+static void GHStyleFlatTabItems(UITabBar *tabBar) {
+    if (!GHSupportsOriginalTabImages()) {
+        GHRefreshFlatTabBar(tabBar);
+        return;
+    }
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(1, 1), NO, 0);
+    tabBar.selectionIndicatorImage = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    UIColor *normal = GHFlatTabColor(NO);
+    UIColor *selected = GHFlatTabColor(YES);
+    for (UITabBarItem *item in tabBar.items) {
+        UIImage *normalImage = GHFlatTabIcon(item.image, normal);
+        UIImage *selectedImage = GHFlatTabIcon(item.image, selected);
+        if ([normalImage respondsToSelector:@selector(imageWithRenderingMode:)]) {
+            item.image = [normalImage imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+            item.selectedImage = [selectedImage imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+        } else if ([item respondsToSelector:@selector(setFinishedSelectedImage:withFinishedUnselectedImage:)]) {
+            [item setFinishedSelectedImage:selectedImage withFinishedUnselectedImage:normalImage];
+        }
+        UIColor *clear = [UIColor clearColor];
+        [item setTitleTextAttributes:@{UITextAttributeTextColor: normal, UITextAttributeTextShadowColor: clear} forState:UIControlStateNormal];
+        [item setTitleTextAttributes:@{UITextAttributeTextColor: selected, UITextAttributeTextShadowColor: clear} forState:UIControlStateSelected];
+    }
+}
+
 @implementation GHThemeManager
 
 + (instancetype)sharedManager {
@@ -126,6 +223,7 @@ static UIImage *GHFlatNavigationBarImage(BOOL dark);
         } else if (customFlat) {
             tabBarController.tabBar.backgroundImage = GHFlatNavigationBarImage(self.darkModeEnabled);
         }
+        if (!GHUsesLegacyLook()) GHStyleFlatTabItems(tabBarController.tabBar);
         for (id vc in tabBarController.viewControllers) {
             if ([vc isKindOfClass:[UINavigationController class]]) {
                 styleNav(vc);
@@ -783,22 +881,25 @@ UIImage *GHGlossyDiscImageWithColors(UIImage *icon, CGFloat diameter, UIColor *t
 }
 
 UIColor *GHLegacyGroupBackgroundColor(void) {
-    if ([GHThemeManager sharedManager].darkModeEnabled) return GHBackgroundColor();
-
-    static UIColor *pinstripes;
+    static UIColor *pinstripes[2];
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        UIColor *base = [UIColor colorWithRed:0.81 green:0.83 blue:0.87 alpha:1];
-        UIGraphicsBeginImageContext(CGSizeMake(4, 1));
-        [base setFill];
-        UIRectFill(CGRectMake(0, 0, 4, 1));
-        [[UIColor colorWithRed:0.77 green:0.80 blue:0.84 alpha:1] setFill];
-        UIRectFill(CGRectMake(0, 0, 1, 1));
-        UIImage *tile = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-        pinstripes = tile ? [UIColor colorWithPatternImage:tile] : base;
+        for (NSInteger dark = 0; dark <= 1; dark++) {
+            UIColor *base = dark ? [UIColor colorWithWhite:0.075 alpha:1]
+                                 : [UIColor colorWithRed:0.81 green:0.83 blue:0.87 alpha:1];
+            UIColor *stripe = dark ? [UIColor colorWithWhite:0.105 alpha:1]
+                                   : [UIColor colorWithRed:0.77 green:0.80 blue:0.84 alpha:1];
+            UIGraphicsBeginImageContext(CGSizeMake(4, 1));
+            [base setFill];
+            UIRectFill(CGRectMake(0, 0, 4, 1));
+            [stripe setFill];
+            UIRectFill(CGRectMake(0, 0, 1, 1));
+            UIImage *tile = UIGraphicsGetImageFromCurrentImageContext();
+            UIGraphicsEndImageContext();
+            pinstripes[dark] = tile ? [UIColor colorWithPatternImage:tile] : base;
+        }
     });
-    return pinstripes;
+    return pinstripes[[GHThemeManager sharedManager].darkModeEnabled];
 }
 
 void GHApplyEngravedText(UILabel *label, BOOL heading) {

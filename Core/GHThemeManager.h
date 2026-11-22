@@ -47,6 +47,7 @@ void GHStyleButton(UIButton *button, GHButtonStyle style);
 // Automatic follows the OS. An explicit style overrides the app's appearance.
 BOOL GHUsesLegacyLook(void);
 NSString *GHInterfaceStyleTitle(GHInterfaceStyle style);
+void GHRefreshFlatTabBar(UITabBar *tabBar);
 // Link and accent colour for iOS 3-6, the slate blue of grouped table values.
 UIColor *GHLegacyAccentColor(void);
 // A navigation bar icon button: on iOS 3-6 drawn like a bordered bar button of the current bar.

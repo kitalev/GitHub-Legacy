@@ -22,7 +22,7 @@ NSString * const kGHAppDidEnterBackgroundNotification = @"GHAppDidEnterBackgroun
 NSString * const kGHAppWillEnterForegroundNotification = @"GHAppWillEnterForegroundNotification";
 NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
 
-@interface AppDelegate ()
+@interface AppDelegate () <UITabBarControllerDelegate>
 
 @property (nonatomic, strong) UITabBarItem *exploreTabItem;
 @property (nonatomic, strong) UITabBarItem *searchTabItem;
@@ -112,6 +112,7 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
         if (section > 0) [self.sidebarViewController selectIndex:section];
     } else {
         self.tabBarController = [[UITabBarController alloc] init];
+        self.tabBarController.delegate = self;
         exploreVC.notificationsViewController = notificationsVC;
         self.tabBarController.viewControllers = @[exploreNav, searchNav, starredNav, profileNav];
         self.window.rootViewController = self.tabBarController;
@@ -188,7 +189,12 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
     }
     if ([self.tabBarController.viewControllers containsObject:navigationController]) {
         self.tabBarController.selectedViewController = navigationController;
+        GHRefreshFlatTabBar(self.tabBarController.tabBar);
     }
+}
+
+- (void)tabBarController:(UITabBarController *)tabBarController didSelectViewController:(UIViewController *)viewController {
+    GHRefreshFlatTabBar(tabBarController.tabBar);
 }
 
 - (UINavigationController *)currentNavigationController {
@@ -310,6 +316,7 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
     self.profileTabItem.title = GHL(@"Профиль");
     self.notificationsTabItem.title = GHL(@"Уведомления");
     [self.sidebarViewController reloadTitles];
+    GHRefreshFlatTabBar(self.tabBarController.tabBar);
 }
 
 - (void)dealloc {
