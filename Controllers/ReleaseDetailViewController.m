@@ -160,6 +160,9 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
 
 @interface GHReleaseReactionOverlay : UIControl
 @property (nonatomic, weak) UIButton *anchor;
+@property (nonatomic, weak) UITableView *tableView;
+@property (nonatomic, weak) UINavigationBar *navigationBar;
+@property (nonatomic, weak) UITabBar *tabBar;
 @property (nonatomic, strong) UIView *card;
 @end
 
@@ -167,13 +170,57 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGSize size = self.card.bounds.size;
-    CGRect anchor = self.anchor.window ? [self.anchor convertRect:self.anchor.bounds toView:self]
-        : CGRectMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds), 0, 0);
-    CGFloat x = MIN(MAX(8, CGRectGetMidX(anchor) - size.width / 2), MAX(8, CGRectGetWidth(self.bounds) - size.width - 8));
-    CGFloat y = CGRectGetMaxY(anchor) + 8;
-    if (y + size.height > CGRectGetHeight(self.bounds) - 8) y = CGRectGetMinY(anchor) - size.height - 8;
-    y = MIN(MAX(8, y), MAX(8, CGRectGetHeight(self.bounds) - size.height - 8));
+    if (!self.card) return;
+
+    CGRect viewport = self.bounds;
+    if (self.tableView.window) {
+        CGRect tableBounds = [self.tableView convertRect:self.tableView.bounds toView:self];
+        CGRect intersection = CGRectIntersection(viewport, tableBounds);
+        if (!CGRectIsEmpty(intersection)) viewport = intersection;
+    }
+    if (self.navigationBar.window && !self.navigationBar.hidden) {
+        CGRect navBounds = [self.navigationBar convertRect:self.navigationBar.bounds toView:self];
+        CGFloat top = MAX(CGRectGetMinY(viewport), CGRectGetMaxY(navBounds));
+        viewport.size.height = CGRectGetMaxY(viewport) - top;
+        viewport.origin.y = top;
+    }
+    if (self.tabBar.window && !self.tabBar.hidden) {
+        CGRect tabBounds = [self.tabBar convertRect:self.tabBar.bounds toView:self];
+        viewport.size.height = MIN(CGRectGetMaxY(viewport), CGRectGetMinY(tabBounds)) - CGRectGetMinY(viewport);
+    }
+    if (CGRectIsEmpty(viewport)) viewport = self.bounds;
+
+    const CGFloat margin = 8;
+    const CGFloat preferredCellSize = 60;
+    NSUInteger count = self.card.subviews.count;
+    NSUInteger columns = MIN(count, CGRectGetHeight(viewport) < 220 ? 4 : 3);
+    if (columns == 0) return;
+    NSUInteger rows = (count + columns - 1) / columns;
+    CGFloat cellSize = floor(MIN(preferredCellSize, MIN((CGRectGetWidth(viewport) - 4 * margin) / columns,
+                                                       (CGRectGetHeight(viewport) - 4 * margin) / rows)));
+    if (cellSize <= 0) return;
+    CGSize size = CGSizeMake(columns * cellSize + 2 * margin, rows * cellSize + 2 * margin);
+    self.card.bounds = (CGRect){CGPointZero, size};
+    [self.card.subviews enumerateObjectsUsingBlock:^(UIView *tile, NSUInteger index, BOOL *stop) {
+        tile.frame = CGRectMake(margin + index % columns * cellSize, margin + index / columns * cellSize, cellSize, cellSize);
+    }];
+
+    CGRect anchor = self.anchor.window ? [self.anchor convertRect:self.anchor.bounds toView:self] : CGRectNull;
+    if (!CGRectIntersectsRect(viewport, anchor)) {
+        self.card.center = CGPointMake(CGRectGetMidX(viewport), CGRectGetMidY(viewport));
+        return;
+    }
+
+    CGRect usable = CGRectInset(viewport, margin, margin);
+    CGFloat x = CGRectGetMidX(anchor) - size.width / 2;
+    CGFloat y = CGRectGetMaxY(anchor) + margin;
+    if (y + size.height > CGRectGetMaxY(usable)) y = CGRectGetMinY(anchor) - size.height - margin;
+    if (y < CGRectGetMinY(usable) && CGRectGetMaxX(anchor) + margin + size.width <= CGRectGetMaxX(usable)) {
+        x = CGRectGetMaxX(anchor) + margin;
+        y = CGRectGetMidY(anchor) - size.height / 2;
+    }
+    x = MIN(MAX(CGRectGetMinX(usable), x), CGRectGetMaxX(usable) - size.width);
+    y = MIN(MAX(CGRectGetMinY(usable), y), CGRectGetMaxY(usable) - size.height);
     self.card.center = CGPointMake(x + size.width / 2, y + size.height / 2);
 }
 
@@ -440,7 +487,7 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
         self.ownerLogin.length > 0 && self.repoName.length > 0 &&
         !([draft respondsToSelector:@selector(boolValue)] && [draft boolValue]);
     self.navigationItem.rightBarButtonItem = available
-        ? [[UIBarButtonItem alloc] initWithTitle:GHL(@"Сравнить") style:UIBarButtonItemStylePlain target:self action:@selector(compareRelease)]
+        ? GHMakeComparisonBarButton(GHL(@"Сравнить"), self, @selector(compareRelease))
         : nil;
 }
 
@@ -448,7 +495,7 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
     RepoDetailViewController *picker = [[RepoDetailViewController alloc] init];
     picker.ownerLogin = self.ownerLogin;
     picker.repoName = self.repoName;
-    picker.comparisonHeadTag = self.releaseInfo[@"tag_name"];
+    picker.comparisonHeadRelease = self.releaseInfo;
     [self.navigationController pushViewController:picker animated:YES];
 }
 
@@ -725,6 +772,8 @@ static const CGFloat kReactionsRowHeight = 46.0;
 
     scrollView.contentSize = CGSizeMake(x + 15 - spacing, kReactionButtonHeight);
     [cell.contentView addSubview:scrollView];
+    self.reactionOverlay.anchor = addButton;
+    [self.reactionOverlay setNeedsLayout];
 }
 
 - (UIButton *)reactionAddButton {
@@ -806,22 +855,20 @@ static const CGFloat kReactionsRowHeight = 46.0;
     UIView *host = self.navigationController.view ?: self.view;
     [self.reactionOverlay removeFromSuperview];
 
-    static const CGFloat kCardWidth = 196;
-    static const CGFloat kCellSize = 60;
-    static const NSInteger kColumns = 3;
     NSArray *contents = GHReactionContents();
-    NSInteger rows = (contents.count + kColumns - 1) / kColumns;
-    CGFloat cardHeight = rows * kCellSize + 16;
 
     GHReleaseReactionOverlay *dimmer = [[GHReleaseReactionOverlay alloc] initWithFrame:host.bounds];
     dimmer.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     dimmer.backgroundColor = [UIColor colorWithWhite:0 alpha:0.25];
     dimmer.anchor = button;
+    dimmer.tableView = self.tableView;
+    dimmer.navigationBar = self.navigationController.navigationBar;
+    dimmer.tabBar = self.tabBarController.tabBar;
     [dimmer addTarget:self action:@selector(dismissReactionPicker) forControlEvents:UIControlEventTouchUpInside];
     self.reactionOverlay = dimmer;
     [host addSubview:dimmer];
 
-    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(0, 0, kCardWidth, cardHeight)];
+    UIView *card = [[UIView alloc] init];
     card.backgroundColor = GHCellBackgroundColor();
     card.layer.cornerRadius = 14;
     card.layer.masksToBounds = NO;
@@ -833,34 +880,34 @@ static const CGFloat kReactionsRowHeight = 46.0;
     card.transform = CGAffineTransformMakeScale(0.85, 0.85);
     dimmer.card = card;
     [dimmer addSubview:card];
-    [dimmer setNeedsLayout];
-    [dimmer layoutIfNeeded];
-
     for (NSInteger i = 0; i < contents.count; i++) {
-        NSInteger row = i / kColumns;
-        NSInteger col = i % kColumns;
-        CGRect cellFrame = CGRectMake(col * kCellSize + 8, row * kCellSize + 8, kCellSize, kCellSize);
+        UIView *tile = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 60, 60)];
+        [card addSubview:tile];
         BOOL isMine = self.myReactionIDs[contents[i]] != nil;
 
         if (isMine) {
             static const CGFloat kHighlightInset = 8;
-            UIView *highlight = [[UIView alloc] initWithFrame:CGRectInset(cellFrame, kHighlightInset, kHighlightInset)];
+            UIView *highlight = [[UIView alloc] initWithFrame:CGRectInset(tile.bounds, kHighlightInset, kHighlightInset)];
+            highlight.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
             highlight.backgroundColor = GHReactionSelectedBackgroundColor();
-            highlight.layer.cornerRadius = (kCellSize - kHighlightInset * 2) / 2.0;
+            highlight.layer.cornerRadius = CGRectGetWidth(highlight.bounds) / 2.0;
             highlight.layer.masksToBounds = YES;
             highlight.userInteractionEnabled = NO;
-            [card addSubview:highlight];
+            [tile addSubview:highlight];
         }
 
         UIButton *emojiButton = [UIButton buttonWithType:UIButtonTypeCustom];
-        emojiButton.frame = cellFrame;
+        emojiButton.frame = tile.bounds;
+        emojiButton.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         emojiButton.tag = kReactionButtonTagBase + i;
         emojiButton.titleLabel.font = [UIFont systemFontOfSize:28];
         [emojiButton setTitle:GHReactionEmoji(contents[i]) forState:UIControlStateNormal];
         emojiButton.backgroundColor = [UIColor clearColor];
         [emojiButton addTarget:self action:@selector(reactionPickerEmojiTapped:) forControlEvents:UIControlEventTouchUpInside];
-        [card addSubview:emojiButton];
+        [tile addSubview:emojiButton];
     }
+    [dimmer setNeedsLayout];
+    [dimmer layoutIfNeeded];
 
     [UIView animateWithDuration:0.18 animations:^{
         dimmer.alpha = 1;

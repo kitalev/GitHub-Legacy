@@ -1167,34 +1167,22 @@ static void GHStrokeSegment(CGPoint from, CGPoint to, CGFloat line) {
 
 + (UIImage *)bellIconWithColor:(UIColor *)color size:(CGFloat)size {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
+    CGContextScaleCTM(UIGraphicsGetCurrentContext(), size / 24.0, size / 24.0);
+    [color setStroke];
     [color setFill];
 
-    CGFloat cx = size / 2.0;
-    CGFloat top = size * 0.14;
-    CGFloat shoulder = size * 0.36;
-    CGFloat rimY = size * 0.72;
-    CGFloat halfTop = size * 0.20;
-    CGFloat halfRim = size * 0.38;
-
     UIBezierPath *bell = [UIBezierPath bezierPath];
-    [bell moveToPoint:CGPointMake(cx - halfRim, rimY)];
-    [bell addCurveToPoint:CGPointMake(cx - halfTop, shoulder)
-            controlPoint1:CGPointMake(cx - halfRim * 0.62, rimY - size * 0.08)
-            controlPoint2:CGPointMake(cx - halfTop, rimY - size * 0.12)];
-    [bell addCurveToPoint:CGPointMake(cx + halfTop, shoulder)
-            controlPoint1:CGPointMake(cx - halfTop, top)
-            controlPoint2:CGPointMake(cx + halfTop, top)];
-    [bell addCurveToPoint:CGPointMake(cx + halfRim, rimY)
-            controlPoint1:CGPointMake(cx + halfTop, rimY - size * 0.12)
-            controlPoint2:CGPointMake(cx + halfRim * 0.62, rimY - size * 0.08)];
+    bell.lineWidth = 1.9;
+    bell.lineJoinStyle = kCGLineJoinRound;
+    [bell moveToPoint:CGPointMake(4, 17.5)];
+    [bell addQuadCurveToPoint:CGPointMake(6.3, 11) controlPoint:CGPointMake(6.3, 15.3)];
+    [bell addLineToPoint:CGPointMake(6.3, 9)];
+    [bell addCurveToPoint:CGPointMake(17.7, 9) controlPoint1:CGPointMake(6.3, 1.4) controlPoint2:CGPointMake(17.7, 1.4)];
+    [bell addLineToPoint:CGPointMake(17.7, 11)];
+    [bell addQuadCurveToPoint:CGPointMake(20, 17.5) controlPoint:CGPointMake(17.7, 15.3)];
     [bell closePath];
-    [bell fill];
-
-    CGFloat knob = size * 0.07;
-    [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(cx - knob, top - knob * 1.2, knob * 2, knob * 2)] fill];
-
-    CGFloat clapper = size * 0.10;
-    [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(cx - clapper, rimY + size * 0.03, clapper * 2, clapper * 2)] fill];
+    [bell stroke];
+    [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(10.5, 19.5, 3, 3)] fill];
 
     UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();

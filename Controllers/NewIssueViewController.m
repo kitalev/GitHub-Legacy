@@ -1004,7 +1004,7 @@ static UIImage *GHNewIssueRemoveBadge(void) {
             [weakSelf ensureUploadAccess:then];
         }];
     };
-    UINavigationController *navigationController = [[UINavigationController alloc] initWithRootViewController:loginVC];
+    UINavigationController *navigationController = GHMakeNavigationController(loginVC);
     [self presentViewController:navigationController animated:YES completion:nil];
 }
 

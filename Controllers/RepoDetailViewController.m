@@ -165,7 +165,7 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
 @property (nonatomic, strong) GHListPager *releasePager;
 @property (nonatomic, assign) NSUInteger releaseLoadGeneration;
 @property (nonatomic, assign) BOOL choosingComparison;
-@property (nonatomic, copy) NSString *comparisonBaseTag;
+@property (nonatomic, copy) NSDictionary *comparisonBaseRelease;
 @end
 
 @interface RepoDetailViewController (GHReleaseRouting)
@@ -267,6 +267,7 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
 
     self.tableView.backgroundView = nil;
     self.tableView.separatorColor = GHSeparatorColor();
+    if (self.loaded) [self updateComparisonButton];
     [self.tableView reloadData];
 }
 
@@ -313,14 +314,54 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
     }
 }
 
+- (NSString *)comparisonHeadTag {
+    return GHReleaseSafeString(self.comparisonHeadRelease, @"tag_name");
+}
+
+- (NSString *)comparisonBaseTag {
+    return GHReleaseSafeString(self.comparisonBaseRelease, @"tag_name");
+}
+
+- (NSComparisonResult)compareRelease:(NSDictionary *)first toRelease:(NSDictionary *)second {
+    NSString *firstDate = GHReleaseSafeString(first, @"published_at");
+    NSString *secondDate = GHReleaseSafeString(second, @"published_at");
+    if (firstDate.length == 0) firstDate = GHReleaseSafeString(first, @"created_at");
+    if (secondDate.length == 0) secondDate = GHReleaseSafeString(second, @"created_at");
+    if (firstDate.length > 0 && secondDate.length > 0) {
+        NSComparisonResult order = [firstDate compare:secondDate];
+        if (order != NSOrderedSame) return order;
+    }
+
+    long long firstID = [first[@"id"] respondsToSelector:@selector(longLongValue)] ? [first[@"id"] longLongValue] : 0;
+    long long secondID = [second[@"id"] respondsToSelector:@selector(longLongValue)] ? [second[@"id"] longLongValue] : 0;
+    if (firstID && secondID && firstID != secondID) return firstID < secondID ? NSOrderedAscending : NSOrderedDescending;
+
+    NSUInteger firstIndex = [self.releases indexOfObject:first];
+    NSString *secondTag = GHReleaseSafeString(second, @"tag_name");
+    for (NSUInteger index = 0; firstIndex != NSNotFound && index < self.releases.count; index++) {
+        if (![GHReleaseSafeString(self.releases[index], @"tag_name") isEqualToString:secondTag]) continue;
+        if (firstIndex != index) return firstIndex > index ? NSOrderedAscending : NSOrderedDescending;
+        break;
+    }
+    return NSOrderedSame;
+}
+
+- (BOOL)canCompareRelease:(NSDictionary *)release {
+    NSString *tag = GHReleaseSafeString(release, @"tag_name");
+    if (tag.length == 0 || GHReleaseBool(release, @"draft") || [tag isEqualToString:self.comparisonHeadTag] ||
+        [tag isEqualToString:self.comparisonBaseTag]) return NO;
+    if (self.comparisonHeadRelease) return [self compareRelease:release toRelease:self.comparisonHeadRelease] == NSOrderedAscending;
+    if (self.comparisonBaseRelease) return [self compareRelease:release toRelease:self.comparisonBaseRelease] == NSOrderedDescending;
+    return YES;
+}
+
 - (void)updateComparisonButton {
     if (!self.choosingComparison && self.releases.count < 2) {
         self.navigationItem.rightBarButtonItem = nil;
         return;
     }
     NSString *title = self.choosingComparison ? GHL(@"Отмена") : GHL(@"Сравнить");
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:title style:UIBarButtonItemStylePlain
-                                                                            target:self action:@selector(toggleComparisonSelection)];
+    self.navigationItem.rightBarButtonItem = GHMakeComparisonBarButton(title, self, @selector(toggleComparisonSelection));
 }
 
 - (void)toggleComparisonSelection {
@@ -329,7 +370,7 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
         return;
     }
     self.choosingComparison = !self.choosingComparison;
-    self.comparisonBaseTag = nil;
+    self.comparisonBaseRelease = nil;
     [self updateComparisonButton];
     [self.tableView reloadData];
 }
@@ -362,8 +403,13 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
     label.backgroundColor = [UIColor clearColor];
     label.font = [UIFont systemFontOfSize:17];
     label.textColor = GHSecondaryTextColor();
-    if (self.choosingComparison && self.comparisonHeadTag.length > 0 && self.releases.count == 1 &&
-        [GHReleaseSafeString(self.releases[0], @"tag_name") isEqualToString:self.comparisonHeadTag] && !self.releasePager.hasMore) {
+    BOOL hasCandidate = self.releasePager.hasMore;
+    if (self.choosingComparison && !hasCandidate) {
+        for (NSDictionary *release in self.releases) {
+            if ([self canCompareRelease:release]) { hasCandidate = YES; break; }
+        }
+    }
+    if (self.choosingComparison && !hasCandidate) {
         label.text = GHL(@"Нет других релизов");
     } else if (self.choosingComparison) {
         label.text = self.comparisonBaseTag.length > 0
@@ -407,13 +453,19 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
     NSString *tag = GHReleaseSafeString(release, @"tag_name");
     BOOL selected = self.choosingComparison &&
         ([tag isEqualToString:self.comparisonBaseTag] || [tag isEqualToString:self.comparisonHeadTag]);
-    BOOL selectable = !self.choosingComparison || (!selected && tag.length > 0 && !GHReleaseBool(release, @"draft"));
+    BOOL selectable = !self.choosingComparison || [self canCompareRelease:release];
+    cell.contentView.alpha = selectable || selected ? 1 : 0.45;
     cell.accessoryType = selected ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
     cell.selectionStyle = selectable ? UITableViewCellSelectionStyleBlue : UITableViewCellSelectionStyleNone;
     return cell;
 }
 
 #pragma mark - UITableViewDelegate
+
+- (NSIndexPath *)tableView:(UITableView *)tableView willSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.choosingComparison && ((NSUInteger)indexPath.row >= self.releases.count || ![self canCompareRelease:self.releases[indexPath.row]])) return nil;
+    return indexPath;
+}
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
     if (self.releases.count > 0) [self.releasePager loadMoreIfNeededForRow:indexPath.row ofCount:self.releases.count];
@@ -428,16 +480,15 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
 
     if (self.choosingComparison) {
         NSString *tag = GHReleaseSafeString(release, @"tag_name");
-        if (tag.length == 0 || GHReleaseBool(release, @"draft") ||
-            [tag isEqualToString:self.comparisonHeadTag] || [tag isEqualToString:self.comparisonBaseTag]) return;
+        if (![self canCompareRelease:release]) return;
         if (self.comparisonHeadTag.length == 0 && self.comparisonBaseTag.length == 0) {
-            self.comparisonBaseTag = tag;
+            self.comparisonBaseRelease = release;
             [tableView reloadData];
             return;
         }
 
         NSString *base = self.comparisonHeadTag.length > 0 ? tag : self.comparisonBaseTag;
-        NSString *head = self.comparisonHeadTag ?: tag;
+        NSString *head = self.comparisonHeadTag.length > 0 ? self.comparisonHeadTag : tag;
         CommitHistoryViewController *comparison = [[CommitHistoryViewController alloc] initWithBaseReleaseTag:base headReleaseTag:head];
         comparison.ownerLogin = self.ownerLogin;
         comparison.repoName = self.repoName;

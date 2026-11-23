@@ -73,19 +73,19 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
     UIImage *exploreIcon = [GHIconRenderer compassIconWithColor:iconColor size:iconSize];
     self.exploreTabItem = [[UITabBarItem alloc] initWithTitle:GHL(@"Обзор") image:exploreIcon tag:0];
     exploreVC.tabBarItem = self.exploreTabItem;
-    UINavigationController *exploreNav = [[UINavigationController alloc] initWithRootViewController:exploreVC];
+    UINavigationController *exploreNav = GHMakeNavigationController(exploreVC);
 
     RepoSearchViewController *searchVC = [[RepoSearchViewController alloc] init];
     UIImage *searchIcon = [GHIconRenderer searchIconWithColor:iconColor size:iconSize];
     self.searchTabItem = [[UITabBarItem alloc] initWithTitle:GHL(@"Поиск") image:searchIcon tag:1];
     searchVC.tabBarItem = self.searchTabItem;
-    UINavigationController *searchNav = [[UINavigationController alloc] initWithRootViewController:searchVC];
+    UINavigationController *searchNav = GHMakeNavigationController(searchVC);
 
     StarredReposViewController *starredVC = [[StarredReposViewController alloc] init];
     UIImage *starredIcon = [GHIconRenderer starIconWithColor:iconColor size:iconSize filled:YES];
     self.starredTabItem = [[UITabBarItem alloc] initWithTitle:GHL(@"Избранное") image:starredIcon tag:2];
     starredVC.tabBarItem = self.starredTabItem;
-    UINavigationController *starredNav = [[UINavigationController alloc] initWithRootViewController:starredVC];
+    UINavigationController *starredNav = GHMakeNavigationController(starredVC);
 
     NotificationsViewController *notificationsVC = [[NotificationsViewController alloc] init];
     UIImage *notificationsIcon = [GHIconRenderer bellIconWithColor:iconColor size:iconSize];
@@ -94,14 +94,14 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
     BOOL pad = [[UIDevice currentDevice] respondsToSelector:@selector(userInterfaceIdiom)]
         && [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad
         && NSClassFromString(@"UISplitViewController") != Nil;
-    UINavigationController *notificationsNav = pad ? [[UINavigationController alloc] initWithRootViewController:notificationsVC] : nil;
+    UINavigationController *notificationsNav = GHMakeNavigationController(notificationsVC);
     self.notificationsViewController = notificationsVC;
 
     ProfileViewController *profileVC = [[ProfileViewController alloc] init];
     UIImage *profileIcon = [GHIconRenderer personIconWithColor:iconColor size:iconSize];
     self.profileTabItem = [[UITabBarItem alloc] initWithTitle:GHL(@"Профиль") image:profileIcon tag:3];
     profileVC.tabBarItem = self.profileTabItem;
-    UINavigationController *profileNav = [[UINavigationController alloc] initWithRootViewController:profileVC];
+    UINavigationController *profileNav = GHMakeNavigationController(profileVC);
 
     self.exploreNavigationController = exploreNav;
     self.profileNavigationController = profileNav;
@@ -113,8 +113,7 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
     } else {
         self.tabBarController = [[UITabBarController alloc] init];
         self.tabBarController.delegate = self;
-        exploreVC.notificationsViewController = notificationsVC;
-        self.tabBarController.viewControllers = @[exploreNav, searchNav, starredNav, profileNav];
+        self.tabBarController.viewControllers = @[exploreNav, searchNav, starredNav, notificationsNav, profileNav];
         self.window.rootViewController = self.tabBarController;
         if (section < self.tabBarController.viewControllers.count) self.tabBarController.selectedIndex = section;
     }

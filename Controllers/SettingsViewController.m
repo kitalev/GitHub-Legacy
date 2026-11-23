@@ -132,6 +132,7 @@ static const NSInteger kStyleAlertTag = 3;
 
 @interface SettingsViewController ()
 
+@property (nonatomic, strong) UISwitch *darkModeSwitch;
 @property (nonatomic, copy) NSString *loggedInUsername;
 @property (nonatomic, assign) BOOL accountRowLoading;
 
@@ -181,6 +182,7 @@ static const NSInteger kStyleAlertTag = 3;
     GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
     [self.tableView reloadData];
+    if (self.tableView.window) [self.tableView layoutIfNeeded];
 }
 
 #pragma mark - Аккаунт
@@ -406,10 +408,13 @@ static const NSInteger kStyleAlertTag = 3;
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
             cell.accessoryType = UITableViewCellAccessoryNone;
 
-            UISwitch *darkSwitch = GHMakeSwitch();
-            darkSwitch.on = [GHThemeManager sharedManager].darkModeEnabled;
-            [darkSwitch addTarget:self action:@selector(darkModeSwitchToggled:) forControlEvents:UIControlEventValueChanged];
-            cell.accessoryView = darkSwitch;
+            if (!self.darkModeSwitch) {
+                self.darkModeSwitch = GHMakeSwitch();
+                [self.darkModeSwitch addTarget:self action:@selector(darkModeSwitchToggled:) forControlEvents:UIControlEventValueChanged];
+            }
+            BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+            if (self.darkModeSwitch.isOn != dark) self.darkModeSwitch.on = dark;
+            cell.accessoryView = self.darkModeSwitch;
             return cell;
         }
 

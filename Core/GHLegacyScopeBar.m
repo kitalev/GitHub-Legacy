@@ -76,20 +76,29 @@ static void GHFillVerticalGradient(CGContextRef context, CGRect rect, UIColor *t
     if (count == 0 || control.size.width <= 0) return;
 
     if (!GHUsesLegacyLook()) {
-        UIFont *font = [UIFont boldSystemFontOfSize:12];
-        [GHSeparatorColor() setFill];
-        UIRectFill(control);
+        UIFont *font = [UIFont systemFontOfSize:12];
+        UIColor *accent = self.dark ? GHAccentColor() : [UIColor colorWithRed:0.10 green:0.36 blue:0.77 alpha:1];
+        UIColor *selectedFill = self.dark ? [UIColor colorWithRed:0.14 green:0.34 blue:0.63 alpha:1] : accent;
+        UIBezierPath *shape = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(control, 0.5, 0.5) cornerRadius:7];
+        CGContextSaveGState(context);
+        [shape addClip];
         for (NSUInteger i = 0; i < count; i++) {
             CGRect segment = [self segmentRectAtIndex:i inRect:control];
             BOOL selected = (NSInteger)i == self.selectedIndex;
-            UIColor *fill = selected ? [UIColor colorWithRed:0.13 green:0.40 blue:0.71 alpha:1] : GHCellBackgroundColor();
-            [fill setFill];
-            UIRectFill(CGRectInset(segment, 0.5, 1));
-            [(selected ? [UIColor whiteColor] : GHPrimaryTextColor()) setFill];
+            if (selected) {
+                [selectedFill setFill];
+                UIRectFill(segment);
+            }
+            [accent setFill];
+            if (i > 0) UIRectFill(CGRectMake(CGRectGetMinX(segment), CGRectGetMinY(segment), 1, CGRectGetHeight(segment)));
+            [(selected ? [UIColor whiteColor] : accent) setFill];
             CGRect text = CGRectMake(segment.origin.x + 3, floor(CGRectGetMidY(segment) - font.lineHeight / 2),
                                      MAX(0, segment.size.width - 6), font.lineHeight);
             [self.titles[i] drawInRect:text withFont:font lineBreakMode:NSLineBreakByTruncatingTail alignment:NSTextAlignmentCenter];
         }
+        CGContextRestoreGState(context);
+        [accent setStroke];
+        [shape stroke];
         return;
     }
 

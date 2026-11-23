@@ -193,12 +193,10 @@ static const NSInteger kLabelSheetTag = 2;
 
 - (void)applyTheme {
     BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
-    self.tableView.backgroundColor = GHBackgroundColor();
-
-    self.tableView.backgroundView = nil;
+    GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
-    self.headerView.backgroundColor = GHBackgroundColor();
+    self.headerView.backgroundColor = GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHBackgroundColor();
     [self updateFilterChipAppearance];
 
     self.searchBar.barStyle = dark ? UIBarStyleBlack : UIBarStyleDefault;

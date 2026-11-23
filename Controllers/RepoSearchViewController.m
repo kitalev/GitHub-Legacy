@@ -196,9 +196,7 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
 - (void)applyTheme {
     GHStyleSettingsButton(self.settingsButton);
 
-    self.tableView.backgroundColor = GHBackgroundColor();
-
-    self.tableView.backgroundView = nil;
+    GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
     self.searchBar.barStyle = [GHThemeManager sharedManager].darkModeEnabled ? UIBarStyleBlack : UIBarStyleDefault;
@@ -206,12 +204,15 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
     self.searchBar.scopeBarBackgroundImage = [self solidColorImage:GHBackgroundColor()];
 
     self.searchBar.backgroundImage = [self solidColorImage:GHBackgroundColor()];
+    if (!GHUsesLegacyLook() && ![UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)]) {
+        [self.searchBar setSearchFieldBackgroundImage:[self flatSearchFieldImage] forState:UIControlStateNormal];
+    }
 
     if (![UISegmentedControl instancesRespondToSelector:@selector(setBackgroundImage:forState:barMetrics:)]) {
         BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
         self.searchBar.tintColor = dark ? [UIColor colorWithWhite:0.15 alpha:1.0] : nil;
     }
-    self.legacyScopeBar.backgroundColor = GHBackgroundColor();
+    self.legacyScopeBar.backgroundColor = GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHBackgroundColor();
     self.legacyScopeBar.dark = [GHThemeManager sharedManager].darkModeEnabled;
 
     if (self.keyboardDismissToolbar) {
@@ -229,6 +230,16 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
 
 - (void)legacyScopeBarChanged {
     [self searchBar:self.searchBar selectedScopeButtonIndexDidChange:self.legacyScopeBar.selectedIndex];
+}
+
+- (UIImage *)flatSearchFieldImage {
+    CGRect rect = CGRectMake(0, 0, 29, 28);
+    UIGraphicsBeginImageContextWithOptions(rect.size, NO, 0);
+    [GHCellBackgroundColor() setFill];
+    [[UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:7] fill];
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return [image stretchableImageWithLeftCapWidth:14 topCapHeight:0];
 }
 
 - (UIImage *)solidColorImage:(UIColor *)color {

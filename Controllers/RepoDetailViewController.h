@@ -4,7 +4,7 @@
 
 @property (nonatomic, copy) NSString *ownerLogin;
 @property (nonatomic, copy) NSString *repoName;
-@property (nonatomic, copy) NSString *comparisonHeadTag;
+@property (nonatomic, copy) NSDictionary *comparisonHeadRelease;
 
 + (BOOL)releaseListInfoFromURL:(NSURL *)url
                      ownerLogin:(NSString **)ownerLogin

@@ -12,6 +12,10 @@ static UIImage *GHNavigationBarGradient(BOOL dark);
 static UIImage *GHFlatNavigationBarImage(BOOL dark);
 static UIImage *GHFlatBackButtonImage(BOOL dark, UIBarMetrics metrics);
 
+@interface UIWindow (GHThemeCompat)
+- (void)setOverrideUserInterfaceStyle:(NSInteger)style;
+@end
+
 @interface UINavigationBar (GHBarTintCompat)
 - (void)setBarTintColor:(UIColor *)color;
 - (void)setTranslucent:(BOOL)translucent;
@@ -63,8 +67,18 @@ static UIImage *GHFlatTabIcon(UIImage *source, UIColor *color) {
         CGFloat x = width * index;
         [icon drawAtPoint:CGPointMake(floor(x + (width - icon.size.width) / 2), MAX(0, floor((height - 14 - icon.size.height) / 2)))];
         [color set];
+        UIFont *font = [UIFont boldSystemFontOfSize:10];
         [item.title drawInRect:CGRectMake(x + 2, MAX(0, height - 15), width - 4, 13)
-                      withFont:[UIFont boldSystemFontOfSize:10] lineBreakMode:NSLineBreakByTruncatingTail alignment:NSTextAlignmentCenter];
+                      withFont:font lineBreakMode:NSLineBreakByTruncatingTail alignment:NSTextAlignmentCenter];
+        if (item.badgeValue.length > 0) {
+            CGFloat badgeWidth = MAX(16, ceil([item.badgeValue sizeWithFont:font].width) + 8);
+            CGFloat badgeX = MIN(x + width - badgeWidth - 2, x + width / 2 + 5);
+            [[UIColor colorWithRed:0.82 green:0.20 blue:0.18 alpha:1] setFill];
+            [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(badgeX, 2, badgeWidth, 16) cornerRadius:8] fill];
+            [[UIColor whiteColor] set];
+            [item.badgeValue drawInRect:CGRectMake(badgeX, 3, badgeWidth, 13)
+                              withFont:font lineBreakMode:NSLineBreakByClipping alignment:NSTextAlignmentCenter];
+        }
     }
 }
 
@@ -121,6 +135,57 @@ static void GHStyleFlatTabItems(UITabBar *tabBar) {
     }
 }
 
+@interface GHFlatNavigationTitle : UILabel
+@end
+
+@implementation GHFlatNavigationTitle
+@end
+
+@interface GHThemedNavigationBar : UINavigationBar
+@end
+
+@implementation GHThemedNavigationBar
+
+- (void)layoutSubviews {
+    if (!GHUsesLegacyLook() && ![self respondsToSelector:@selector(setBarTintColor:)]) {
+        // iOS 5–6 can retain the previous text color on its own title label.
+        UINavigationItem *item = self.topItem;
+        UILabel *title = (UILabel *)item.titleView;
+        if (item.title.length > 0 && (!title || [title isKindOfClass:[GHFlatNavigationTitle class]])) {
+            BOOL newTitleView = !title;
+            if (newTitleView) {
+                title = [[GHFlatNavigationTitle alloc] init];
+                title.backgroundColor = [UIColor clearColor];
+                title.textAlignment = NSTextAlignmentCenter;
+                title.lineBreakMode = NSLineBreakByTruncatingTail;
+                title.font = [UIFont boldSystemFontOfSize:19];
+            }
+            if (![title.text isEqualToString:item.title]) {
+                title.text = item.title;
+                [title sizeToFit];
+            }
+            title.textColor = GHPrimaryTextColor();
+            if (newTitleView) item.titleView = title;
+        } else if (item.title.length == 0 && [title isKindOfClass:[GHFlatNavigationTitle class]]) {
+            item.titleView = nil;
+        }
+    }
+    [super layoutSubviews];
+}
+
+@end
+
+UINavigationController *GHMakeNavigationController(UIViewController *root) {
+    if (!GHUsesLegacyLook() && ![UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)] &&
+        [UINavigationController instancesRespondToSelector:@selector(initWithNavigationBarClass:toolbarClass:)]) {
+        UINavigationController *navigation = [[UINavigationController alloc] initWithNavigationBarClass:[GHThemedNavigationBar class]
+                                                                                            toolbarClass:nil];
+        navigation.viewControllers = @[root];
+        return navigation;
+    }
+    return [[UINavigationController alloc] initWithRootViewController:root];
+}
+
 @implementation GHThemeManager
 
 + (instancetype)sharedManager {
@@ -151,8 +216,8 @@ static void GHStyleFlatTabItems(UITabBar *tabBar) {
 
     UIApplication *application = [UIApplication sharedApplication];
     AppDelegate *delegate = (AppDelegate *)application.delegate;
-    [self applyToWindow:delegate.window ?: application.keyWindow];
     [[NSNotificationCenter defaultCenter] postNotificationName:kGHThemeDidChangeNotification object:self];
+    [self applyToWindow:delegate.window ?: application.keyWindow];
 }
 
 - (void)setInterfaceStyle:(GHInterfaceStyle)interfaceStyle {
@@ -163,6 +228,9 @@ static void GHStyleFlatTabItems(UITabBar *tabBar) {
 }
 
 - (void)applyToWindow:(UIWindow *)window {
+    if ([window respondsToSelector:@selector(setOverrideUserInterfaceStyle:)]) {
+        [window setOverrideUserInterfaceStyle:(self.darkModeEnabled ? 2 : 1)];
+    }
 
     BOOL supportsBarTintColor = [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)];
     BOOL legacyPad = !supportsBarTintColor && UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad;
@@ -173,15 +241,16 @@ static void GHStyleFlatTabItems(UITabBar *tabBar) {
 
     UIColor *barButtonTint = customGloss ? [UIColor whiteColor] : (supportsBarTintColor ? GHTintColor() : barBackground);
     NSDictionary *titleAttrs = (self.darkModeEnabled || customGloss) ? @{GHForegroundColorAttributeName(): [UIColor whiteColor]} : nil;
-    if (customFlat && !self.darkModeEnabled) titleAttrs = @{GHForegroundColorAttributeName(): [UIColor blackColor]};
+    if (supportsBarTintColor && !customGloss) titleAttrs = @{GHForegroundColorAttributeName(): GHPrimaryTextColor()};
     UINavigationBar *navAppearance = [UINavigationBar appearance];
-    if (customFlat && [UIBarButtonItem instancesRespondToSelector:@selector(setBackButtonBackgroundImage:forState:barMetrics:)]) {
+    if (customFlat) {
         titleAttrs = @{UITextAttributeTextColor: self.darkModeEnabled ? [UIColor whiteColor] : [UIColor blackColor],
                        UITextAttributeTextShadowColor: [UIColor clearColor]};
     }
-    if ([UIBarButtonItem instancesRespondToSelector:@selector(setBackButtonBackgroundImage:forState:barMetrics:)]) {
+    BOOL barButtonAppearanceAvailable = [UIBarButtonItem instancesRespondToSelector:@selector(setBackButtonBackgroundImage:forState:barMetrics:)];
+    UIImage *flatButton = nil;
+    if (barButtonAppearanceAvailable) {
         UIBarButtonItem *appearance = [UIBarButtonItem appearanceWhenContainedIn:[UINavigationBar class], nil];
-        UIImage *flatButton = nil;
         if (customFlat) {
             UIGraphicsBeginImageContextWithOptions(CGSizeMake(1, 1), NO, 0);
             flatButton = UIGraphicsGetImageFromCurrentImageContext();
@@ -228,8 +297,33 @@ static void GHStyleFlatTabItems(UITabBar *tabBar) {
         bar.titleTextAttributes = titleAttrs;
         if (legacyPad || supportsBarTintColor || customFlat) {
             [bar setBackgroundImage:navBackground forBarMetrics:UIBarMetricsDefault];
-            [bar setNeedsLayout];
+            if (customFlat) [bar setBackgroundImage:navBackground forBarMetrics:UIBarMetricsLandscapePhone];
         }
+        if (customFlat && barButtonAppearanceAvailable) {
+            NSDictionary *buttonAttrs = @{UITextAttributeTextColor: GHFlatTabColor(YES),
+                                          UITextAttributeTextShadowColor: [UIColor clearColor]};
+            UIBarButtonItem *backItem = bar.backItem.backBarButtonItem;
+            if (!backItem && bar.backItem) {
+                backItem = [[UIBarButtonItem alloc] initWithTitle:bar.backItem.title style:UIBarButtonItemStylePlain target:nil action:NULL];
+                bar.backItem.backBarButtonItem = backItem;
+            }
+            for (NSUInteger metrics = UIBarMetricsDefault; metrics <= UIBarMetricsLandscapePhone; metrics++) {
+                UIImage *image = GHFlatBackButtonImage(self.darkModeEnabled, (UIBarMetrics)metrics);
+                [backItem setBackButtonBackgroundImage:image forState:UIControlStateNormal barMetrics:(UIBarMetrics)metrics];
+                [backItem setBackButtonBackgroundImage:image forState:UIControlStateHighlighted barMetrics:(UIBarMetrics)metrics];
+            }
+            [backItem setTitleTextAttributes:buttonAttrs forState:UIControlStateNormal];
+            [backItem setTitleTextAttributes:buttonAttrs forState:UIControlStateHighlighted];
+            for (UIBarButtonItem *item in nav.topViewController.navigationItem.rightBarButtonItems) {
+                if (item.customView) continue;
+                [item setTitleTextAttributes:buttonAttrs forState:UIControlStateNormal];
+                [item setTitleTextAttributes:buttonAttrs forState:UIControlStateHighlighted];
+                [item setBackgroundImage:flatButton forState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
+                [item setBackgroundImage:flatButton forState:UIControlStateNormal barMetrics:UIBarMetricsLandscapePhone];
+            }
+        }
+        [bar setNeedsLayout];
+        if (bar.window) [bar layoutIfNeeded];
     };
 
     UIViewController *root = window.rootViewController;
@@ -371,17 +465,18 @@ void GHApplyDisclosureIndicator(UITableViewCell *cell) {
 
 UIView *GHThemedSectionHeaderView(NSString *title) {
 
+    UIColor *background = GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHBackgroundColor();
     if (title.length == 0) {
         UIView *spacer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 8)];
 
-        spacer.backgroundColor = GHBackgroundColor();
+        spacer.backgroundColor = background;
         return spacer;
     }
 
     UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 30)];
     container.autoresizingMask = UIViewAutoresizingFlexibleWidth;
 
-    container.backgroundColor = GHBackgroundColor();
+    container.backgroundColor = background;
 
     UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(15, 6, 290, 20)];
     label.autoresizingMask = UIViewAutoresizingFlexibleWidth;
@@ -713,70 +808,158 @@ void GHStyleSegmentedControl(UISegmentedControl *control) {
     }
 }
 
-@interface GHFlatSwitchFace : UIView
+@interface GHStyledSwitch : UISwitch
+@property (nonatomic, strong) UIView *face;
+@property (nonatomic, strong) UIView *track;
+@property (nonatomic, strong) UIView *thumb;
+@property (nonatomic, strong) CAGradientLayer *trackGradient;
+@property (nonatomic, strong) CAGradientLayer *thumbGradient;
+@property (nonatomic, assign) BOOL displayedOn;
+- (void)updateFaceAnimated:(BOOL)animated;
 @end
 
-@implementation GHFlatSwitchFace
+@implementation GHStyledSwitch
 
-- (void)drawRect:(CGRect)rect {
-    UISwitch *toggle = (UISwitch *)self.superview;
-    CGFloat height = MIN(28, CGRectGetHeight(self.bounds));
-    CGRect track = CGRectMake(CGRectGetWidth(self.bounds) - 50, floor((CGRectGetHeight(self.bounds) - height) / 2), 50, height);
-    UIColor *fill = toggle.isOn ? [UIColor colorWithRed:0.17 green:0.58 blue:0.31 alpha:1]
-                                : GHSeparatorColor();
-    [fill setFill];
-    [[UIBezierPath bezierPathWithRoundedRect:track cornerRadius:height / 2] fill];
-    CGFloat knob = height - 4;
-    CGFloat x = toggle.isOn ? CGRectGetMaxX(track) - knob - 2 : CGRectGetMinX(track) + 2;
-    [[UIColor whiteColor] setFill];
-    [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(x, CGRectGetMinY(track) + 2, knob, knob)] fill];
+- (void)buildFace {
+    self.face = [[UIView alloc] initWithFrame:self.bounds];
+    self.face.userInteractionEnabled = NO;
+    self.face.opaque = YES;
+    self.track = [[UIView alloc] init];
+    self.track.clipsToBounds = YES;
+    self.thumb = [[UIView alloc] init];
+    [self.face addSubview:self.track];
+    [self.track addSubview:self.thumb];
+    [self addSubview:self.face];
+
+    if (GHUsesLegacyLook()) {
+        self.trackGradient = [CAGradientLayer layer];
+        self.thumbGradient = [CAGradientLayer layer];
+        [self.track.layer insertSublayer:self.trackGradient atIndex:0];
+        [self.thumb.layer addSublayer:self.thumbGradient];
+        self.thumb.layer.masksToBounds = YES;
+        self.track.layer.borderWidth = 1;
+        self.thumb.layer.borderWidth = 1;
+        self.thumb.layer.borderColor = [UIColor colorWithWhite:0.54 alpha:1].CGColor;
+        self.thumbGradient.colors = @[(__bridge id)[UIColor whiteColor].CGColor,
+                                      (__bridge id)[UIColor colorWithWhite:0.67 alpha:1].CGColor];
+    }
+
+    [self addTarget:self action:@selector(switchValueChanged) forControlEvents:UIControlEventValueChanged];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(switchThemeChanged)
+                                                 name:kGHThemeDidChangeNotification object:nil];
 }
-
-@end
-
-@interface GHFlatSwitch : UISwitch
-@property (nonatomic, strong) GHFlatSwitchFace *face;
-@end
-
-@implementation GHFlatSwitch
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    if (!self.face) {
-        self.face = [[GHFlatSwitchFace alloc] init];
-        self.face.userInteractionEnabled = NO;
-        self.face.contentMode = UIViewContentModeRedraw;
-        [self addSubview:self.face];
-        [self addTarget:self action:@selector(updateSwitchFace) forControlEvents:UIControlEventValueChanged];
-    }
-    self.face.backgroundColor = GHCellBackgroundColor();
+    BOOL firstLayout = self.face == nil;
+    if (firstLayout) [self buildFace];
+
+    CGRect oldFrame = self.face.frame;
     self.face.frame = self.bounds;
-    self.face.alpha = self.enabled ? 1 : 0.6;
     [self bringSubviewToFront:self.face];
-    [self.face setNeedsDisplay];
+    if (firstLayout || !CGRectEqualToRect(oldFrame, self.face.frame)) {
+        [self updateFaceAnimated:NO];
+    } else if (self.displayedOn != self.isOn) {
+        [self updateFaceAnimated:self.window != nil];
+    }
+}
+
+- (void)updateFaceAnimated:(BOOL)animated {
+    if (!self.face) return;
+    BOOL legacy = self.trackGradient != nil;
+    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+    BOOL on = self.isOn;
+    CGFloat height = MIN(legacy ? 26 : 28, CGRectGetHeight(self.bounds));
+    CGFloat width = MIN(50, CGRectGetWidth(self.bounds));
+    CGFloat inset = 2;
+    CGFloat diameter = MAX(0, height - 2 * inset);
+    CGRect trackFrame = CGRectMake(CGRectGetWidth(self.bounds) - width,
+                                   floor((CGRectGetHeight(self.bounds) - height) / 2), width, height);
+    CGRect thumbFrame = CGRectMake(on ? width - diameter - inset : inset, inset, diameter, diameter);
+    UIColor *fill = on ? [UIColor colorWithRed:0.17 green:0.58 blue:0.31 alpha:1] : GHSeparatorColor();
+
+    self.face.backgroundColor = GHCellBackgroundColor();
+    self.track.layer.cornerRadius = height / 2;
+    self.thumb.layer.cornerRadius = diameter / 2;
+    self.thumb.backgroundColor = [UIColor whiteColor];
+    self.displayedOn = on;
+
+    if (legacy) {
+        UIColor *top = on ? [UIColor colorWithRed:0.14 green:0.34 blue:0.59 alpha:1]
+                          : [UIColor colorWithWhite:(dark ? 0.16 : 0.51) alpha:1];
+        UIColor *bottom = on ? [UIColor colorWithRed:0.38 green:0.64 blue:0.88 alpha:1]
+                             : [UIColor colorWithWhite:(dark ? 0.35 : 0.83) alpha:1];
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        self.trackGradient.frame = (CGRect){CGPointZero, trackFrame.size};
+        self.thumbGradient.frame = (CGRect){CGPointZero, thumbFrame.size};
+        self.trackGradient.colors = @[(__bridge id)top.CGColor, (__bridge id)bottom.CGColor];
+        self.track.layer.borderColor = [UIColor colorWithWhite:(dark ? 0.07 : 0.42) alpha:1].CGColor;
+        [CATransaction commit];
+    }
+
+    void (^update)(void) = ^{
+        self.track.frame = trackFrame;
+        self.track.backgroundColor = fill;
+        self.track.alpha = self.enabled ? 1 : 0.6;
+        self.thumb.frame = thumbFrame;
+    };
+    if (animated) {
+        [UIView animateWithDuration:0.20 delay:0
+                            options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                         animations:update completion:nil];
+    } else {
+        update();
+    }
 }
 
 - (void)setOn:(BOOL)on animated:(BOOL)animated {
     [super setOn:on animated:animated];
-    [self.face setNeedsDisplay];
+    if (self.displayedOn != self.isOn) [self updateFaceAnimated:animated];
 }
 
 - (void)setOn:(BOOL)on {
     [super setOn:on];
-    [self.face setNeedsDisplay];
+    if (self.displayedOn != self.isOn) [self updateFaceAnimated:NO];
 }
 
-- (void)updateSwitchFace {
-    [self.face setNeedsDisplay];
+- (void)setEnabled:(BOOL)enabled {
+    [super setEnabled:enabled];
+    [self updateFaceAnimated:NO];
+}
+
+- (void)switchValueChanged {
+    if (self.displayedOn != self.isOn) [self updateFaceAnimated:YES];
+}
+
+- (void)switchThemeChanged {
+    [self updateFaceAnimated:self.displayedOn != self.isOn];
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 @end
 
 UISwitch *GHMakeSwitch(void) {
-    if (!GHUsesLegacyLook() && ![UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)]) {
-        return [[GHFlatSwitch alloc] init];
+    BOOL modern = [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)];
+    return GHUsesLegacyLook() == modern ? [[GHStyledSwitch alloc] init] : [[UISwitch alloc] init];
+}
+
+UIBarButtonItem *GHMakeComparisonBarButton(NSString *title, id target, SEL action) {
+    if (!GHUsesLegacyLook() || ![GHThemeManager sharedManager].darkModeEnabled) {
+        return [[UIBarButtonItem alloc] initWithTitle:title style:UIBarButtonItemStylePlain target:target action:action];
     }
-    return [[UISwitch alloc] init];
+
+    UIButton *button = GHMakeButton(GHButtonStyleSecondary);
+    button.titleLabel.font = [UIFont boldSystemFontOfSize:13];
+    button.contentEdgeInsets = UIEdgeInsetsMake(0, 8, 0, 8);
+    [button setTitle:title forState:UIControlStateNormal];
+    [button addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
+    CGFloat width = ceil([button sizeThatFits:CGSizeMake(200, 30)].width);
+    button.frame = CGRectMake(0, 0, width, 30);
+    return [[UIBarButtonItem alloc] initWithCustomView:button];
 }
 
 UIButton *GHMakeButton(GHButtonStyle style) {

@@ -415,6 +415,8 @@ static NSDictionary *GHTranslations(void) {
 
             @"Релиз": @"Release",
             @"Все релизы": @"All Releases",
+            @"Стабильные": @"Stable",
+            @"Фильтр релизов": @"Release filter",
             @"Нет релизов": @"No releases",
             @"Последний релиз": @"Latest release",
             @"Пре-релиз": @"Pre-release",
@@ -451,6 +453,7 @@ static NSDictionary *GHTranslations(void) {
 
             @"Коммит": @"Commit",
             @"Коммиты": @"Commits",
+            @"Не удалось загрузить коммиты.": @"Could not load commits.",
             @"Изменённые файлы": @"Changed Files",
             @"Не удалось загрузить коммит": @"Failed to load commit",
             @"(без сообщения)": @"(no message)",

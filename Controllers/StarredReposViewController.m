@@ -119,9 +119,7 @@
 
 - (void)applyTheme {
     GHStyleSettingsButton(self.settingsButton);
-    self.tableView.backgroundColor = GHBackgroundColor();
-
-    self.tableView.backgroundView = nil;
+    GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
     [self.tableView reloadData];

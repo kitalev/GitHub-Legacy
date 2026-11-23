@@ -11,7 +11,6 @@
 #import "SettingsViewController.h"
 #import "GHExploreFeedCell.h"
 #import "GHLocalization.h"
-#import "NotificationsViewController.h"
 #import "PublicProfileViewController.h"
 #import <QuartzCore/QuartzCore.h>
 
@@ -19,12 +18,11 @@ static NSString * const kExploreCellID = @"ExploreFeedCell";
 static NSString * const kPlaceholderCellID = @"ExplorePlaceholderCell";
 static NSString * const kTrendingCellID = @"ExploreTrendingCell";
 
+static NSString * const kStableReleasesOnly = @"GHExploreStableReleasesOnly";
+
 static const NSUInteger kMaxTrendingRepos = 3;
 
-typedef NS_ENUM(NSInteger, GHExploreSection) {
-    kExploreSectionTrending = 0,
-    kExploreSectionFeed = 1
-};
+static const NSInteger kExploreSectionTrending = 0;
 
 @interface ExploreViewController ()
 
@@ -33,9 +31,7 @@ typedef NS_ENUM(NSInteger, GHExploreSection) {
 @property (nonatomic, assign) BOOL trendingLoading;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 @property (nonatomic, strong) UIButton *settingsButton;
-@property (nonatomic, strong) UIButton *notificationsButton;
-@property (nonatomic, strong) UILabel *notificationsBadge;
-@property (nonatomic, assign) BOOL observingBadge;
+@property (nonatomic, assign) BOOL stableReleasesOnly;
 @property (nonatomic, assign) BOOL loadAttempted;
 @property (nonatomic, strong) NSMutableArray *releaseRequestQueue;
 @property (nonatomic, strong) NSMutableArray *inFlightPushDates;
@@ -55,6 +51,7 @@ static const NSUInteger kFeedPageSize = 10;
     if (self) {
         self.title = GHL(@"Обзор");
         _feedEntries = [NSMutableArray array];
+        _stableReleasesOnly = [[NSUserDefaults standardUserDefaults] boolForKey:kStableReleasesOnly];
     }
     return self;
 }
@@ -71,36 +68,7 @@ static const NSUInteger kFeedPageSize = 10;
     self.settingsButton = [UIButton buttonWithType:UIButtonTypeCustom];
     self.settingsButton.frame = CGRectMake(0, 0, 30, 30);
     [self.settingsButton addTarget:self action:@selector(settingsButtonTapped) forControlEvents:UIControlEventTouchUpInside];
-    if (self.notificationsViewController) {
-        UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 70, 30)];
-        container.backgroundColor = [UIColor clearColor];
-
-        self.notificationsButton = [UIButton buttonWithType:UIButtonTypeCustom];
-        self.notificationsButton.frame = CGRectMake(0, 0, 30, 30);
-        [self.notificationsButton addTarget:self action:@selector(notificationsButtonTapped) forControlEvents:UIControlEventTouchUpInside];
-        [container addSubview:self.notificationsButton];
-
-        self.notificationsBadge = [[UILabel alloc] init];
-        self.notificationsBadge.font = [UIFont boldSystemFontOfSize:10];
-        self.notificationsBadge.textColor = [UIColor whiteColor];
-        self.notificationsBadge.textAlignment = NSTextAlignmentCenter;
-        self.notificationsBadge.backgroundColor = [UIColor colorWithRed:0.86 green:0.22 blue:0.20 alpha:1.0];
-        self.notificationsBadge.layer.cornerRadius = 8;
-        self.notificationsBadge.clipsToBounds = YES;
-        self.notificationsBadge.userInteractionEnabled = NO;
-        self.notificationsBadge.hidden = YES;
-        [container addSubview:self.notificationsBadge];
-
-        self.settingsButton.frame = CGRectMake(40, 0, 30, 30);
-        [container addSubview:self.settingsButton];
-        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:container];
-
-        [self.notificationsViewController.tabBarItem addObserver:self forKeyPath:@"badgeValue" options:0 context:NULL];
-        self.observingBadge = YES;
-        [self updateNotificationsBadge];
-    } else {
-        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:self.settingsButton];
-    }
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:self.settingsButton];
 
     if (GHPullToRefreshAvailable()) {
         self.refreshControl = [[UIRefreshControl alloc] init];
@@ -123,32 +91,7 @@ static const NSUInteger kFeedPageSize = 10;
 
 - (void)handleLanguageDidChange {
     self.title = GHL(@"Обзор");
-}
-
-- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
-    if ([NSThread isMainThread]) {
-        [self updateNotificationsBadge];
-    } else {
-        [self performSelectorOnMainThread:@selector(updateNotificationsBadge) withObject:nil waitUntilDone:NO];
-    }
-}
-
-- (void)updateNotificationsBadge {
-    NSString *value = self.notificationsViewController.tabBarItem.badgeValue;
-    self.notificationsBadge.hidden = value.length == 0;
-    if (value.length == 0) return;
-    self.notificationsBadge.text = value;
-    CGSize size = GHCachedTextSize(value, self.notificationsBadge.font, CGSizeMake(CGFLOAT_MAX, 16), NSLineBreakByClipping);
-    CGFloat width = MAX(16, ceil(size.width) + 8);
-    CGFloat right = CGRectGetMaxX(self.notificationsButton.frame);
-    self.notificationsBadge.frame = CGRectMake(MIN(right - width / 2.0 + 2, right + 10 - width), -3, width, 16);
-}
-
-- (void)notificationsButtonTapped {
-    NotificationsViewController *notificationsVC = self.notificationsViewController;
-    if (notificationsVC == nil || notificationsVC.navigationController != nil) return;
-    notificationsVC.pushedOntoStack = YES;
-    [self.navigationController pushViewController:notificationsVC animated:YES];
+    [self.tableView reloadData];
 }
 
 - (void)settingsButtonTapped {
@@ -157,7 +100,6 @@ static const NSUInteger kFeedPageSize = 10;
 }
 
 - (void)dealloc {
-    if (_observingBadge) [_notificationsViewController.tabBarItem removeObserver:self forKeyPath:@"badgeValue"];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
@@ -184,22 +126,7 @@ static const NSUInteger kFeedPageSize = 10;
 
 - (void)applyTheme {
     GHStyleSettingsButton(self.settingsButton);
-    if (self.notificationsButton) {
-        GHStyleBarIconButton(self.notificationsButton, [GHIconRenderer bellIconWithColor:GHSettingsIconColor() size:GHUsesLegacyLook() ? 20 : 22]);
-        CGRect bell = self.notificationsButton.frame;
-        CGRect gear = self.settingsButton.frame;
-        CGFloat gap = GHUsesLegacyLook() ? 6 : 10;
-        bell.origin = CGPointZero;
-        gear.origin = CGPointMake(CGRectGetMaxX(bell) + gap, 0);
-        self.notificationsButton.frame = bell;
-        self.settingsButton.frame = gear;
-        UIView *container = self.settingsButton.superview;
-        container.bounds = CGRectMake(0, 0, CGRectGetMaxX(gear), MAX(bell.size.height, gear.size.height));
-        [self updateNotificationsBadge];
-    }
-    self.tableView.backgroundColor = GHBackgroundColor();
-
-    self.tableView.backgroundView = nil;
+    GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
     [self.tableView reloadData];
@@ -361,7 +288,8 @@ static const NSUInteger kFeedPageSize = 10;
         NSUInteger index = [strongSelf.inFlightPushDates indexOfObject:pushDate];
         if (index != NSNotFound) [strongSelf.inFlightPushDates removeObjectAtIndex:index];
         if ([release isKindOfClass:[NSDictionary class]] &&
-            [strongSelf safeStringForKey:@"published_at" inDict:release].length > 0) {
+            [strongSelf safeStringForKey:@"published_at" inDict:release].length > 0 &&
+            (!strongSelf.stableReleasesOnly || ![release[@"prerelease"] isEqual:@YES])) {
             [strongSelf.releaseRequestResults addObject:@{@"repo": repo, @"release": release}];
         }
         [strongSelf gh_pumpReleaseRequestsForGeneration:generation];
@@ -372,7 +300,15 @@ static const NSUInteger kFeedPageSize = 10;
         return;
     }
 
-    [[GHAPIClient sharedClient] newestReleaseForOwner:ownerLogin repo:repoName completion:^(id jsonObject, NSError *error) {
+    GHAPIClient *client = [GHAPIClient sharedClient];
+    if (self.stableReleasesOnly) {
+        [client latestReleaseForOwner:ownerLogin repo:repoName completion:^(id jsonObject, NSError *error) {
+            finished(error ? nil : jsonObject);
+        }];
+        return;
+    }
+
+    [client newestReleaseForOwner:ownerLogin repo:repoName completion:^(id jsonObject, NSError *error) {
         BOOL hasRelease = !error && [jsonObject isKindOfClass:[NSArray class]] && [jsonObject count] > 0;
         finished(hasRelease ? [jsonObject objectAtIndex:0] : nil);
     }];
@@ -438,20 +374,40 @@ static const NSUInteger kFeedPageSize = 10;
     if (section == kExploreSectionTrending && self.trendingRepos.count > 0) {
         return GHL(@"Популярные репозитории");
     }
-    return nil;
+    return [GHAuthManager sharedManager].isAuthenticated ? GHL(@"Новые релизы") : nil;
+}
+
+- (void)toggleReleaseFilter {
+    self.stableReleasesOnly = !self.stableReleasesOnly;
+    [[NSUserDefaults standardUserDefaults] setBool:self.stableReleasesOnly forKey:kStableReleasesOnly];
+    self.loadAttempted = NO;
+    [self.feedEntries removeAllObjects];
+    [self reload];
+    [self.tableView reloadData];
 }
 
 - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
-    if (section == kExploreSectionFeed && [GHAuthManager sharedManager].isAuthenticated) {
-        return GHThemedSectionHeaderView(GHL(@"Новые релизы"));
-    }
-    return GHThemedSectionHeaderView([self tableView:tableView titleForHeaderInSection:section]);
+    NSString *title = [self tableView:tableView titleForHeaderInSection:section];
+    UIView *header = GHThemedSectionHeaderView(title);
+    if (![self isFeedSection:section] || title.length == 0) return header;
+
+    UIButton *filter = GHMakeButton(GHButtonStyleSecondary);
+    filter.titleLabel.font = [UIFont boldSystemFontOfSize:12];
+    filter.contentEdgeInsets = UIEdgeInsetsMake(0, 8, 0, 8);
+    [filter setTitle:(self.stableReleasesOnly ? GHL(@"Стабильные") : GHL(@"Все релизы")) forState:UIControlStateNormal];
+    filter.accessibilityLabel = GHL(@"Фильтр релизов");
+    filter.accessibilityValue = [filter titleForState:UIControlStateNormal];
+    [filter addTarget:self action:@selector(toggleReleaseFilter) forControlEvents:UIControlEventTouchUpInside];
+    CGFloat width = ceil([filter sizeThatFits:CGSizeMake(200, 26)].width);
+    filter.frame = CGRectMake(CGRectGetWidth(header.bounds) - width - 10, 2, width, 26);
+    filter.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+    UIView *label = header.subviews.firstObject;
+    label.frame = CGRectIntersection(label.frame, CGRectMake(0, 0, CGRectGetMinX(filter.frame) - 6, 30));
+    [header addSubview:filter];
+    return header;
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
-    if (section == kExploreSectionFeed && [GHAuthManager sharedManager].isAuthenticated) {
-        return GHThemedSectionHeaderHeight(GHL(@"Новые релизы"));
-    }
     return GHThemedSectionHeaderHeight([self tableView:tableView titleForHeaderInSection:section]);
 }
 

@@ -214,7 +214,7 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
 
     self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:GHSpinnerStyle()];
     self.spinner.hidesWhenStopped = YES;
-    if (!self.pushedOntoStack) self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:self.spinner];
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:self.spinner];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:GHL(@"Прочитать все")
                                                                               style:UIBarButtonItemStyleBordered
                                                                              target:self
@@ -257,8 +257,7 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
 }
 
 - (void)applyTheme {
-    self.tableView.backgroundColor = GHBackgroundColor();
-    self.tableView.backgroundView = nil;
+    GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
     if (self.filterControl) GHStyleSegmentedControl(self.filterControl);
@@ -387,11 +386,9 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
 
 - (void)setBadgeCount:(NSUInteger)count more:(BOOL)more {
     UITabBarItem *item = self.tabBarItem;
-    if (count == 0) {
-        item.badgeValue = nil;
-        return;
-    }
-    item.badgeValue = more ? [NSString stringWithFormat:@"%lu+", (unsigned long)count] : [NSString stringWithFormat:@"%lu", (unsigned long)count];
+    item.badgeValue = count == 0 ? nil
+        : [NSString stringWithFormat:(more ? @"%lu+" : @"%lu"), (unsigned long)count];
+    GHRefreshFlatTabBar(self.tabBarController.tabBar);
 }
 
 - (void)decrementBadge {
@@ -400,6 +397,7 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
     if (value.length == 0 || [value hasSuffix:@"+"]) return;
     NSInteger count = value.integerValue - 1;
     item.badgeValue = count > 0 ? [NSString stringWithFormat:@"%ld", (long)count] : nil;
+    GHRefreshFlatTabBar(self.tabBarController.tabBar);
 }
 
 - (void)markAllRead {

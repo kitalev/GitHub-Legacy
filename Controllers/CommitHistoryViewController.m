@@ -112,8 +112,10 @@ static const NSInteger kCommitsPerPage = 30;
 
 @property (nonatomic, assign) NSInteger nextPage;
 @property (nonatomic, assign) BOOL hasMoreCommits;
+@property (nonatomic, assign) BOOL loadingCommits;
 @property (nonatomic, assign) BOOL loadingMore;
 @property (nonatomic, assign) BOOL loadMoreFailed;
+@property (nonatomic, assign) BOOL loadMoreScheduled;
 @property (nonatomic, strong) NSMutableDictionary *checkStates;
 @property (nonatomic, copy) NSString *baseTag;
 @property (nonatomic, copy) NSString *headTag;
@@ -197,12 +199,11 @@ static const NSInteger kCommitsPerPage = 30;
 }
 
 - (void)applyTheme {
-    self.tableView.backgroundColor = GHBackgroundColor();
-
-    self.tableView.backgroundView = nil;
+    GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
     [self updateComparisonHeader];
+    [self updatePagingFooter];
     [self.tableView reloadData];
 }
 
@@ -289,26 +290,42 @@ static const NSInteger kCommitsPerPage = 30;
     [self.navigationController pushViewController:detail animated:YES];
 }
 
+- (NSError *)invalidCommitPageErrorForResponse:(id)response {
+    BOOL comparison = self.baseTag.length > 0;
+    id items = comparison && [response isKindOfClass:[NSDictionary class]] ? response[@"commits"] : response;
+    if ([items isKindOfClass:[NSArray class]]) {
+        id total = comparison ? response[@"total_commits"] : nil;
+        if ([(NSArray *)items count] > 0 || ![total isKindOfClass:[NSNumber class]] || [total integerValue] == 0) return nil;
+    }
+    return [NSError errorWithDomain:@"CommitHistory" code:1 userInfo:@{NSLocalizedDescriptionKey: GHL(@"Не удалось загрузить коммиты.")}];
+}
+
 - (void)loadCommits {
+    if (self.loadingCommits) return;
+    self.loadingCommits = YES;
+    [self.spinner startAnimating];
     NSUInteger generation = ++self.loadGeneration;
-    self.nextPage = 1;
-    self.hasMoreCommits = NO;
     self.loadingMore = NO;
     self.loadMoreFailed = NO;
+    self.loadMoreScheduled = NO;
+    [self updatePagingFooter];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:self.spinner];
-    [self.spinner startAnimating];
 
     __weak typeof(self) weakSelf = self;
     [self fetchCommitPage:1 completion:^(id jsonObject, NSError *error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf || strongSelf.loadGeneration != generation) return;
+        strongSelf.loadingCommits = NO;
         [strongSelf.spinner stopAnimating];
         if (GHPullToRefreshAvailable()) { [strongSelf.refreshControl endRefreshing]; } else { [strongSelf.gh_legacyRefreshControl endRefreshing]; }
 
-        if (error) {
+        NSError *pageError = error ?: [strongSelf invalidCommitPageErrorForResponse:jsonObject];
+        if (pageError) {
+            strongSelf.loadMoreFailed = strongSelf.hasMoreCommits;
+            [strongSelf updatePagingFooter];
             [strongSelf updateFilesButton];
             UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Ошибка")
-                                                             message:error.localizedDescription
+                                                             message:pageError.localizedDescription
                                                             delegate:nil
                                                    cancelButtonTitle:@"OK"
                                                    otherButtonTitles:nil];
@@ -316,24 +333,32 @@ static const NSInteger kCommitsPerPage = 30;
             return;
         }
 
-        [strongSelf.commits removeAllObjects];
+        NSUInteger previousTotal = strongSelf.comparisonCommitCount;
         NSArray *page = [strongSelf commitsFromResponse:jsonObject firstPage:YES];
         [strongSelf updateFilesButton];
-        [strongSelf.commits addObjectsFromArray:page];
-        strongSelf.hasMoreCommits = [strongSelf hasMoreAfterCommitPage:page];
-        strongSelf.nextPage = 2;
-        [strongSelf.tableView reloadData];
+        BOOL sameComparison = strongSelf.baseTag.length > 0 && strongSelf.commits.count > page.count &&
+            previousTotal == strongSelf.comparisonCommitCount &&
+            [[strongSelf.commits subarrayWithRange:NSMakeRange(0, page.count)] isEqualToArray:page];
+        if (sameComparison) {
+            NSIndexPath *lastCommit = [NSIndexPath indexPathForRow:strongSelf.commits.count - 1 inSection:0];
+            if ([strongSelf.tableView cellForRowAtIndexPath:lastCommit]) [strongSelf loadMoreCommitsIfNeeded];
+        } else {
+            [strongSelf.commits setArray:page];
+            strongSelf.hasMoreCommits = [strongSelf hasMoreAfterCommitPage:page];
+            strongSelf.nextPage = 2;
+            [strongSelf.tableView reloadData];
+        }
         [strongSelf loadCheckStatesForCommits:page];
     }];
 }
 
 - (void)loadMoreCommitsIfNeeded {
-    if (!self.hasMoreCommits || self.loadingMore) return;
+    if (!self.hasMoreCommits || self.loadingMore || self.loadingCommits) return;
 
     self.loadingMore = YES;
     self.loadMoreFailed = NO;
 
-    [self.tableView reloadData];
+    [self updatePagingFooter];
 
     NSInteger page = self.nextPage;
     NSUInteger generation = self.loadGeneration;
@@ -343,17 +368,30 @@ static const NSInteger kCommitsPerPage = 30;
         if (!strongSelf || strongSelf.loadGeneration != generation) return;
         strongSelf.loadingMore = NO;
 
-        if (error) {
+        NSError *pageError = error ?: [strongSelf invalidCommitPageErrorForResponse:jsonObject];
+        if (pageError) {
             strongSelf.loadMoreFailed = YES;
-            [strongSelf.tableView reloadData];
+            [strongSelf updatePagingFooter];
             return;
         }
 
         NSArray *newPage = [strongSelf commitsFromResponse:jsonObject firstPage:NO];
+        NSUInteger previousCount = strongSelf.commits.count;
         [strongSelf.commits addObjectsFromArray:newPage];
         strongSelf.hasMoreCommits = [strongSelf hasMoreAfterCommitPage:newPage];
         strongSelf.nextPage = page + 1;
-        [strongSelf.tableView reloadData];
+        NSMutableArray *paths = [NSMutableArray arrayWithCapacity:newPage.count];
+        for (NSUInteger row = previousCount; row < strongSelf.commits.count; row++) {
+            [paths addObject:[NSIndexPath indexPathForRow:row inSection:0]];
+        }
+        if (paths.count > 0) {
+            if (strongSelf.tableView.window) {
+                [strongSelf.tableView insertRowsAtIndexPaths:paths withRowAnimation:UITableViewRowAnimationNone];
+            } else {
+                [strongSelf.tableView reloadData];
+            }
+        }
+        [strongSelf updatePagingFooter];
         [strongSelf loadCheckStatesForCommits:newPage];
     }];
 }
@@ -370,7 +408,15 @@ static const NSInteger kCommitsPerPage = 30;
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (strongSelf == nil || ![jsonObject isKindOfClass:[NSDictionary class]] || [(NSDictionary *)jsonObject count] == 0) return;
         [strongSelf.checkStates addEntriesFromDictionary:jsonObject];
-        [strongSelf.tableView reloadData];
+        for (NSIndexPath *path in [strongSelf.tableView indexPathsForVisibleRows]) {
+            if ((NSUInteger)path.row >= strongSelf.commits.count) continue;
+            GHCommitRowCell *cell = (GHCommitRowCell *)[strongSelf.tableView cellForRowAtIndexPath:path];
+            if (![cell isKindOfClass:[GHCommitRowCell class]]) continue;
+            NSString *sha = [strongSelf safeStringForKey:@"sha" inDict:strongSelf.commits[path.row]] ?: @"";
+            NSString *state = strongSelf.checkStates[sha];
+            cell.statusView.image = state ? [GHIconRenderer checkStatusIconForState:state size:14] : nil;
+            [cell setNeedsLayout];
+        }
     }];
 }
 
@@ -470,11 +516,24 @@ static const NSInteger kCommitsPerPage = 30;
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (self.loadMoreFailed || self.commits.count == 0 || indexPath.row != (NSInteger)self.commits.count - 1) return;
-    [self loadMoreCommitsIfNeeded];
+    if (!self.hasMoreCommits || self.loadingMore || self.loadMoreScheduled || self.loadMoreFailed || self.loadingCommits ||
+        self.commits.count == 0 || indexPath.row != (NSInteger)self.commits.count - 1) return;
+    self.loadMoreScheduled = YES;
+    NSUInteger generation = self.loadGeneration;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || strongSelf.loadGeneration != generation) return;
+        strongSelf.loadMoreScheduled = NO;
+        [strongSelf loadMoreCommitsIfNeeded];
+    });
 }
 
-- (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section {
+- (void)updatePagingFooter {
+    self.tableView.tableFooterView = [self pagingFooter];
+}
+
+- (UIView *)pagingFooter {
     if (!self.loadingMore && !self.loadMoreFailed) return nil;
 
     UIView *footer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 44)];
@@ -497,10 +556,6 @@ static const NSInteger kCommitsPerPage = 30;
     [footerSpinner startAnimating];
     [footer addSubview:footerSpinner];
     return footer;
-}
-
-- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
-    return self.loadingMore || self.loadMoreFailed ? 44.0 : 0.0;
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {

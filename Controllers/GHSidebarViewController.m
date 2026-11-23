@@ -229,7 +229,7 @@ static const CGFloat kGHSidebarWidth = 320;
         _toggleItems = [NSMutableArray array];
         self.title = @"GitHub";
 
-        _sidebarNavigationController = [[UINavigationController alloc] initWithRootViewController:self];
+        _sidebarNavigationController = GHMakeNavigationController(self);
         UIViewController *initial = _sectionControllers.count > 0 ? _sectionControllers[0] : [[UIViewController alloc] init];
         if (GHSidebarUsesContainer()) {
             _container = [[GHSidebarContainerController alloc] initWithMaster:_sidebarNavigationController detail:initial];

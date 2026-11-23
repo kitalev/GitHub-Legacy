@@ -77,7 +77,9 @@ UIView *GHGroupedSectionHeaderView(NSString *title);
 CGFloat GHGroupedSectionHeaderHeight(NSString *title);
 UIImage *GHGlossyDiscImageWithColors(UIImage *icon, CGFloat diameter, UIColor *top, UIColor *bottom, UIColor *border);
 void GHStyleSegmentedControl(UISegmentedControl *control);
+UINavigationController *GHMakeNavigationController(UIViewController *root);
 UISwitch *GHMakeSwitch(void);
+UIBarButtonItem *GHMakeComparisonBarButton(NSString *title, id target, SEL action);
 
 void GHApplyDisclosureIndicator(UITableViewCell *cell);
 
