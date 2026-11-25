@@ -13,6 +13,7 @@
 #import "PublicProfileViewController.h"
 #import "GHLegacyRuntime.h"
 #import "GHEmojiShortcodes.h"
+#import <QuartzCore/QuartzCore.h>
 
 @interface CommitDetailViewController () <UIScrollViewDelegate>
 @property (nonatomic, strong) UIWebView *webView;
@@ -25,6 +26,7 @@
 @property (nonatomic, assign) NSUInteger renderGeneration;
 
 @property (nonatomic, strong) UIView *stickyHeaderView;
+@property (nonatomic, weak) CAGradientLayer *stickyHeaderGradient;
 @property (nonatomic, assign) BOOL stickyChevronOpen;
 @property (nonatomic, assign) CGFloat pendingSnapTop;
 @property (nonatomic, assign) BOOL gh_suppressStickyHeaderUpdates;
@@ -68,7 +70,7 @@
     [super viewDidLoad];
 
     self.title = self.comparisonFiles ? GHL(@"Изменённые файлы") : GHL(@"Коммит");
-    self.view.backgroundColor = GHBackgroundColor();
+    self.view.backgroundColor = GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHBackgroundColor();
 
     [self installWebView];
 
@@ -170,7 +172,7 @@
     self.webView.dataDetectorTypes = UIDataDetectorTypeNone;
 
     self.webView.opaque = NO;
-    self.webView.backgroundColor = GHWebViewBackgroundColor();
+    self.webView.backgroundColor = GHUsesLegacyLook() ? self.view.backgroundColor : GHWebViewBackgroundColor();
     [self.view addSubview:self.webView];
 
     if (GHPullToRefreshAvailable()) {
@@ -206,6 +208,15 @@
     header.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     header.backgroundColor = dark ? [UIColor colorWithWhite:0.11 alpha:1.0]
                                   : [UIColor colorWithRed:0.965 green:0.973 blue:0.980 alpha:1.0];
+    if (GHUsesLegacyLook()) {
+        CAGradientLayer *plate = [CAGradientLayer layer];
+        plate.frame = header.bounds;
+        self.stickyHeaderGradient = plate;
+        UIColor *top = dark ? [UIColor colorWithWhite:0.30 alpha:1] : [UIColor colorWithWhite:1 alpha:1];
+        UIColor *bottom = dark ? [UIColor colorWithWhite:0.16 alpha:1] : [UIColor colorWithRed:0.87 green:0.90 blue:0.94 alpha:1];
+        plate.colors = @[(__bridge id)top.CGColor, (__bridge id)bottom.CGColor];
+        [header.layer addSublayer:plate];
+    }
     header.hidden = YES;
     header.userInteractionEnabled = YES;
 
@@ -459,6 +470,13 @@
     CGRect frame = self.stickyHeaderView.frame;
     frame.origin.y = self.webView.frame.origin.y - pushUp;
     self.stickyHeaderView.frame = frame;
+    CAGradientLayer *plate = self.stickyHeaderGradient;
+    if (plate && !CGRectEqualToRect(plate.frame, self.stickyHeaderView.bounds)) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        plate.frame = self.stickyHeaderView.bounds;
+        [CATransaction commit];
+    }
     self.stickyHeaderView.hidden = NO;
     [self.view bringSubviewToFront:self.stickyHeaderView];
 }
@@ -613,8 +631,8 @@
 - (void)handleThemeDidChange {
     if (self.lastCommitJSON == nil || self.webView == nil) return;
 
-    self.view.backgroundColor = GHBackgroundColor();
-    self.webView.backgroundColor = GHWebViewBackgroundColor();
+    self.view.backgroundColor = GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHBackgroundColor();
+    self.webView.backgroundColor = GHUsesLegacyLook() ? self.view.backgroundColor : GHWebViewBackgroundColor();
 
     [self.stickyHeaderView removeFromSuperview];
     self.stickyHeaderView = nil;
@@ -1244,6 +1262,41 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
             ".show-more{color:#58a6ff;background:#1c1c1c;border-top-color:#2a2a2a;border-bottom-color:#333;}"
             ".show-more:active{background:#262626;}";
         css = [css stringByAppendingString:darkOverride];
+    }
+
+    if (GHUsesLegacyLook()) {
+        NSString *legacyCSS =
+            @"body{background:#cfd4de;background-image:-webkit-gradient(linear,left top,right top,color-stop(.25,#c3cbd5),color-stop(.25,#cfd4de));background-size:4px 100%;color:#232d3b;}"
+            ".tabs{-webkit-box-sizing:border-box;border-spacing:0;padding:8px 8px 0;border:0;}"
+            ".tab{background:-webkit-gradient(linear,left top,left bottom,from(#fdfefe),to(#b9c5d6));border:1px solid #8795aa;padding:8px 2px;color:#354a68;text-shadow:0 1px #fff;}"
+            ".tab:first-child{-webkit-border-radius:6px 0 0 6px;border-right:0;}"
+            ".tab:last-child{-webkit-border-radius:0 6px 6px 0;}"
+            ".tab.active{background:-webkit-gradient(linear,left top,left bottom,from(#7e90ab),to(#445b7c));color:white;border-color:#4d5d73;text-shadow:0 -1px #42516a;}"
+            ".commit-header,.summary,.detail-section,.file-section,.no-files{margin:8px;border:1px solid #939eac;-webkit-border-radius:8px;background:#fff;-webkit-box-shadow:0 1px 2px rgba(0,0,0,.18);}"
+            ".commit-header,.summary{background:-webkit-gradient(linear,left top,left bottom,from(#fff),to(#e7edf5));}"
+            ".detail-label,.summary-title{font-weight:bold;text-shadow:0 1px #fff;}"
+            ".author-verb,.author-date,.file-status{color:#4d596a;}"
+            ".avatar{border:1px solid #a3afbe;-webkit-box-shadow:0 1px 2px rgba(0,0,0,.25);}"
+            ".gap{display:none;}"
+            ".file-header,.show-more{background:-webkit-gradient(linear,left top,left bottom,from(#fff),to(#dee5ef));border-color:#a4afbe;}"
+            ".file-header{border-top:0;-webkit-border-radius:7px 7px 0 0;}"
+            ".file-header:active,.show-more:active{background:#c2cede;}"
+            ".file-stats,.summary-stats{font-weight:bold;}";
+        css = [css stringByAppendingString:legacyCSS];
+        if ([GHThemeManager sharedManager].darkModeEnabled) {
+            css = [css stringByAppendingString:
+                @"body{background:#17191d;background-image:-webkit-gradient(linear,left top,right top,color-stop(.25,#1e2025),color-stop(.25,#17191d));background-size:4px 100%;color:#eee;}"
+                ".tabs{border:0;}.tab{color:#dedfe2;border-color:#111;background:-webkit-gradient(linear,left top,left bottom,from(#535963),to(#30343c));text-shadow:0 -1px #17191d;}"
+                ".tab.active{background:-webkit-gradient(linear,left top,left bottom,from(#353940),to(#20232b));border-color:#090a0c;text-shadow:0 -1px #090a0c;}"
+                ".commit-header,.summary,.detail-section,.file-section,.no-files{background:#24272d;border-color:#090a0c;-webkit-box-shadow:0 1px 1px #3a3e45;}"
+                ".commit-header,.summary,.file-header,.show-more{background:-webkit-gradient(linear,left top,left bottom,from(#454a53),to(#292c33));}"
+                ".file-header,.show-more{border-color:#17191d;}"
+                ".file-header:active,.show-more:active{background:#1c2027;}"
+                ".detail-label,.summary-title{text-shadow:0 -1px #16171a;}"
+                ".author-verb,.author-date,.file-status,.detail-label{color:#bac1cb;}"
+                ".stat-add{color:#77d88f;}.stat-del{color:#ff898f;}"
+                ".avatar{border-color:#515762;}"];
+        }
     }
 
     NSString *js =

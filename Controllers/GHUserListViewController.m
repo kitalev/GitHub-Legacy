@@ -27,6 +27,31 @@ static NSString * const kUserCellID = @"UserCell";
     return self;
 }
 
+- (void)setTitle:(NSString *)title {
+    [super setTitle:title];
+    [self updateLegacyTitle];
+}
+
+- (void)updateLegacyTitle {
+    if (!GHPullToRefreshAvailable() || [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)]) return;
+
+    // Give the iOS 6 navigation bar the final title size before the push animation.
+    UILabel *label = (UILabel *)self.navigationItem.titleView;
+    if (!label) {
+        label = [[UILabel alloc] init];
+        label.backgroundColor = [UIColor clearColor];
+        label.textAlignment = NSTextAlignmentCenter;
+        label.font = [UIFont boldSystemFontOfSize:20];
+    }
+    BOOL legacy = GHUsesLegacyLook();
+    label.textColor = legacy ? [UIColor whiteColor] : GHPrimaryTextColor();
+    label.shadowColor = legacy ? [UIColor colorWithWhite:0 alpha:0.5] : [UIColor clearColor];
+    label.shadowOffset = CGSizeMake(0, -1);
+    label.text = self.title;
+    [label sizeToFit];
+    if (!self.navigationItem.titleView) self.navigationItem.titleView = label;
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     [self.tableView gh_registerCellClass:[UITableViewCell class] forCellReuseIdentifier:kUserCellID];
@@ -76,6 +101,7 @@ static NSString * const kUserCellID = @"UserCell";
 }
 
 - (void)applyTheme {
+    [self updateLegacyTitle];
     self.tableView.backgroundColor = GHBackgroundColor();
 
     self.tableView.backgroundView = nil;

@@ -229,6 +229,8 @@ static NSDictionary *GHTranslations(void) {
             @"Ждём подтверждения на телефоне…": @"Waiting for you to confirm on the phone…",
             @"Выйти": @"Sign Out",
             @"Удалить": @"Delete",
+            @"Не удалось удалить файл": @"Could not delete the file",
+            @"Изменить": @"Edit",
             @"Очистить": @"Clear",
             @"—": @"—",
 

@@ -487,7 +487,7 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
         self.ownerLogin.length > 0 && self.repoName.length > 0 &&
         !([draft respondsToSelector:@selector(boolValue)] && [draft boolValue]);
     self.navigationItem.rightBarButtonItem = available
-        ? GHMakeComparisonBarButton(GHL(@"Сравнить"), self, @selector(compareRelease))
+        ? GHMakeThemedTextBarButton(GHL(@"Сравнить"), self, @selector(compareRelease))
         : nil;
 }
 

@@ -214,7 +214,7 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
 
     self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:GHSpinnerStyle()];
     self.spinner.hidesWhenStopped = YES;
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:self.spinner];
+    if (!self.pushedOntoStack) self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:self.spinner];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:GHL(@"Прочитать все")
                                                                               style:UIBarButtonItemStyleBordered
                                                                              target:self
@@ -388,7 +388,6 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
     UITabBarItem *item = self.tabBarItem;
     item.badgeValue = count == 0 ? nil
         : [NSString stringWithFormat:(more ? @"%lu+" : @"%lu"), (unsigned long)count];
-    GHRefreshFlatTabBar(self.tabBarController.tabBar);
 }
 
 - (void)decrementBadge {
@@ -397,7 +396,6 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
     if (value.length == 0 || [value hasSuffix:@"+"]) return;
     NSInteger count = value.integerValue - 1;
     item.badgeValue = count > 0 ? [NSString stringWithFormat:@"%ld", (long)count] : nil;
-    GHRefreshFlatTabBar(self.tabBarController.tabBar);
 }
 
 - (void)markAllRead {

@@ -198,6 +198,8 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
 
     GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
+    BOOL lightLegacy = GHUsesLegacyLook() && ![GHThemeManager sharedManager].darkModeEnabled;
+    self.tableView.separatorStyle = lightLegacy ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
     self.searchBar.barStyle = [GHThemeManager sharedManager].darkModeEnabled ? UIBarStyleBlack : UIBarStyleDefault;
 
@@ -615,6 +617,10 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
             return cell;
         }
     }
+}
+
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    GHStyleLightLegacyListRow(cell);
 }
 
 - (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath {

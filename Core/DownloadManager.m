@@ -52,14 +52,28 @@ NSString *GHFormattedDownloadSize(long long bytes) {
     return [[NSUserDefaults standardUserDefaults] arrayForKey:GHDownloadHistoryDefaultsKey] ?: @[];
 }
 
-- (void)recordDownloadAtPath:(NSString *)path size:(long long)size {
-    NSMutableArray *history = [[self downloadHistory] mutableCopy];
-    [history insertObject:@{@"path": path, @"name": path.lastPathComponent,
-                            @"date": [NSDate date], @"size": @(size)} atIndex:0];
+- (void)saveDownloadHistory:(NSArray *)history {
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     [defaults setObject:history forKey:GHDownloadHistoryDefaultsKey];
     [defaults synchronize];
     [[NSNotificationCenter defaultCenter] postNotificationName:GHDownloadHistoryDidChangeNotification object:self];
+}
+
+- (NSIndexSet *)entriesForPath:(NSString *)path inHistory:(NSArray *)history {
+    NSMutableIndexSet *matches = [NSMutableIndexSet indexSet];
+    for (NSUInteger index = 0; index < history.count; index++) {
+        if ([history[index][@"path"] isEqualToString:path]) [matches addIndex:index];
+    }
+    return matches;
+}
+
+- (void)recordDownloadAtPath:(NSString *)path size:(long long)size {
+    NSMutableArray *history = [[self downloadHistory] mutableCopy];
+    NSIndexSet *oldEntries = [self entriesForPath:path inHistory:history];
+    [history removeObjectsAtIndexes:oldEntries];
+    [history insertObject:@{@"path": path, @"name": path.lastPathComponent,
+                            @"date": [NSDate date], @"size": @(size)} atIndex:0];
+    [self saveDownloadHistory:history];
 }
 
 - (NSArray *)downloadDirectories {
@@ -89,6 +103,42 @@ NSString *GHFormattedDownloadSize(long long bytes) {
 
 static NSError *GHDownloadError(NSInteger code, NSString *message) {
     return [NSError errorWithDomain:@"DownloadManager" code:code userInfo:@{NSLocalizedDescriptionKey: message}];
+}
+
+- (BOOL)deleteDownload:(NSDictionary *)entry error:(NSError **)error {
+    NSMutableArray *history = [[self downloadHistory] mutableCopy];
+    NSUInteger index = [history indexOfObject:entry];
+    if (index == NSNotFound) return YES;
+
+    NSString *path = entry[@"path"];
+    NSIndexSet *matchingPaths = [self entriesForPath:path inHistory:history];
+    if (path.length > 0 && index == matchingPaths.firstIndex) {
+        NSFileManager *files = [NSFileManager defaultManager];
+        NSError *fileError = nil;
+        NSDictionary *attributes = [files attributesOfItemAtPath:path error:&fileError];
+        BOOL missing = [fileError.domain isEqualToString:NSCocoaErrorDomain] &&
+            (fileError.code == NSFileNoSuchFileError || fileError.code == NSFileReadNoSuchFileError);
+        if (!missing) {
+            NSString *parent = [[path stringByDeletingLastPathComponent] stringByResolvingSymlinksInPath];
+            BOOL inDownloads = NO;
+            for (NSString *directory in [self downloadDirectories]) {
+                if ([parent isEqualToString:[directory stringByResolvingSymlinksInPath]]) {
+                    inDownloads = YES;
+                    break;
+                }
+            }
+            if (!inDownloads || ![attributes[NSFileType] isEqualToString:NSFileTypeRegular] ||
+                ![files removeItemAtPath:path error:&fileError]) {
+                if (error) *error = fileError ?: GHDownloadError(-3, GHL(@"Не удалось удалить файл"));
+                return NO;
+            }
+        }
+        [history removeObjectsAtIndexes:matchingPaths];
+    } else {
+        [history removeObjectAtIndex:index];
+    }
+    [self saveDownloadHistory:history];
+    return YES;
 }
 
 - (void)downloadFileAtURL:(NSURL *)url fileName:(NSString *)fileName

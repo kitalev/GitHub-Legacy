@@ -39,6 +39,9 @@
 - (void)reloadHistory {
     self.title = GHL(@"История загрузок");
     self.entries = [[DownloadManager sharedManager] downloadHistory];
+    if (self.entries.count == 0) [self setEditing:NO animated:NO];
+    self.navigationItem.rightBarButtonItem = self.entries.count > 0 ? self.editButtonItem : nil;
+    self.editButtonItem.title = self.isEditing ? GHL(@"Готово") : GHL(@"Изменить");
     self.tableView.backgroundView = nil;
     self.tableView.backgroundColor = GHCellBackgroundColor();
     self.tableView.separatorColor = GHSeparatorColor();
@@ -89,6 +92,30 @@
         cell.accessoryType = UITableViewCellAccessoryNone;
     }
     return cell;
+}
+
+- (void)setEditing:(BOOL)editing animated:(BOOL)animated {
+    [super setEditing:editing animated:animated];
+    self.editButtonItem.title = editing ? GHL(@"Готово") : GHL(@"Изменить");
+}
+
+- (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath {
+    return (NSUInteger)indexPath.row < self.entries.count;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForDeleteConfirmationButtonForRowAtIndexPath:(NSIndexPath *)indexPath {
+    return GHL(@"Удалить");
+}
+
+- (void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)style forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (style != UITableViewCellEditingStyleDelete || (NSUInteger)indexPath.row >= self.entries.count) return;
+    NSError *error = nil;
+    if (![[DownloadManager sharedManager] deleteDownload:self.entries[indexPath.row] error:&error]) {
+        UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Не удалось удалить файл")
+                                                       message:error.localizedDescription delegate:nil
+                                             cancelButtonTitle:@"OK" otherButtonTitles:nil];
+        [alert show];
+    }
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {

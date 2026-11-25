@@ -94,7 +94,7 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
     BOOL pad = [[UIDevice currentDevice] respondsToSelector:@selector(userInterfaceIdiom)]
         && [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad
         && NSClassFromString(@"UISplitViewController") != Nil;
-    UINavigationController *notificationsNav = GHMakeNavigationController(notificationsVC);
+    UINavigationController *notificationsNav = pad ? GHMakeNavigationController(notificationsVC) : nil;
     self.notificationsViewController = notificationsVC;
 
     ProfileViewController *profileVC = [[ProfileViewController alloc] init];
@@ -113,7 +113,8 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
     } else {
         self.tabBarController = [[UITabBarController alloc] init];
         self.tabBarController.delegate = self;
-        self.tabBarController.viewControllers = @[exploreNav, searchNav, starredNav, notificationsNav, profileNav];
+        exploreVC.notificationsViewController = notificationsVC;
+        self.tabBarController.viewControllers = @[exploreNav, searchNav, starredNav, profileNav];
         self.window.rootViewController = self.tabBarController;
         if (section < self.tabBarController.viewControllers.count) self.tabBarController.selectedIndex = section;
     }

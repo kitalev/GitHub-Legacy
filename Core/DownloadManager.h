@@ -11,6 +11,7 @@ NSString *GHFormattedDownloadSize(long long bytes);
 + (instancetype)sharedManager;
 // Newest first. Entries contain path, name, date and size.
 - (NSArray *)downloadHistory;
+- (BOOL)deleteDownload:(NSDictionary *)entry error:(NSError **)error;
 
 - (void)downloadFileAtURL:(NSURL *)url
                   fileName:(NSString *)fileName

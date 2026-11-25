@@ -947,7 +947,7 @@ UISwitch *GHMakeSwitch(void) {
     return GHUsesLegacyLook() == modern ? [[GHStyledSwitch alloc] init] : [[UISwitch alloc] init];
 }
 
-UIBarButtonItem *GHMakeComparisonBarButton(NSString *title, id target, SEL action) {
+UIBarButtonItem *GHMakeThemedTextBarButton(NSString *title, id target, SEL action) {
     if (!GHUsesLegacyLook() || ![GHThemeManager sharedManager].darkModeEnabled) {
         return [[UIBarButtonItem alloc] initWithTitle:title style:UIBarButtonItemStylePlain target:target action:action];
     }
@@ -1233,6 +1233,50 @@ void GHApplyEngravedText(UILabel *label, BOOL heading) {
         label.textColor = dark ? [UIColor colorWithWhite:0.92 alpha:1.0] : [UIColor colorWithRed:0.20 green:0.23 blue:0.29 alpha:1.0];
     } else {
         label.textColor = dark ? [UIColor colorWithWhite:0.62 alpha:1.0] : [UIColor colorWithRed:0.30 green:0.34 blue:0.42 alpha:1.0];
+    }
+}
+
+@interface GHLegacyListRowBackground : UIView
+@property (nonatomic, strong) CAGradientLayer *plate;
+@end
+
+@implementation GHLegacyListRowBackground
+
+- (id)init {
+    self = [super initWithFrame:CGRectZero];
+    if (self) {
+        self.opaque = NO;
+        self.backgroundColor = [UIColor clearColor];
+        self.plate = [CAGradientLayer layer];
+        [self.layer addSublayer:self.plate];
+        self.plate.cornerRadius = 7;
+        self.plate.masksToBounds = YES;
+        self.plate.borderWidth = 1;
+        self.plate.borderColor = [UIColor colorWithRed:0.64 green:0.68 blue:0.73 alpha:1].CGColor;
+        self.plate.colors = @[(__bridge id)[UIColor whiteColor].CGColor,
+                              (__bridge id)[UIColor colorWithRed:0.91 green:0.93 blue:0.96 alpha:1].CGColor];
+    }
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    self.plate.frame = CGRectInset(self.bounds, 7, 1.5);
+    [CATransaction commit];
+}
+
+@end
+
+void GHStyleLightLegacyListRow(UITableViewCell *cell) {
+    BOOL lightLegacy = GHUsesLegacyLook() && ![GHThemeManager sharedManager].darkModeEnabled;
+    BOOL hasPlate = [cell.backgroundView isKindOfClass:[GHLegacyListRowBackground class]];
+    if (lightLegacy) {
+        if (!hasPlate) cell.backgroundView = [[GHLegacyListRowBackground alloc] init];
+        cell.backgroundColor = [UIColor clearColor];
+    } else if (hasPlate) {
+        cell.backgroundView = nil;
     }
 }
 

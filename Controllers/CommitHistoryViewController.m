@@ -202,6 +202,7 @@ static const NSInteger kCommitsPerPage = 30;
     GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
+    if (!self.loadingCommits) [self updateFilesButton];
     [self updateComparisonHeader];
     [self updatePagingFooter];
     [self.tableView reloadData];
@@ -280,7 +281,7 @@ static const NSInteger kCommitsPerPage = 30;
 
 - (void)updateFilesButton {
     self.navigationItem.rightBarButtonItem = self.comparisonFiles
-        ? [[UIBarButtonItem alloc] initWithTitle:GHL(@"Файлы") style:UIBarButtonItemStylePlain target:self action:@selector(openComparisonFiles)]
+        ? GHMakeThemedTextBarButton(GHL(@"Файлы"), self, @selector(openComparisonFiles))
         : [[UIBarButtonItem alloc] initWithCustomView:self.spinner];
 }
 

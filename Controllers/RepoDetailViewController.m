@@ -361,7 +361,7 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
         return;
     }
     NSString *title = self.choosingComparison ? GHL(@"Отмена") : GHL(@"Сравнить");
-    self.navigationItem.rightBarButtonItem = GHMakeComparisonBarButton(title, self, @selector(toggleComparisonSelection));
+    self.navigationItem.rightBarButtonItem = GHMakeThemedTextBarButton(title, self, @selector(toggleComparisonSelection));
 }
 
 - (void)toggleComparisonSelection {
