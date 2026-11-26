@@ -783,6 +783,48 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     return [self htmlDocumentWrappingBody:bodyHTML pixelWidth:0];
 }
 
++ (NSString *)markdownFromBase64Content:(NSString *)base64String {
+    static const char table[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    static char reverseTable[128];
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        memset(reverseTable, -1, sizeof(reverseTable));
+        for (int i = 0; i < 64; i++) {
+            reverseTable[(unsigned char)table[i]] = i;
+        }
+    });
+
+    const char *input = [base64String cStringUsingEncoding:NSASCIIStringEncoding];
+    if (!input) return nil;
+
+    NSUInteger inputLength = strlen(input);
+    NSMutableData *output = [NSMutableData dataWithCapacity:(inputLength * 3) / 4];
+
+    uint32_t buffer = 0;
+    int bitsCollected = 0;
+
+    for (NSUInteger i = 0; i < inputLength; i++) {
+        unsigned char c = (unsigned char)input[i];
+        if (c >= 128 || reverseTable[c] == -1) {
+            continue;
+        }
+
+        buffer = (buffer << 6) | reverseTable[c];
+        bitsCollected += 6;
+
+        if (bitsCollected >= 8) {
+            bitsCollected -= 8;
+            unsigned char byte = (buffer >> bitsCollected) & 0xFF;
+            [output appendBytes:&byte length:1];
+        }
+    }
+
+    NSString *markdown = [[NSString alloc] initWithData:output encoding:NSUTF8StringEncoding];
+    markdown = [markdown stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
+    return [markdown stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
+}
+
 + (NSString *)inlineUserAttachmentImagesInHTML:(NSString *)html
                                      ownerLogin:(NSString *)ownerLogin
                                        repoName:(NSString *)repoName {
@@ -853,7 +895,9 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
                     continue;
                 }
 
-                NSData *compressed = [self downscaledJPEGDataFromImageData:imageData];
+                BOOL gif = imageData.length >= 6 && (memcmp(imageData.bytes, "GIF87a", 6) == 0 ||
+                                                     memcmp(imageData.bytes, "GIF89a", 6) == 0);
+                NSData *compressed = gif ? imageData : [self downscaledJPEGDataFromImageData:imageData];
                 if (compressed.length == 0) {
 
                     [attemptFailures addObject:[NSString stringWithFormat:@"%@ — не удалось разобрать как картинку (%lu Б)",
@@ -862,12 +906,16 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
                     continue;
                 }
 
-                if ((inlinedBytes + compressed.length) > kMaxTotalInlinedBytes) break;
+                if ((inlinedBytes + compressed.length) > kMaxTotalInlinedBytes) {
+                    if (gif) replacement = [self escapeHTMLAttribute:candidate];
+                    break;
+                }
 
                 NSString *base64 = [self base64StringFromData:compressed];
                 if (base64.length == 0) break;
 
-                replacement = [@"data:image/jpeg;base64," stringByAppendingString:base64];
+                NSString *mimePrefix = gif ? @"data:image/gif;base64," : @"data:image/jpeg;base64,";
+                replacement = [mimePrefix stringByAppendingString:base64];
                 inlinedCount += 1;
                 inlinedBytes += compressed.length;
                 break;
@@ -1139,7 +1187,7 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
         NSString *host = url.host.lowercaseString ?: @"";
         NSString *path = url.path.lowercaseString ?: @"";
 
-        BOOL skip = url == nil || [path hasSuffix:@".svg"];
+        BOOL skip = url == nil || [path hasSuffix:@".svg"] || [path hasSuffix:@".gif"];
         for (NSString *skippedHost in skippedHosts) {
             if ([host hasSuffix:skippedHost]) skip = YES;
         }
@@ -1284,6 +1332,9 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
         ".table-stack-label{color:#888;}"
         ".show-more{color:#408cff !important;border-color:#383838;background:#262626;-webkit-tap-highlight-color:rgba(64,140,255,0.2);}"
         ".show-more-chev{border-color:#408cff;}"
+        ".gh-legacy .show-more{color:#eee !important;border-color:#555e6a;text-shadow:0 -1px #14181e;"
+        "background:-webkit-gradient(linear,left top,left bottom,from(#484f5c),to(#292e38));}"
+        ".gh-legacy .show-more:active{background:#252b34;}.gh-legacy .show-more-chev{border-color:#c5cbd6;}"
         ".readme-clip::after{background:-webkit-gradient(linear,left top,left bottom,from(rgba(18,18,18,0)),to(rgba(18,18,18,1)));"
         "background:-webkit-linear-gradient(top,rgba(18,18,18,0),rgba(18,18,18,1));}"
         ".readme-loading{color:#999;}"
@@ -1330,14 +1381,14 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     NSString *js = [[[initialThemeJS stringByAppendingString:imageFallbackJS] stringByAppendingString:[self legacyOverflowScrollScript]] stringByAppendingString:[self legacyEmojiScript]];
 
     return [NSString stringWithFormat:
-        @"<!DOCTYPE html><html><head>"
+        @"<!DOCTYPE html><html class=\"%@\"><head>"
         "<meta name=\"viewport\" content=\"width=%@, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\"/>"
         "<style id=\"gh-base-style\">%@</style>"
         "<style id=\"gh-dark-style\">%@</style>"
         "<style id=\"gh-legacy-style\">%@</style>"
         "<script>%@</script>"
         "</head><body><div id=\"readme-root\">%@</div></body></html>",
-        viewportWidth, css, darkCss, [self legacyChromeCSS], js, bodyHTML ?: @""];
+        GHUsesLegacyLook() ? @"gh-legacy" : @"", viewportWidth, css, darkCss, [self legacyChromeCSS], js, bodyHTML ?: @""];
 }
 
 // iOS 3-6: state pills, labels and buttons get the lit top half and rim of native controls.
@@ -1348,7 +1399,11 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
             "color-stop(0.5,rgba(0,0,0,0)),to(rgba(0,0,0,0.10))) !important;"
             "border:1px solid rgba(0,0,0,0.28);-webkit-box-shadow:inset 0 1px 0 rgba(255,255,255,0.35);}"
             ".gh-state{text-shadow:0 -1px 0 rgba(0,0,0,0.35);}"
-            ".show-more{background-image:-webkit-gradient(linear,left top,left bottom,from(rgba(255,255,255,0.6)),to(rgba(0,0,0,0.06))) !important;}";
+            ".show-more{width:auto;min-height:0;margin:8px 0 3px;padding:8px 14px;font-size:14px;"
+            "-webkit-box-sizing:border-box;-webkit-border-radius:6px;border-radius:6px;color:#304a6c !important;"
+            "border:1px solid #8f9db0;background:-webkit-gradient(linear,left top,left bottom,from(#fff),to(#cfd8e5));"
+            "text-shadow:0 1px #fff;-webkit-box-shadow:inset 0 1px 0 rgba(255,255,255,.6);}"
+            ".show-more:active{background:#b6c6db;}.show-more-chev{border-color:#536f94;}";
 }
 
 + (NSString *)themeToggleScriptForDarkModeEnabled:(BOOL)darkModeEnabled {

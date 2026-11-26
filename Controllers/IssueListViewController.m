@@ -195,6 +195,7 @@ static const NSInteger kLabelSheetTag = 2;
     BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
     GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
+    self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
     self.headerView.backgroundColor = GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHBackgroundColor();
     [self updateFilterChipAppearance];
@@ -809,8 +810,9 @@ static const NSInteger kIssuesDisplayBatchSize = 25;
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    if ([self isFiltering]) return;
     NSMutableArray *issues = [self visibleIssues];
+    if (issues.count > 0) GHStyleLegacyListRow(cell);
+    if ([self isFiltering]) return;
     if (issues.count == 0 || indexPath.row != (NSInteger)issues.count - 1) return;
     [self loadMoreIfNeededForState:[self isOpenTabSelected] ? @"open" : @"closed"];
 }

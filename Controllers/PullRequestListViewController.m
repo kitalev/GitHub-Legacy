@@ -117,10 +117,10 @@ static NSString * const kPullRequestCellID = @"PullRequestCell";
 
 - (void)applyTheme {
     BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
-    self.tableView.backgroundColor = GHBackgroundColor();
 
-    self.tableView.backgroundView = nil;
+    GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
+    self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
     self.headerView.backgroundColor = GHBackgroundColor();
     [self updateFilterChipAppearance];
@@ -486,8 +486,9 @@ static const NSInteger kPullRequestsDisplayBatchSize = 25;
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (self.searchQuery.length > 0) return;
     NSMutableArray *pullRequests = [self visiblePullRequests];
+    if (pullRequests.count > 0) GHStyleLegacyListRow(cell);
+    if (self.searchQuery.length > 0) return;
     if (pullRequests.count == 0 || indexPath.row != (NSInteger)pullRequests.count - 1) return;
     [self loadMoreIfNeededForState:[self isOpenTabSelected] ? @"open" : @"closed"];
 }

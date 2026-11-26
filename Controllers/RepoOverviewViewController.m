@@ -384,11 +384,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
         if (!error && base64Content.length > 0) {
 
             dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-                NSData *decodedData = [strongSelf dataFromBase64String:base64Content];
-                NSString *markdownText = [[NSString alloc] initWithData:decodedData encoding:NSUTF8StringEncoding];
-
-                markdownText = [markdownText stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
-                markdownText = [markdownText stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
+                NSString *markdownText = [GHMarkdownRenderer markdownFromBase64Content:base64Content];
 
                 markdownText = [strongSelf flattenDetailsSummaryTags:markdownText];
 
@@ -943,48 +939,6 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     } else {
         [[GHAPIClient sharedClient] starRepoForOwner:ownerLogin repo:repoName completion:completion];
     }
-}
-
-- (NSData *)dataFromBase64String:(NSString *)base64String {
-    static const char table[] =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    static char reverseTable[128];
-    static BOOL tableBuilt = NO;
-
-    if (!tableBuilt) {
-        memset(reverseTable, -1, sizeof(reverseTable));
-        for (int i = 0; i < 64; i++) {
-            reverseTable[(unsigned char)table[i]] = i;
-        }
-        tableBuilt = YES;
-    }
-
-    const char *input = [base64String cStringUsingEncoding:NSASCIIStringEncoding];
-    if (!input) return nil;
-
-    NSUInteger inputLength = strlen(input);
-    NSMutableData *output = [NSMutableData dataWithCapacity:(inputLength * 3) / 4];
-
-    int buffer = 0;
-    int bitsCollected = 0;
-
-    for (NSUInteger i = 0; i < inputLength; i++) {
-        unsigned char c = (unsigned char)input[i];
-        if (c >= 128 || reverseTable[c] == -1) {
-            continue;
-        }
-
-        buffer = (buffer << 6) | reverseTable[c];
-        bitsCollected += 6;
-
-        if (bitsCollected >= 8) {
-            bitsCollected -= 8;
-            unsigned char byte = (buffer >> bitsCollected) & 0xFF;
-            [output appendBytes:&byte length:1];
-        }
-    }
-
-    return output;
 }
 
 - (NSString *)displayDateFromISOString:(NSString *)isoString {

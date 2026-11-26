@@ -7,6 +7,7 @@
 + (NSString *)htmlDocumentFromMarkdown:(NSString *)markdown pixelWidth:(CGFloat)pixelWidth;
 
 + (NSString *)escapeHTML:(NSString *)text;
++ (NSString *)markdownFromBase64Content:(NSString *)content;
 
 + (NSString *)escapeHTMLAttribute:(NSString *)text;
 

@@ -8,12 +8,17 @@
 
 static NSString * const kGHAutomaticUpdates = @"GHAutomaticUpdateChecks";
 static NSString * const kGHLastUpdateCheck = @"GHLastUpdateCheck";
+static NSString * const kGHLastCheckedAppVersion = @"GHLastCheckedAppVersion";
 static NSString * const kGHUpdateOwner = @"kitalev";
 static NSString * const kGHUpdateRepo = @"GitHub-Legacy";
 static const NSTimeInterval kGHUpdateCheckInterval = 24 * 60 * 60;
 
 static NSString *GHUpdateString(id value) {
     return [value isKindOfClass:[NSString class]] ? value : @"";
+}
+
+static NSString *GHInstalledAppVersion(void) {
+    return GHUpdateString([[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"]);
 }
 
 static NSString *GHUpdateVersion(NSString *value) {
@@ -125,8 +130,11 @@ static NSDictionary *GHUpdateAsset(NSDictionary *release, NSBundle *bundle) {
         return;
     }
     NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
-    NSTimeInterval lastCheck = [[NSUserDefaults standardUserDefaults] doubleForKey:kGHLastUpdateCheck];
-    if (lastCheck > 0 && now >= lastCheck && now - lastCheck < kGHUpdateCheckInterval) return;
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSTimeInterval lastCheck = [defaults doubleForKey:kGHLastUpdateCheck];
+    NSString *lastVersion = [defaults stringForKey:kGHLastCheckedAppVersion];
+    if ([lastVersion isEqualToString:GHInstalledAppVersion()] &&
+        lastCheck > 0 && now >= lastCheck && now - lastCheck < kGHUpdateCheckInterval) return;
     if (self.lastAttempt > 0 && now >= self.lastAttempt && now - self.lastAttempt < 300) return;
     [self checkForUpdates];
 }
@@ -158,13 +166,15 @@ static NSDictionary *GHUpdateAsset(NSDictionary *release, NSBundle *bundle) {
 
         NSDictionary *release = [object isKindOfClass:[NSDictionary class]] ? object : nil;
         NSString *latest = GHUpdateVersion(GHUpdateString(release[@"tag_name"]));
-        NSString *current = GHUpdateVersion(GHUpdateString([[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"]));
+        NSString *current = GHUpdateVersion(GHInstalledAppVersion());
         if (error || !latest || !current) {
             if (manual) [self showMessage:GHL(@"Не удалось проверить обновления. Попробуйте позже.")];
             return;
         }
 
-        [[NSUserDefaults standardUserDefaults] setDouble:[NSDate timeIntervalSinceReferenceDate] forKey:kGHLastUpdateCheck];
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        [defaults setObject:GHInstalledAppVersion() forKey:kGHLastCheckedAppVersion];
+        [defaults setDouble:[NSDate timeIntervalSinceReferenceDate] forKey:kGHLastUpdateCheck];
         if (!GHUpdateVersionIsNewer(latest, current)) {
             self.pendingRelease = nil;
             if (manual) [self showMessage:GHL(@"Установлена последняя версия.")];
@@ -188,7 +198,7 @@ static NSDictionary *GHUpdateAsset(NSDictionary *release, NSBundle *bundle) {
     self.offeredRelease = release;
     self.offeredAsset = GHUpdateAsset(release, [NSBundle mainBundle]);
     NSString *latest = GHUpdateVersion(GHUpdateString(release[@"tag_name"]));
-    NSString *current = GHUpdateVersion(GHUpdateString([[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"]));
+    NSString *current = GHUpdateVersion(GHInstalledAppVersion());
     NSString *message = [NSString stringWithFormat:GHL(@"Доступна версия %@. Текущая — %@."), latest, current];
     NSString *action = GHL(@"Открыть релиз");
     if (self.offeredAsset) {

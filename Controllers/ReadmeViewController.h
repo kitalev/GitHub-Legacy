@@ -9,6 +9,7 @@
 
 @property (nonatomic, copy) NSString *ownerLogin;
 @property (nonatomic, copy) NSString *repoName;
+@property (nonatomic, assign) BOOL openedFromProfile;
 
 @property (nonatomic, copy) void (^refreshHandler)(void (^completion)(NSString *html));
 

@@ -329,9 +329,9 @@ static UIImage *GHProfileLockIcon(UIColor *color, CGFloat size) {
 }
 
 - (void)applyTheme {
-    self.tableView.backgroundColor = GHBackgroundColor();
-    self.tableView.backgroundView = nil;
+    GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
+    self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
     [self.tableView reloadData];
 }
 
@@ -365,6 +365,7 @@ static UIImage *GHProfileLockIcon(UIColor *color, CGFloat size) {
 #pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.repos.count > 0) GHStyleLegacyListRow(cell);
     [self.pager loadMoreIfNeededForRow:indexPath.row ofCount:self.repos.count];
 }
 

@@ -263,10 +263,11 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
 }
 
 - (void)applyTheme {
-    self.tableView.backgroundColor = GHCellBackgroundColor();
 
-    self.tableView.backgroundView = nil;
+    GHApplyGroupedTableBackground(self.tableView);
+    if (!GHUsesLegacyLook()) self.tableView.backgroundColor = GHCellBackgroundColor();
     self.tableView.separatorColor = GHSeparatorColor();
+    self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
     if (self.loaded) [self updateComparisonButton];
     [self.tableView reloadData];
 }
@@ -396,7 +397,7 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
     if (self.releases.count == 0) return nil;
 
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, tableView.bounds.size.width, 48)];
-    header.backgroundColor = GHCellBackgroundColor();
+    header.backgroundColor = GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHCellBackgroundColor();
 
     UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(kGHReleaseListSidePadding, 18, tableView.bounds.size.width - kGHReleaseListSidePadding * 2, 22)];
     label.autoresizingMask = UIViewAutoresizingFlexibleWidth;
@@ -417,6 +418,7 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
     } else {
         label.text = GHL(@"Все релизы");
     }
+    if (GHUsesLegacyLook()) GHApplyEngravedText(label, YES);
     [header addSubview:label];
     return header;
 }
@@ -468,7 +470,9 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (self.releases.count > 0) [self.releasePager loadMoreIfNeededForRow:indexPath.row ofCount:self.releases.count];
+    if (self.releases.count == 0) return;
+    GHStyleLegacyListRow(cell);
+    [self.releasePager loadMoreIfNeededForRow:indexPath.row ofCount:self.releases.count];
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {

@@ -43,9 +43,10 @@
     self.navigationItem.rightBarButtonItem = self.entries.count > 0 ? self.editButtonItem : nil;
     GHStyleNavigationTextBarButton(self.editButtonItem);
     self.editButtonItem.title = self.isEditing ? GHL(@"Готово") : GHL(@"Изменить");
-    self.tableView.backgroundView = nil;
-    self.tableView.backgroundColor = GHCellBackgroundColor();
+    GHApplyGroupedTableBackground(self.tableView);
+    if (!GHUsesLegacyLook()) self.tableView.backgroundColor = GHCellBackgroundColor();
     self.tableView.separatorColor = GHSeparatorColor();
+    self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
     [self.tableView reloadData];
 }
 
@@ -117,6 +118,10 @@
                                              cancelButtonTitle:@"OK" otherButtonTitles:nil];
         [alert show];
     }
+}
+
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.entries.count > 0) GHStyleLegacyListRow(cell);
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {

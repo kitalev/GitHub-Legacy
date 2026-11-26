@@ -16,6 +16,8 @@
 #import "GHUserListViewController.h"
 #import "StarredReposViewController.h"
 #import "GistViewControllers.h"
+#import "GHMarkdownRenderer.h"
+#import "ReadmeViewController.h"
 
 static NSString * const kGHProfilePinnedCellID = @"GHProfilePinnedCell";
 static NSString * const kGHProfileMenuCellID = @"GHProfileMenuCell";
@@ -25,6 +27,7 @@ static NSString * const kGHProfileActivityCellID = @"GHProfileActivityCell";
 typedef NS_ENUM(NSInteger, GHProfileSectionKind) {
     GHProfileSectionPinned = 0,
     GHProfileSectionMenu,
+    GHProfileSectionReadme,
     GHProfileSectionGraph,
     GHProfileSectionActivity
 };
@@ -56,8 +59,15 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
     GHProfileMenuRowCount
 };
 
-@interface GHProfileBaseViewController ()
+@interface GHProfileBaseViewController () <UIWebViewDelegate>
 @property (nonatomic, copy) NSString *extrasLogin;
+@property (nonatomic, copy) NSString *readmeLogin;
+@property (nonatomic, assign) NSUInteger readmeGeneration;
+@property (nonatomic, copy) NSString *readmeBody;
+@property (nonatomic, strong) NSURL *readmeBaseURL;
+@property (nonatomic, strong) UIWebView *readmePreview;
+@property (nonatomic, assign) CGFloat readmePreviewWidth;
+@property (nonatomic, assign) CGFloat readmePreviewHeight;
 @property (nonatomic, copy) NSArray *contributionWeeks;
 @property (nonatomic, assign) NSInteger contributionTotal;
 @property (nonatomic, copy) NSArray *activityItems;
@@ -85,10 +95,10 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
 
     if (GHPullToRefreshAvailable()) {
         self.refreshControl = [[UIRefreshControl alloc] init];
-        [self.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+        [self.refreshControl addTarget:self action:@selector(refreshProfile) forControlEvents:UIControlEventValueChanged];
     } else {
         self.gh_legacyRefreshControl = [GHLegacyRefreshControl gh_attachToScrollView:self.tableView];
-        [self.gh_legacyRefreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+        [self.gh_legacyRefreshControl addTarget:self action:@selector(refreshProfile) forControlEvents:UIControlEventValueChanged];
     }
 
     self.headerView = [[GHProfileHeaderView alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 10)];
@@ -114,6 +124,7 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
 }
 
 - (void)dealloc {
+    self.readmePreview.delegate = nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
@@ -147,6 +158,7 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
     self.tableView.separatorColor = GHSeparatorColor();
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
     [self.headerView applyTheme];
+    [self.readmePreview stringByEvaluatingJavaScriptFromString:[GHMarkdownRenderer themeToggleScriptForDarkModeEnabled:[GHThemeManager sharedManager].darkModeEnabled]];
     [self refreshHeader];
     [self.tableView reloadData];
 }
@@ -156,6 +168,7 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
 
     CGFloat width = self.tableView.bounds.size.width > 0 ? self.tableView.bounds.size.width : 320;
     [self loadProfileExtrasIfNeeded];
+    [self loadProfileReadmeIfNeeded];
     [self.headerView configureWithUserInfo:self.userInfo fallbackLogin:[self profileLogin] loading:self.headerLoading];
     GHEngraveTextInView(self.headerView);
     CGFloat height = [self.headerView heightForWidth:width];
@@ -438,6 +451,12 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     if (fabs(previousWidth - width) > 0.5) {
         [self refreshHeader];
         if (GHLegacyGroupedInset(previousWidth) != GHLegacyGroupedInset(width)) [self.tableView reloadData];
+        UIView *content = self.readmePreview.superview;
+        if (content.window) {
+            for (UITableViewCell *cell in self.tableView.visibleCells) {
+                if (cell.contentView == content) [self attachReadmePreviewToCell:cell];
+            }
+        }
     }
 }
 
@@ -451,6 +470,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 
 - (void)resetProfileData {
     self.userInfo = nil;
+    [self clearProfileReadme];
     [self.repos removeAllObjects];
     [self.pinnedRepos removeAllObjects];
     self.starredCount = 0;
@@ -644,6 +664,128 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 
 #pragma mark - Sections
 
+- (void)refreshProfile {
+    [self clearProfileReadme];
+    [self.tableView reloadData];
+    [self reload];
+}
+
+- (void)clearProfileReadme {
+    self.readmeGeneration++;
+    self.readmeLogin = nil;
+    self.readmeBody = nil;
+    self.readmeBaseURL = nil;
+    self.readmePreview.delegate = nil;
+    [self.readmePreview stopLoading];
+    [self.readmePreview removeFromSuperview];
+    self.readmePreview = nil;
+    self.readmePreviewWidth = 0;
+    self.readmePreviewHeight = 0;
+}
+
+- (void)loadProfileReadmeIfNeeded {
+    NSString *login = [self profileLogin];
+    if (self.userInfo == nil || login.length == 0 || [login isEqualToString:self.readmeLogin]) return;
+    [self clearProfileReadme];
+    self.readmeLogin = login;
+    NSUInteger generation = self.readmeGeneration;
+    __weak typeof(self) weakSelf = self;
+    [[GHAPIClient sharedClient] repoDetailForOwner:login repo:login completion:^(id object, NSError *error) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || error || self.readmeGeneration != generation) return;
+        if (![object isKindOfClass:[NSDictionary class]]) return;
+        id privateValue = object[@"private"];
+        if (![privateValue isKindOfClass:[NSNumber class]] || [privateValue boolValue]) return;
+        NSString *branch = [self stringIn:object forKey:@"default_branch"];
+        if (branch.length == 0) return;
+        [[GHAPIClient sharedClient] readmeForOwner:login repo:login completion:^(id contents, NSError *readmeError) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self || readmeError || self.readmeGeneration != generation) return;
+            NSString *base64 = [self stringIn:contents forKey:@"content"];
+            if (base64.length == 0) return;
+            NSString *rawRoot = [NSString stringWithFormat:@"https://raw.githubusercontent.com/%@/%@/%@/", login, login, branch];
+            NSURL *baseURL = [NSURL URLWithString:rawRoot];
+            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                NSString *markdown = [GHMarkdownRenderer markdownFromBase64Content:base64];
+                if (markdown.length == 0) return;
+                NSString *body = [GHMarkdownRenderer bodyHTMLFromMarkdown:markdown repoOwner:login repoName:login
+                                                        repoDefaultBranch:branch progress:nil];
+                body = [GHMarkdownRenderer inlineUserAttachmentImagesInHTML:body ownerLogin:login repoName:login];
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    __strong typeof(weakSelf) self = weakSelf;
+                    if (!self || self.readmeGeneration != generation || body.length == 0) return;
+                    self.readmeBody = body;
+                    self.readmeBaseURL = baseURL;
+                    self.readmePreviewHeight = 72;
+                    [self.tableView reloadData];
+                });
+            });
+        }];
+    }];
+}
+
+- (void)showFullProfileReadme {
+    if (self.readmeBody.length == 0) return;
+    ReadmeViewController *viewer = [[ReadmeViewController alloc] init];
+    viewer.openedFromProfile = YES;
+    viewer.ownerLogin = self.readmeLogin;
+    viewer.repoName = self.readmeLogin;
+    viewer.baseURL = self.readmeBaseURL;
+    viewer.html = [GHMarkdownRenderer htmlDocumentWrappingBody:self.readmeBody];
+    [self.navigationController pushViewController:viewer animated:YES];
+}
+
+- (void)attachReadmePreviewToCell:(UITableViewCell *)cell {
+    if (!self.readmePreview) {
+        self.readmePreview = [[UIWebView alloc] initWithFrame:cell.contentView.bounds];
+        self.readmePreview.delegate = self;
+        self.readmePreview.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        self.readmePreview.scrollView.scrollEnabled = NO;
+        self.readmePreview.opaque = NO;
+        self.readmePreview.backgroundColor = [UIColor clearColor];
+        self.readmePreview.dataDetectorTypes = UIDataDetectorTypeNone;
+    }
+    if (self.readmePreview.superview != cell.contentView) [cell.contentView addSubview:self.readmePreview];
+    self.readmePreview.frame = cell.contentView.bounds;
+    CGFloat width = CGRectGetWidth(cell.contentView.bounds);
+    if (width <= 0 || fabs(width - self.readmePreviewWidth) < 1) return;
+    self.readmePreviewWidth = width;
+    NSString *preview = [NSString stringWithFormat:@"<div style=\"max-height:320px;overflow:hidden\">%@</div>", self.readmeBody];
+    [self.readmePreview loadHTMLString:[GHMarkdownRenderer htmlDocumentWrappingBody:preview pixelWidth:width]
+                              baseURL:self.readmeBaseURL];
+}
+
+- (void)updateReadmePreviewHeight {
+    UIWebView *preview = self.readmePreview;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || preview != self.readmePreview || ![self showsProfileContent]) return;
+        CGFloat height = [[preview stringByEvaluatingJavaScriptFromString:@"document.getElementById('readme-root').offsetHeight"] floatValue];
+        height = MIN(ceil(height), 350);
+        if (height <= 0 || fabs(height - self.readmePreviewHeight) < 1) return;
+        self.readmePreviewHeight = height;
+        [self.tableView beginUpdates];
+        [self.tableView endUpdates];
+    });
+}
+
+- (void)webViewDidFinishLoad:(UIWebView *)webView {
+    if (webView == self.readmePreview) [self updateReadmePreviewHeight];
+}
+
+- (BOOL)webView:(UIWebView *)webView shouldStartLoadWithRequest:(NSURLRequest *)request
+ navigationType:(UIWebViewNavigationType)navigationType {
+    NSURL *url = request.URL;
+    if ([url.scheme isEqualToString:@"app"]) {
+        if ([url.host isEqualToString:@"readme-img-loaded"]) [self updateReadmePreviewHeight];
+        return NO;
+    }
+    if (navigationType != UIWebViewNavigationTypeLinkClicked) return YES;
+    if ([@[@"https", @"http", @"mailto"] containsObject:url.scheme.lowercaseString ?: @""]) [self openLink:url];
+    return NO;
+}
+
 - (BOOL)hasPinnedSection {
     return self.pinnedRepos.count > 0;
 }
@@ -654,6 +796,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 
 - (GHProfileSectionKind)kindOfSection:(NSInteger)section {
     if (![self hasPinnedSection]) section += 1;
+    if (self.readmeBody.length == 0 && section >= GHProfileSectionReadme) section += 1;
     return (GHProfileSectionKind)section;
 }
 
@@ -731,6 +874,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     if (![self showsProfileContent]) return 0;
     NSInteger count = [self hasPinnedSection] ? 2 : 1;
+    if (self.readmeBody.length > 0) count += 1;
     if ([self hasContributionSections]) count += self.activityItems.count > 0 ? 2 : 1;
     return count;
 }
@@ -738,6 +882,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch ([self kindOfSection:section]) {
         case GHProfileSectionPinned: return 1;
+        case GHProfileSectionReadme: return 2;
         case GHProfileSectionGraph: return 1;
         case GHProfileSectionActivity: return (NSInteger)self.activityItems.count;
         default: return GHProfileMenuRowCount;
@@ -748,6 +893,8 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     switch ([self kindOfSection:section]) {
         case GHProfileSectionPinned:
             return [self pinnedSectionHeaderView];
+        case GHProfileSectionReadme:
+            return [self titledSectionHeaderWithTitle:@"README" subtitle:nil icon:nil];
         case GHProfileSectionGraph: {
             NSString *count = GHProfileCount(self.contributionTotal, @"contribution", @"contributions", @"вклад", @"вклада", @"вкладов");
             NSString *title = [NSString stringWithFormat:(GHProfileRussian() ? @"%@ за последний год" : @"%@ in the last year"), count];
@@ -766,6 +913,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
     switch ([self kindOfSection:section]) {
         case GHProfileSectionPinned:
+        case GHProfileSectionReadme:
         case GHProfileSectionGraph:
             return 40;
         case GHProfileSectionActivity:
@@ -778,6 +926,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     switch ([self kindOfSection:indexPath.section]) {
         case GHProfileSectionPinned: return [GHPinnedReposCell cellHeight];
+        case GHProfileSectionReadme: return indexPath.row == 0 ? self.readmePreviewHeight : 44;
         case GHProfileSectionGraph: return [GHContributionsCell cellHeight];
         case GHProfileSectionActivity: return 44;
         default: return 50;
@@ -821,6 +970,21 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     }
 
     GHProfileSectionKind kind = [self kindOfSection:indexPath.section];
+    if (kind == GHProfileSectionReadme) {
+        NSString *identifier = indexPath.row == 0 ? @"ProfileReadmePreview" : @"ProfileReadmeFull";
+        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier];
+        if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
+        cell.backgroundColor = GHWebViewBackgroundColor();
+        if (indexPath.row == 0) {
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        } else {
+            cell.textLabel.text = GHL(@"Открыть README полностью");
+            cell.textLabel.textColor = GHUsesLegacyLook() ? GHPrimaryTextColor() : GHAccentColor();
+            cell.textLabel.font = [UIFont boldSystemFontOfSize:15];
+            GHApplyDisclosureIndicator(cell);
+        }
+        return cell;
+    }
     if (kind == GHProfileSectionGraph) {
         GHContributionsCell *cell = [tableView dequeueReusableCellWithIdentifier:kGHProfileGraphCellID];
         if (!cell) {
@@ -902,10 +1066,18 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 
 #pragma mark - UITableViewDelegate
 
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.row == 0 && [self kindOfSection:indexPath.section] == GHProfileSectionReadme) [self attachReadmePreviewToCell:cell];
+}
+
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     GHProfileSectionKind kind = [self kindOfSection:indexPath.section];
     if (kind == GHProfileSectionPinned || kind == GHProfileSectionGraph) return;
+    if (kind == GHProfileSectionReadme) {
+        if (indexPath.row == 1) [self showFullProfileReadme];
+        return;
+    }
     if (kind == GHProfileSectionActivity) {
         NSDictionary *item = (NSUInteger)indexPath.row < self.activityItems.count ? self.activityItems[indexPath.row] : nil;
         NSString *repo = item[@"repo"];

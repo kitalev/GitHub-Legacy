@@ -143,10 +143,10 @@ PACKAGE_PLIST = python3 "$(CURDIR)/scripts/package-plist.py"
 
 after-stage::
 ifeq ($(THEOS_PACKAGE_SCHEME),rootless)
-	@$(PACKAGE_PLIST) modern "$(STAGED_INFO)" "$(STAGED_INFO)"
+	@$(PACKAGE_PLIST) modern "$(STAGED_INFO)" "$(STAGED_INFO)" --version "$(THEOS_PACKAGE_BASE_VERSION)"
 else
-	@$(PACKAGE_PLIST) modern "$(STAGED_INFO)" "$(STAGED_APP)/Info-Modern.plist"
-	@$(PACKAGE_PLIST) legacy "$(STAGED_INFO)" "$(STAGED_INFO)"
+	@$(PACKAGE_PLIST) modern "$(STAGED_INFO)" "$(STAGED_APP)/Info-Modern.plist" --version "$(THEOS_PACKAGE_BASE_VERSION)"
+	@$(PACKAGE_PLIST) legacy "$(STAGED_INFO)" "$(STAGED_INFO)" --version "$(THEOS_PACKAGE_BASE_VERSION)"
 endif
 	@find "$(THEOS_STAGING_DIR)" \( -name '.DS_Store' -o -name '._*' -o -name 'Thumbs.db' \) -delete 2>/dev/null || true
 	@chmod -R go-w "$(STAGED_APP)"

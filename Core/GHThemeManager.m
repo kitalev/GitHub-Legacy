@@ -1315,10 +1315,10 @@ void GHApplyEngravedText(UILabel *label, BOOL heading) {
 
 @end
 
-static void GHApplyLegacyListRow(UITableViewCell *cell, BOOL enabled) {
+void GHStyleLegacyListRow(UITableViewCell *cell) {
     GHLegacyListRowBackground *background = [cell.backgroundView isKindOfClass:[GHLegacyListRowBackground class]]
         ? (GHLegacyListRowBackground *)cell.backgroundView : nil;
-    if (!enabled) {
+    if (!GHUsesLegacyLook()) {
         if (background) cell.backgroundView = nil;
         return;
     }
@@ -1335,14 +1335,6 @@ static void GHApplyLegacyListRow(UITableViewCell *cell, BOOL enabled) {
     background.plate.colors = @[(__bridge id)top.CGColor, (__bridge id)bottom.CGColor];
     background.plate.borderColor = border.CGColor;
     cell.backgroundColor = [UIColor clearColor];
-}
-
-void GHStyleLightLegacyListRow(UITableViewCell *cell) {
-    GHApplyLegacyListRow(cell, GHUsesLegacyLook() && ![GHThemeManager sharedManager].darkModeEnabled);
-}
-
-void GHStyleLegacyListRow(UITableViewCell *cell) {
-    GHApplyLegacyListRow(cell, GHUsesLegacyLook());
 }
 
 void GHStyleLegacyCard(UIView *card) {

@@ -201,8 +201,7 @@ static const NSUInteger kFeedPageSize = 10;
     }
     GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
-    BOOL lightLegacy = GHUsesLegacyLook() && ![GHThemeManager sharedManager].darkModeEnabled;
-    self.tableView.separatorStyle = lightLegacy ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
+    self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
     [self.tableView reloadData];
 }
@@ -589,7 +588,7 @@ static const NSUInteger kFeedPageSize = 10;
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    GHStyleLightLegacyListRow(cell);
+    GHStyleLegacyListRow(cell);
     if (![self isFeedSection:indexPath.section]) return;
     if (self.feedEntries.count == 0 || indexPath.row != (NSInteger)self.feedEntries.count - 1) return;
     [self loadMoreFeedIfNeeded];

@@ -493,7 +493,7 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
     self.scrollOffsetBeforeBackgrounding = self.webView.scrollView.contentOffset;
     self.contentUnloadedForBackground = YES;
 
-    if (self.ownerLogin.length > 0 && self.repoName.length > 0) {
+    if (!self.openedFromProfile && self.ownerLogin.length > 0 && self.repoName.length > 0) {
 
         NSString *cachePath = [self cachedReadmeHTMLPath];
         BOOL htmlCached = NO;

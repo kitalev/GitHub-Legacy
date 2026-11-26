@@ -101,10 +101,10 @@ static NSString * const kUserCellID = @"UserCell";
 
 - (void)applyTheme {
     [self updateLegacyTitle];
-    self.tableView.backgroundColor = GHBackgroundColor();
 
-    self.tableView.backgroundView = nil;
+    GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
+    self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
     [self.tableView reloadData];
 }
@@ -173,6 +173,7 @@ static NSString * const kUserCellID = @"UserCell";
 #pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.users.count > 0) GHStyleLegacyListRow(cell);
     [self.pager loadMoreIfNeededForRow:indexPath.row ofCount:self.users.count];
 }
 

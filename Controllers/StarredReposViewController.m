@@ -121,8 +121,7 @@
     GHStyleSettingsButton(self.settingsButton);
     GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
-    BOOL lightLegacy = GHUsesLegacyLook() && ![GHThemeManager sharedManager].darkModeEnabled;
-    self.tableView.separatorStyle = lightLegacy ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
+    self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
     [self.tableView reloadData];
 }
@@ -244,7 +243,7 @@
 #pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    GHStyleLightLegacyListRow(cell);
+    GHStyleLegacyListRow(cell);
     [self.pager loadMoreIfNeededForRow:indexPath.row ofCount:self.repos.count];
 }
 

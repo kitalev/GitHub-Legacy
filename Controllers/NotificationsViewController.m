@@ -261,6 +261,7 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
 - (void)applyTheme {
     GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
+    self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
     if (self.filterControl) GHStyleSegmentedControl(self.filterControl);
     [self.tableView reloadData];
@@ -531,6 +532,7 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.notifications.count > 0) GHStyleLegacyListRow(cell);
     [self.pager loadMoreIfNeededForRow:indexPath.row ofCount:self.notifications.count];
 }
 

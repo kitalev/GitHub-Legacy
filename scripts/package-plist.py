@@ -9,6 +9,7 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--bundle-id")
+    parser.add_argument("--version")
     args = parser.parse_args()
 
     info = plistlib.loads(args.source.read_bytes())
@@ -19,6 +20,8 @@ def main():
         info["CFBundleIconFiles"] = iphone_icons + ipad_icons
         info["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconFiles"] = iphone_icons
         info["CFBundleIcons~ipad"]["CFBundlePrimaryIcon"]["CFBundleIconFiles"] = ipad_icons
+    if args.version:
+        info["CFBundleShortVersionString"] = args.version
     if args.bundle_id:
         info["CFBundleIdentifier"] = args.bundle_id
         if args.style == "modern":

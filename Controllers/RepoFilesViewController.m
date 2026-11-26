@@ -68,10 +68,11 @@ static NSString * const kFileCellID = @"RepoFileCell";
 }
 
 - (void)applyTheme {
-    self.tableView.backgroundColor = GHBackgroundColor();
+    self.tableView.backgroundColor = GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHBackgroundColor();
 
     self.tableView.backgroundView = (self.hasLoadedOnce && self.entries.count == 0) ? self.emptyLabel : nil;
     self.tableView.separatorColor = GHSeparatorColor();
+    self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
     self.emptyLabel.textColor = GHSecondaryTextColor();
     [self.tableView reloadData];
@@ -760,6 +761,10 @@ static const NSInteger kCodeChunkSize = 300;
 }
 
 #pragma mark - UITableViewDelegate
+
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.entries.count > 0) GHStyleLegacyListRow(cell);
+}
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
