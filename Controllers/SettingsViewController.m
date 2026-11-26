@@ -641,7 +641,7 @@ static const NSInteger kStyleAlertTag = 3;
     if (indexPath.row == 0) return 44;
     if (indexPath.row == 2) return 44;
     if (indexPath.row == 3) return 30;
-    if (indexPath.row == 4) return 44;
+    if (indexPath.row == 4 || indexPath.row == 5) return 44;
     CGFloat width = tableView.bounds.size.width - 40;
     return [self heightForText:[self descriptionText] width:width] + 24;
 }

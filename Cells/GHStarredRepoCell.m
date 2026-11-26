@@ -110,17 +110,17 @@ UIColor *GHColorForLanguage(NSString *language) {
     return self;
 }
 
+static CGFloat GHStarredDescriptionHeight(NSString *description, UIFont *font, CGFloat width) {
+    if (description.length == 0 || width <= 0) return 0;
+    CGSize size = GHCachedTextSize(description, font, CGSizeMake(width, CGFLOAT_MAX), NSLineBreakByTruncatingTail);
+    return MIN(ceil(size.height), ceil(font.lineHeight) * 3);
+}
+
 + (CGFloat)heightForRepo:(NSDictionary *)repo width:(CGFloat)width {
-    CGFloat contentWidth = width - kMargin * 2;
-
+    // Reserve space for the disclosure image and UIKit's accessory margins.
+    CGFloat contentWidth = width - kMargin * 2 - 32;
     NSString *description = [repo[@"description"] isKindOfClass:[NSString class]] ? GHTextByReplacingEmojiShortcodes(repo[@"description"]) : nil;
-    CGFloat descriptionHeight = 0;
-    if (description.length > 0) {
-        CGSize size = GHCachedTextSize(description, [UIFont systemFontOfSize:14],
-                                       CGSizeMake(contentWidth, CGFLOAT_MAX), NSLineBreakByTruncatingTail);
-
-        descriptionHeight = MIN(size.height, 14 * 1.3 * 3);
-    }
+    CGFloat descriptionHeight = GHStarredDescriptionHeight(description, [UIFont systemFontOfSize:14], contentWidth);
 
     CGFloat height = GHCardVerticalPadding();
     height += kOwnerRowHeight + GHCardRowGap();
@@ -191,19 +191,11 @@ UIColor *GHColorForLanguage(NSString *language) {
     CGFloat nameY = top + kOwnerRowHeight + GHCardRowGap();
     self.nameLabel.frame = CGRectMake(kMargin, nameY, contentWidth, kNameRowHeight);
 
-    CGFloat descriptionY = nameY + kNameRowHeight;
-    CGFloat descriptionHeight = 0;
-    if (!self.descriptionLabel.hidden) {
-        descriptionY += GHCardRowGap();
-        CGSize size = GHCachedTextSize(self.descriptionLabel.text, self.descriptionLabel.font,
-                                       CGSizeMake(contentWidth, CGFLOAT_MAX), NSLineBreakByTruncatingTail);
-        descriptionHeight = MIN(size.height, self.descriptionLabel.font.lineHeight * 1.3 * 3);
-        self.descriptionLabel.frame = CGRectMake(kMargin, descriptionY, contentWidth, descriptionHeight);
-    } else {
-        self.descriptionLabel.frame = CGRectMake(kMargin, descriptionY, contentWidth, 0);
-    }
-
-    CGFloat statsY = descriptionY + descriptionHeight + GHCardRowGap();
+    CGFloat statsY = CGRectGetHeight(self.contentView.bounds) - GHCardVerticalPadding() - kStatsRowHeight;
+    CGFloat descriptionY = CGRectGetMaxY(self.nameLabel.frame) + GHCardRowGap();
+    CGFloat descriptionHeight = GHStarredDescriptionHeight(self.descriptionLabel.text, self.descriptionLabel.font, contentWidth);
+    CGFloat availableHeight = MAX(0, statsY - GHCardRowGap() - descriptionY);
+    self.descriptionLabel.frame = CGRectMake(kMargin, descriptionY, contentWidth, MIN(descriptionHeight, availableHeight));
 
     CGFloat x = kMargin;
     CGRect starIconFrame = self.starIconLabel.frame;
@@ -224,8 +216,8 @@ UIColor *GHColorForLanguage(NSString *language) {
         [self.languageLabel sizeToFit];
         CGRect languageFrame = self.languageLabel.frame;
         languageFrame.origin = CGPointMake(x, statsY + (kStatsRowHeight - languageFrame.size.height) / 2.0);
+        languageFrame.size.width = MAX(0, MIN(languageFrame.size.width, width - kMargin - x));
         self.languageLabel.frame = languageFrame;
-        x += languageFrame.size.width + 16;
     }
 }
 

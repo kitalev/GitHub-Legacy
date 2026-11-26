@@ -36,7 +36,10 @@ static BOOL GHSidebarFlatBars(void) {
 }
 
 static void GHSidebarStyleSegmentControl(UISegmentedControl *control) {
-    if (GHSidebarFlatBars()) return;
+    if (GHSidebarFlatBars()) {
+        if (!GHUsesLegacyLook()) control.tintColor = GHSettingsIconColor();
+        return;
+    }
     if (!GHUsesLegacyLook()) {
         control.segmentedControlStyle = UISegmentedControlStylePlain;
         GHStyleSegmentedControl(control);
@@ -249,10 +252,16 @@ static const CGFloat kGHSidebarWidth = 320;
             nav.delegate = self;
             UIViewController *root = [self rootOfSection:nav];
             [root.tabBarItem addObserver:self forKeyPath:@"badgeValue" options:0 context:kSidebarBadgeContext];
-            UIBarButtonItem *toggle = [[UIBarButtonItem alloc] initWithImage:[self toggleIcon]
-                                                                       style:UIBarButtonItemStylePlain
-                                                                      target:self
-                                                                      action:@selector(toggleSidebar)];
+            UIBarButtonItem *toggle;
+            if (GHUsesLegacyLook()) {
+                toggle = [[UIBarButtonItem alloc] initWithImage:[self toggleIcon]
+                    style:UIBarButtonItemStylePlain target:self action:@selector(toggleSidebar)];
+            } else {
+                UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+                [button addTarget:self action:@selector(toggleSidebar) forControlEvents:UIControlEventTouchUpInside];
+                GHStyleBarIconButton(button, [self toggleIcon]);
+                toggle = [[UIBarButtonItem alloc] initWithCustomView:button];
+            }
             [_toggleItems addObject:toggle];
             [root.navigationItem addObserver:self forKeyPath:@"leftBarButtonItem" options:0 context:kSidebarLeftItemContext];
             [self installToggleForSectionAtIndex:i];
@@ -285,7 +294,7 @@ static const CGFloat kGHSidebarWidth = 320;
 }
 
 - (UIImage *)toggleIcon {
-    UIColor *color = GHSidebarFlatBars() ? GHTintColor() : [UIColor whiteColor];
+    UIColor *color = GHSettingsIconColor();
     return [GHIconRenderer sidebarIconWithColor:color size:24];
 }
 
@@ -347,7 +356,16 @@ static const CGFloat kGHSidebarWidth = 320;
 
 - (void)applyTheme {
     UIImage *icon = [self toggleIcon];
-    for (UIBarButtonItem *toggle in self.toggleItems) toggle.image = icon;
+    for (UIBarButtonItem *toggle in self.toggleItems) {
+        if (toggle.customView) {
+            UIButton *button = (UIButton *)toggle.customView;
+            GHStyleBarIconButton(button, icon);
+            button.accessibilityLabel = GHL(@"Боковая панель");
+        } else {
+            toggle.image = icon;
+            toggle.accessibilityLabel = GHL(@"Боковая панель");
+        }
+    }
     for (UISegmentedControl *control in [self.segmentControls allValues]) GHSidebarStyleSegmentControl(control);
     if (![self isViewLoaded]) return;
     if (self.tableView.style == UITableViewStyleGrouped) {

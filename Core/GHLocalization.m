@@ -44,6 +44,7 @@ static NSDictionary *GHTranslations(void) {
         translations = @{
 
             @"Обзор": @"Explore",
+            @"Боковая панель": @"Sidebar",
             @"Поиск": @"Search",
             @"Избранное": @"Starred",
 

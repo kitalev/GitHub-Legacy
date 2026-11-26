@@ -201,6 +201,8 @@ static const NSInteger kCommitsPerPage = 30;
 - (void)applyTheme {
     GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
+    self.tableView.separatorStyle = self.baseTag.length > 0 && GHUsesLegacyLook()
+        ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
     if (!self.loadingCommits) [self updateFilesButton];
     [self updateComparisonHeader];
@@ -517,6 +519,7 @@ static const NSInteger kCommitsPerPage = 30;
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.baseTag.length > 0 && self.commits.count > 0) GHStyleLegacyListRow(cell);
     if (!self.hasMoreCommits || self.loadingMore || self.loadMoreScheduled || self.loadMoreFailed || self.loadingCommits ||
         self.commits.count == 0 || indexPath.row != (NSInteger)self.commits.count - 1) return;
     self.loadMoreScheduled = YES;

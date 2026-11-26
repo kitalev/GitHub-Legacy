@@ -279,6 +279,7 @@ UINavigationController *GHMakeNavigationController(UIViewController *root) {
         }
         if (customFlat) {
             NSDictionary *attrs = @{UITextAttributeTextColor: GHFlatTabColor(YES),
+                                          UITextAttributeFont: [UIFont systemFontOfSize:16],
                                      UITextAttributeTextShadowColor: [UIColor clearColor]};
             [appearance setTitleTextAttributes:attrs forState:UIControlStateNormal];
         } else {
@@ -319,6 +320,7 @@ UINavigationController *GHMakeNavigationController(UIViewController *root) {
         }
         if (customFlat && barButtonAppearanceAvailable) {
             NSDictionary *buttonAttrs = @{UITextAttributeTextColor: GHFlatTabColor(YES),
+                                          UITextAttributeFont: [UIFont systemFontOfSize:16],
                                           UITextAttributeTextShadowColor: [UIColor clearColor]};
             UIBarButtonItem *backItem = bar.backItem.backBarButtonItem;
             if (!backItem && bar.backItem) {
@@ -470,10 +472,7 @@ UIActivityIndicatorViewStyle GHSpinnerStyle(void) {
 }
 
 UIColor *GHSettingsIconColor(void) {
-    if ([GHThemeManager sharedManager].darkModeEnabled || GHUsesLegacyLook()) {
-        return [UIColor whiteColor];
-    }
-    return [UIColor colorWithRed:0.0 green:122.0/255.0 blue:1.0 alpha:1.0];
+    return GHUsesLegacyLook() ? [UIColor whiteColor] : GHFlatTabColor(YES);
 }
 
 void GHApplyDisclosureIndicator(UITableViewCell *cell) {
@@ -776,14 +775,22 @@ void GHStyleSegmentedControl(UISegmentedControl *control) {
     }
     control.segmentedControlStyle = UISegmentedControlStylePlain;
     if (!GHUsesLegacyLook() && ![UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)]) {
+        UIColor *accent = GHFlatTabColor(YES);
+        control.layer.cornerRadius = 6;
+        control.layer.borderWidth = 1;
+        control.layer.borderColor = accent.CGColor;
+        control.clipsToBounds = YES;
         UIColor *selectedFill = dark ? [UIColor colorWithRed:0.20 green:0.38 blue:0.57 alpha:1] : GHFlatTabColor(YES);
         NSMutableArray *images = [NSMutableArray array];
-        for (UIColor *fill in @[GHCellBackgroundColor(), selectedFill, GHSeparatorColor()]) {
-            UIGraphicsBeginImageContextWithOptions(CGSizeMake(5, 29), YES, 0);
-            [fill setFill];
-            UIRectFill(CGRectMake(0, 0, 5, 29));
-            [images addObject:[UIGraphicsGetImageFromCurrentImageContext() stretchableImageWithLeftCapWidth:2 topCapHeight:0] ?: [UIImage new]];
+        NSArray *fills = @[[UIColor clearColor], selectedFill, accent];
+        for (NSUInteger i = 0; i < fills.count; i++) {
+            CGSize size = CGSizeMake(i == 2 ? 1 : 5, 29);
+            UIGraphicsBeginImageContextWithOptions(size, NO, 0);
+            [fills[i] setFill];
+            UIRectFill((CGRect){CGPointZero, size});
+            UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
             UIGraphicsEndImageContext();
+            [images addObject:i == 2 ? image : [image stretchableImageWithLeftCapWidth:2 topCapHeight:0]];
         }
         for (NSUInteger metrics = UIBarMetricsDefault; metrics <= UIBarMetricsLandscapePhone; metrics++) {
             [control setBackgroundImage:images[0] forState:UIControlStateNormal barMetrics:(UIBarMetrics)metrics];
@@ -796,10 +803,14 @@ void GHStyleSegmentedControl(UISegmentedControl *control) {
                 }
             }
         }
-        [control setTitleTextAttributes:@{UITextAttributeTextColor: GHPrimaryTextColor(), UITextAttributeTextShadowColor: [UIColor clearColor]}
+        UIFont *font = [UIFont systemFontOfSize:14];
+        [control setTitleTextAttributes:@{UITextAttributeFont: font, UITextAttributeTextColor: accent,
+                                          UITextAttributeTextShadowColor: [UIColor clearColor]}
                                forState:UIControlStateNormal];
-        [control setTitleTextAttributes:@{UITextAttributeTextColor: [UIColor whiteColor], UITextAttributeTextShadowColor: [UIColor clearColor]}
-                               forState:UIControlStateSelected];
+        NSDictionary *selectedText = @{UITextAttributeFont: font, UITextAttributeTextColor: [UIColor whiteColor],
+                                       UITextAttributeTextShadowColor: [UIColor clearColor]};
+        [control setTitleTextAttributes:selectedText forState:UIControlStateSelected];
+        [control setTitleTextAttributes:selectedText forState:UIControlStateHighlighted];
         return;
     }
     UIImage *normal = dark ? GHDarkSegmentImage(NO) : nil;
@@ -1162,7 +1173,9 @@ static void GHStyleIconButton(UIButton *button, UIImage *icon, BOOL silver) {
         [button setBackgroundImage:nil forState:UIControlStateNormal];
         [button setBackgroundImage:nil forState:UIControlStateHighlighted];
         button.showsTouchWhenHighlighted = NO;
-        frame.size = CGSizeMake(30, 30);
+        button.imageEdgeInsets = UIEdgeInsetsZero;
+        button.adjustsImageWhenHighlighted = YES;
+        frame.size = CGSizeMake(36, 34);
         button.frame = frame;
         return;
     }
@@ -1287,9 +1300,7 @@ void GHApplyEngravedText(UILabel *label, BOOL heading) {
         self.plate.cornerRadius = 7;
         self.plate.masksToBounds = YES;
         self.plate.borderWidth = 1;
-        self.plate.borderColor = [UIColor colorWithRed:0.64 green:0.68 blue:0.73 alpha:1].CGColor;
-        self.plate.colors = @[(__bridge id)[UIColor whiteColor].CGColor,
-                              (__bridge id)[UIColor colorWithRed:0.91 green:0.93 blue:0.96 alpha:1].CGColor];
+
     }
     return self;
 }
@@ -1304,15 +1315,34 @@ void GHApplyEngravedText(UILabel *label, BOOL heading) {
 
 @end
 
-void GHStyleLightLegacyListRow(UITableViewCell *cell) {
-    BOOL lightLegacy = GHUsesLegacyLook() && ![GHThemeManager sharedManager].darkModeEnabled;
-    BOOL hasPlate = [cell.backgroundView isKindOfClass:[GHLegacyListRowBackground class]];
-    if (lightLegacy) {
-        if (!hasPlate) cell.backgroundView = [[GHLegacyListRowBackground alloc] init];
-        cell.backgroundColor = [UIColor clearColor];
-    } else if (hasPlate) {
-        cell.backgroundView = nil;
+static void GHApplyLegacyListRow(UITableViewCell *cell, BOOL enabled) {
+    GHLegacyListRowBackground *background = [cell.backgroundView isKindOfClass:[GHLegacyListRowBackground class]]
+        ? (GHLegacyListRowBackground *)cell.backgroundView : nil;
+    if (!enabled) {
+        if (background) cell.backgroundView = nil;
+        return;
     }
+    if (!background) {
+        background = [[GHLegacyListRowBackground alloc] init];
+        cell.backgroundView = background;
+    }
+    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+    UIColor *top = dark ? [UIColor colorWithWhite:0.25 alpha:1] : [UIColor whiteColor];
+    UIColor *bottom = dark ? [UIColor colorWithWhite:0.15 alpha:1]
+        : [UIColor colorWithRed:0.91 green:0.93 blue:0.96 alpha:1];
+    UIColor *border = dark ? [UIColor colorWithWhite:0.36 alpha:1]
+        : [UIColor colorWithRed:0.64 green:0.68 blue:0.73 alpha:1];
+    background.plate.colors = @[(__bridge id)top.CGColor, (__bridge id)bottom.CGColor];
+    background.plate.borderColor = border.CGColor;
+    cell.backgroundColor = [UIColor clearColor];
+}
+
+void GHStyleLightLegacyListRow(UITableViewCell *cell) {
+    GHApplyLegacyListRow(cell, GHUsesLegacyLook() && ![GHThemeManager sharedManager].darkModeEnabled);
+}
+
+void GHStyleLegacyListRow(UITableViewCell *cell) {
+    GHApplyLegacyListRow(cell, GHUsesLegacyLook());
 }
 
 void GHStyleLegacyCard(UIView *card) {
