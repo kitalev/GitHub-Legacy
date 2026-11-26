@@ -8,7 +8,7 @@
 #import "TokenLoginViewController.h"
 #import "SignInOptionsViewController.h"
 #import "RepoOverviewViewController.h"
-#import "ReleaseDetailViewController.h"
+#import "GHAppUpdater.h"
 #import "AppDelegate.h"
 #import "DownloadHistoryViewController.h"
 
@@ -33,6 +33,7 @@ static NSString * const kRepoLinkCellID = @"RepoLinkCell";
 static NSString * const kRepoURLCellID = @"RepoURLCell";
 static NSString * const kSwitchDescriptionCellID = @"SwitchDescriptionCell";
 static NSString * const kUpdateCellID = @"UpdateCell";
+static NSString * const kAutomaticUpdateCellID = @"AutomaticUpdateCell";
 
 static const CGFloat kGHSwitchCellPaddingX = 12.0;
 static const CGFloat kGHSwitchCellPaddingY = 10.0;
@@ -127,7 +128,6 @@ static const CGFloat kGHSwitchCellGap = 4.0;
 static NSString * const kProjectRepoOwner = @"kitalev";static NSString * const kProjectRepoName = @"GitHub-Legacy";
 
 static const NSInteger kLogoutAlertTag = 1;
-static const NSInteger kUpdateAlertTag = 2;
 static const NSInteger kStyleAlertTag = 3;
 
 @interface SettingsViewController ()
@@ -139,7 +139,7 @@ static const NSInteger kStyleAlertTag = 3;
 @property (nonatomic, assign) BOOL repoRowLoading;
 
 @property (nonatomic, assign) BOOL updateRowLoading;
-@property (nonatomic, strong) NSDictionary *pendingUpdateRelease;
+@property (nonatomic, strong) UISwitch *automaticUpdateSwitch;
 @end
 
 @implementation SettingsViewController
@@ -257,21 +257,6 @@ static const NSInteger kStyleAlertTag = 3;
         }
         return;
     }
-
-    if (alertView.tag == kUpdateAlertTag) {
-        NSDictionary *release = self.pendingUpdateRelease;
-        self.pendingUpdateRelease = nil;
-        if (alertView.cancelButtonIndex == buttonIndex || release == nil) return;
-
-        id tagValue = [release objectForKey:@"tag_name"];
-        ReleaseDetailViewController *detailVC = [[ReleaseDetailViewController alloc] init];
-        detailVC.releaseInfo = release;
-        detailVC.ownerLogin = kProjectRepoOwner;
-        detailVC.repoName = kProjectRepoName;
-        detailVC.title = [tagValue isKindOfClass:[NSString class]] ? tagValue : GHL(@"Релиз");
-        [self.navigationController pushViewController:detailVC animated:YES];
-        return;
-    }
 }
 
 #pragma mark - Об экране
@@ -364,7 +349,7 @@ static const NSInteger kStyleAlertTag = 3;
     if (section == kSettingsSectionAppearance) return 3;
     if (section == kSettingsSectionDownloads) return 1;
     if (section == kSettingsSectionLinks) return [self isSafariTweakInstalled] ? 1 : 0;
-    if (section == kSettingsSectionAbout) return 5;
+    if (section == kSettingsSectionAbout) return 6;
     return 0;
 }
 
@@ -514,6 +499,23 @@ static const NSInteger kStyleAlertTag = 3;
         return cell;
     }
 
+    if (indexPath.row == 5) {
+        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:kAutomaticUpdateCellID];
+        if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:kAutomaticUpdateCellID];
+        cell.backgroundColor = GHCellBackgroundColor();
+        cell.textLabel.text = GHL(@"Автопроверка обновлений");
+        cell.textLabel.textColor = GHPrimaryTextColor();
+        cell.textLabel.adjustsFontSizeToFitWidth = YES;
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        if (!self.automaticUpdateSwitch) {
+            self.automaticUpdateSwitch = GHMakeSwitch();
+            [self.automaticUpdateSwitch addTarget:self action:@selector(automaticUpdatesToggled:) forControlEvents:UIControlEventValueChanged];
+        }
+        self.automaticUpdateSwitch.on = [GHAppUpdater sharedUpdater].automaticChecksEnabled;
+        cell.accessoryView = self.automaticUpdateSwitch;
+        return cell;
+    }
+
     if (indexPath.row == 4) {
         UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:kUpdateCellID];
         if (!cell) {
@@ -578,69 +580,22 @@ static const NSInteger kStyleAlertTag = 3;
     }
 }
 
-- (NSString *)normalizedVersionString:(NSString *)version {
-    NSString *trimmed = [version stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-    if ([trimmed hasPrefix:@"v"] || [trimmed hasPrefix:@"V"]) {
-        trimmed = [trimmed substringFromIndex:1];
-    }
-    return trimmed;
-}
-
-- (void)showUpdateAlertWithTitle:(NSString *)title message:(NSString *)message {
-    UIAlertView *alert = [[UIAlertView alloc] initWithTitle:title
-                                                    message:message
-                                                   delegate:nil
-                                          cancelButtonTitle:GHL(@"OK")
-                                          otherButtonTitles:nil];
-    [alert show];
+- (void)automaticUpdatesToggled:(UISwitch *)sender {
+    [GHAppUpdater sharedUpdater].automaticChecksEnabled = sender.isOn;
 }
 
 - (void)checkForUpdates {
     if (self.updateRowLoading) return;
     self.updateRowLoading = YES;
-
     NSIndexPath *rowPath = [NSIndexPath indexPathForRow:4 inSection:kSettingsSectionAbout];
     [self.tableView reloadRowsAtIndexPaths:@[rowPath] withRowAnimation:UITableViewRowAnimationNone];
 
     __weak typeof(self) weakSelf = self;
-    [[GHAPIClient sharedClient] latestReleaseForOwner:kProjectRepoOwner
-                                                  repo:kProjectRepoName
-                                            completion:^(id jsonObject, NSError *error) {
+    [[GHAppUpdater sharedUpdater] checkManuallyWithCompletion:^{
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
-
         strongSelf.updateRowLoading = NO;
         [strongSelf.tableView reloadRowsAtIndexPaths:@[rowPath] withRowAnimation:UITableViewRowAnimationNone];
-
-        NSDictionary *release = [jsonObject isKindOfClass:[NSDictionary class]] ? jsonObject : nil;
-        id tagValue = release ? [release objectForKey:@"tag_name"] : nil;
-        NSString *tag = [tagValue isKindOfClass:[NSString class]] ? tagValue : nil;
-
-        if (error || tag.length == 0) {
-            [strongSelf showUpdateAlertWithTitle:GHL(@"Обновления")
-                                          message:GHL(@"Не удалось проверить обновления. Попробуйте позже.")];
-            return;
-        }
-
-        NSString *latest = [strongSelf normalizedVersionString:tag];
-        NSString *current = [strongSelf normalizedVersionString:[strongSelf versionString]];
-
-        if ([latest compare:current options:NSNumericSearch] != NSOrderedDescending) {
-            [strongSelf showUpdateAlertWithTitle:GHL(@"Обновления")
-                                          message:GHL(@"Установлена последняя версия.")];
-            return;
-        }
-
-        strongSelf.pendingUpdateRelease = release;
-
-        NSString *message = [NSString stringWithFormat:GHL(@"Доступна версия %@. Текущая — %@."), latest, current];
-        UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Доступно обновление")
-                                                         message:message
-                                                        delegate:strongSelf
-                                               cancelButtonTitle:GHL(@"Позже")
-                                               otherButtonTitles:GHL(@"Открыть"), nil];
-        alert.tag = kUpdateAlertTag;
-        [alert show];
     }];
 }
 

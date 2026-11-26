@@ -662,6 +662,12 @@ static NSDictionary *GHTranslations(void) {
 
             @"Проверить обновления": @"Check for Updates",
             @"Обновления": @"Updates",
+            @"Загрузка обновления…": @"Downloading update…",
+            @"Открыть релиз": @"Open release",
+            @"Не удалось скачать пакет обновления.": @"Could not download the update package.",
+            @"Приложение скачает пакет и откроет установщик.": @"GitHub Legacy will download the package and open the installer.",
+            @"Скачать и открыть установщик": @"Download and open installer",
+            @"Автопроверка обновлений": @"Automatic update checks",
             @"Не удалось проверить обновления. Попробуйте позже.": @"Couldn't check for updates. Try again later.",
             @"Установлена последняя версия.": @"You're on the latest version.",
             @"Доступно обновление": @"Update Available",

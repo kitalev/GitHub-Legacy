@@ -13,6 +13,14 @@ static const CGFloat kNameRowHeight = 24;
 static const CGFloat kStatsRowHeight = 20;
 static const CGFloat kRowSpacing = 6;
 
+static CGFloat GHCardVerticalPadding(void) {
+    return (GHUsesLegacyLook() && ![GHThemeManager sharedManager].darkModeEnabled) ? 9 : kMargin;
+}
+
+static CGFloat GHCardRowGap(void) {
+    return (GHUsesLegacyLook() && ![GHThemeManager sharedManager].darkModeEnabled) ? 3 : kRowSpacing;
+}
+
 UIColor *GHColorForLanguage(NSString *language) {
     NSDictionary *colors = @{
         @"JavaScript": [UIColor colorWithRed:0.94 green:0.84 blue:0.20 alpha:1.0],
@@ -114,14 +122,14 @@ UIColor *GHColorForLanguage(NSString *language) {
         descriptionHeight = MIN(size.height, 14 * 1.3 * 3);
     }
 
-    CGFloat height = kMargin;
-    height += kOwnerRowHeight + kRowSpacing;
+    CGFloat height = GHCardVerticalPadding();
+    height += kOwnerRowHeight + GHCardRowGap();
     height += kNameRowHeight;
     if (descriptionHeight > 0) {
-        height += kRowSpacing + descriptionHeight;
+        height += GHCardRowGap() + descriptionHeight;
     }
-    height += kRowSpacing + kStatsRowHeight;
-    height += kMargin;
+    height += GHCardRowGap() + kStatsRowHeight;
+    height += GHCardVerticalPadding();
 
     return height;
 }
@@ -172,20 +180,21 @@ UIColor *GHColorForLanguage(NSString *language) {
 - (void)layoutSubviews {
     [super layoutSubviews];
 
+    CGFloat top = GHCardVerticalPadding();
     CGFloat width = self.contentView.bounds.size.width;
     CGFloat contentWidth = width - kMargin * 2;
 
-    self.ownerAvatarView.frame = CGRectMake(kMargin, kMargin, kAvatarSize, kAvatarSize);
+    self.ownerAvatarView.frame = CGRectMake(kMargin, top, kAvatarSize, kAvatarSize);
     CGFloat ownerLabelX = kMargin + kAvatarSize + 8;
-    self.ownerLabel.frame = CGRectMake(ownerLabelX, kMargin, width - ownerLabelX - kMargin, kOwnerRowHeight);
+    self.ownerLabel.frame = CGRectMake(ownerLabelX, top, width - ownerLabelX - kMargin, kOwnerRowHeight);
 
-    CGFloat nameY = kMargin + kOwnerRowHeight + kRowSpacing;
+    CGFloat nameY = top + kOwnerRowHeight + GHCardRowGap();
     self.nameLabel.frame = CGRectMake(kMargin, nameY, contentWidth, kNameRowHeight);
 
     CGFloat descriptionY = nameY + kNameRowHeight;
     CGFloat descriptionHeight = 0;
     if (!self.descriptionLabel.hidden) {
-        descriptionY += kRowSpacing;
+        descriptionY += GHCardRowGap();
         CGSize size = GHCachedTextSize(self.descriptionLabel.text, self.descriptionLabel.font,
                                        CGSizeMake(contentWidth, CGFLOAT_MAX), NSLineBreakByTruncatingTail);
         descriptionHeight = MIN(size.height, self.descriptionLabel.font.lineHeight * 1.3 * 3);
@@ -194,7 +203,7 @@ UIColor *GHColorForLanguage(NSString *language) {
         self.descriptionLabel.frame = CGRectMake(kMargin, descriptionY, contentWidth, 0);
     }
 
-    CGFloat statsY = descriptionY + descriptionHeight + kRowSpacing;
+    CGFloat statsY = descriptionY + descriptionHeight + GHCardRowGap();
 
     CGFloat x = kMargin;
     CGRect starIconFrame = self.starIconLabel.frame;

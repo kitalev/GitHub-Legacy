@@ -141,36 +141,50 @@ static void GHStyleFlatTabItems(UITabBar *tabBar) {
 @implementation GHFlatNavigationTitle
 @end
 
+static void GHPrepareFlatNavigationTitle(UINavigationItem *item, BOOL create) {
+    if (item.title.length == 0 || (item.titleView && ![item.titleView isKindOfClass:[GHFlatNavigationTitle class]])) return;
+    UILabel *title = (UILabel *)item.titleView;
+    if (!title && create) {
+        title = [[GHFlatNavigationTitle alloc] init];
+        title.backgroundColor = [UIColor clearColor];
+        title.textAlignment = NSTextAlignmentCenter;
+        title.lineBreakMode = NSLineBreakByTruncatingTail;
+        title.font = [UIFont boldSystemFontOfSize:19];
+    }
+    if (!title) return;
+    if (![title.text isEqualToString:item.title]) {
+        title.text = item.title;
+        [title sizeToFit];
+    }
+    title.textColor = GHPrimaryTextColor();
+    if (!item.titleView) item.titleView = title;
+}
+
 @interface GHThemedNavigationBar : UINavigationBar
 @end
 
 @implementation GHThemedNavigationBar
 
 - (void)layoutSubviews {
-    if (!GHUsesLegacyLook() && ![self respondsToSelector:@selector(setBarTintColor:)]) {
-        // iOS 5–6 can retain the previous text color on its own title label.
-        UINavigationItem *item = self.topItem;
-        UILabel *title = (UILabel *)item.titleView;
-        if (item.title.length > 0 && (!title || [title isKindOfClass:[GHFlatNavigationTitle class]])) {
-            BOOL newTitleView = !title;
-            if (newTitleView) {
-                title = [[GHFlatNavigationTitle alloc] init];
-                title.backgroundColor = [UIColor clearColor];
-                title.textAlignment = NSTextAlignmentCenter;
-                title.lineBreakMode = NSLineBreakByTruncatingTail;
-                title.font = [UIFont boldSystemFontOfSize:19];
-            }
-            if (![title.text isEqualToString:item.title]) {
-                title.text = item.title;
-                [title sizeToFit];
-            }
-            title.textColor = GHPrimaryTextColor();
-            if (newTitleView) item.titleView = title;
-        } else if (item.title.length == 0 && [title isKindOfClass:[GHFlatNavigationTitle class]]) {
-            item.titleView = nil;
-        }
-    }
+    GHPrepareFlatNavigationTitle(self.topItem, NO);
     [super layoutSubviews];
+}
+
+@end
+
+@interface GHFlatNavigationController : UINavigationController
+@end
+
+@implementation GHFlatNavigationController
+
+- (void)pushViewController:(UIViewController *)controller animated:(BOOL)animated {
+    GHPrepareFlatNavigationTitle(controller.navigationItem, YES);
+    [super pushViewController:controller animated:animated];
+}
+
+- (void)setViewControllers:(NSArray *)controllers animated:(BOOL)animated {
+    for (UIViewController *controller in controllers) GHPrepareFlatNavigationTitle(controller.navigationItem, YES);
+    [super setViewControllers:controllers animated:animated];
 }
 
 @end
@@ -178,9 +192,9 @@ static void GHStyleFlatTabItems(UITabBar *tabBar) {
 UINavigationController *GHMakeNavigationController(UIViewController *root) {
     if (!GHUsesLegacyLook() && ![UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)] &&
         [UINavigationController instancesRespondToSelector:@selector(initWithNavigationBarClass:toolbarClass:)]) {
-        UINavigationController *navigation = [[UINavigationController alloc] initWithNavigationBarClass:[GHThemedNavigationBar class]
-                                                                                            toolbarClass:nil];
-        navigation.viewControllers = @[root];
+        UINavigationController *navigation = [[GHFlatNavigationController alloc] initWithNavigationBarClass:[GHThemedNavigationBar class]
+                                                                                               toolbarClass:nil];
+        [navigation setViewControllers:@[root] animated:NO];
         return navigation;
     }
     return [[UINavigationController alloc] initWithRootViewController:root];
@@ -263,9 +277,13 @@ UINavigationController *GHMakeNavigationController(UIViewController *root) {
             [appearance setBackgroundImage:flatButton forState:UIControlStateNormal barMetrics:(UIBarMetrics)m];
             [appearance setBackgroundImage:flatButton forState:UIControlStateHighlighted barMetrics:(UIBarMetrics)m];
         }
-        NSDictionary *attrs = customFlat ? @{UITextAttributeTextColor: GHFlatTabColor(YES),
-                                             UITextAttributeTextShadowColor: [UIColor clearColor]} : nil;
-        [appearance setTitleTextAttributes:attrs forState:UIControlStateNormal];
+        if (customFlat) {
+            NSDictionary *attrs = @{UITextAttributeTextColor: GHFlatTabColor(YES),
+                                     UITextAttributeTextShadowColor: [UIColor clearColor]};
+            [appearance setTitleTextAttributes:attrs forState:UIControlStateNormal];
+        } else {
+            GHStyleNavigationTextBarButton(appearance);
+        }
     }
 
     UIBarStyle barStyle = self.darkModeEnabled ? UIBarStyleBlack : UIBarStyleDefault;
@@ -320,6 +338,12 @@ UINavigationController *GHMakeNavigationController(UIViewController *root) {
                 [item setTitleTextAttributes:buttonAttrs forState:UIControlStateHighlighted];
                 [item setBackgroundImage:flatButton forState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
                 [item setBackgroundImage:flatButton forState:UIControlStateNormal barMetrics:UIBarMetricsLandscapePhone];
+            }
+        }
+        if (GHUsesLegacyLook()) {
+            for (UIViewController *controller in nav.viewControllers) {
+                for (UIBarButtonItem *item in controller.navigationItem.leftBarButtonItems) if (!item.customView) GHStyleNavigationTextBarButton(item);
+                for (UIBarButtonItem *item in controller.navigationItem.rightBarButtonItems) if (!item.customView) GHStyleNavigationTextBarButton(item);
             }
         }
         [bar setNeedsLayout];
@@ -947,12 +971,23 @@ UISwitch *GHMakeSwitch(void) {
     return GHUsesLegacyLook() == modern ? [[GHStyledSwitch alloc] init] : [[UISwitch alloc] init];
 }
 
+void GHStyleNavigationTextBarButton(UIBarButtonItem *item) {
+    if (!GHUsesLegacyLook()) return;
+    UIColor *shadow = [UIColor colorWithWhite:0 alpha:0.55];
+    [item setTitleTextAttributes:@{UITextAttributeTextColor: [UIColor whiteColor],
+                                   UITextAttributeTextShadowColor: shadow} forState:UIControlStateNormal];
+    [item setTitleTextAttributes:@{UITextAttributeTextColor: [UIColor whiteColor],
+                                   UITextAttributeTextShadowColor: shadow} forState:UIControlStateHighlighted];
+    [item setTitleTextAttributes:@{UITextAttributeTextColor: [UIColor colorWithWhite:1 alpha:0.6],
+                                   UITextAttributeTextShadowColor: shadow} forState:UIControlStateDisabled];
+}
+
 UIBarButtonItem *GHMakeThemedTextBarButton(NSString *title, id target, SEL action) {
-    if (!GHUsesLegacyLook() || ![GHThemeManager sharedManager].darkModeEnabled) {
+    if (!GHUsesLegacyLook()) {
         return [[UIBarButtonItem alloc] initWithTitle:title style:UIBarButtonItemStylePlain target:target action:action];
     }
-
-    UIButton *button = GHMakeButton(GHButtonStyleSecondary);
+    GHButtonStyle style = [GHThemeManager sharedManager].darkModeEnabled ? GHButtonStyleSecondary : GHButtonStylePrimary;
+    UIButton *button = GHMakeButton(style);
     button.titleLabel.font = [UIFont boldSystemFontOfSize:13];
     button.contentEdgeInsets = UIEdgeInsetsMake(0, 8, 0, 8);
     [button setTitle:title forState:UIControlStateNormal];

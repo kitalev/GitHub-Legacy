@@ -220,6 +220,8 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
                                                                              target:self
                                                                              action:@selector(markAllRead)];
 
+    GHStyleNavigationTextBarButton(self.navigationItem.rightBarButtonItem);
+
     if (GHPullToRefreshAvailable()) {
         self.refreshControl = [[UIRefreshControl alloc] init];
         [self.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];

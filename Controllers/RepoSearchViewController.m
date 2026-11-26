@@ -144,7 +144,6 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
 
     self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleGray];
     self.spinner.hidesWhenStopped = YES;
-    self.navigationItem.titleView = nil;
 
     [self.tableView gh_registerCellClass:[UITableViewCell class] forCellReuseIdentifier:@"HistoryCell"];
 
@@ -312,6 +311,7 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
                                                                     target:self
                                                                     action:@selector(dismissSearchKeyboard)];
     [hideButton setTitleTextAttributes:@{GHFontAttributeName(): [UIFont boldSystemFontOfSize:15]} forState:UIControlStateNormal];
+    GHStyleNavigationTextBarButton(hideButton);
     toolbar.items = @[flexibleSpace, hideButton];
     searchField.inputAccessoryView = toolbar;
     self.keyboardDismissToolbar = toolbar;
@@ -340,6 +340,7 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
                                                              style:UIBarButtonItemStyleDone
                                                             target:self
                                                             action:@selector(dismissSearchKeyboard)];
+    GHStyleNavigationTextBarButton(hide);
     [self.navigationItem setRightBarButtonItem:hide animated:YES];
 }
 
@@ -484,7 +485,9 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if ([self isRecentReposSection:indexPath.section]) return 52;
+    if ([self isRecentReposSection:indexPath.section]) {
+        return GHUsesLegacyLook() && ![GHThemeManager sharedManager].darkModeEnabled ? 48 : 52;
+    }
     if ([self isShowingHistory]) return 44;
     if (self.resultsScope != GHSearchScopeIssuesAndPullRequests) return 44;
     if (indexPath.row >= (NSInteger)self.results.count) return 44;

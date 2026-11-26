@@ -17,6 +17,7 @@
 #import "GHEmojiShortcodes.h"
 #import "GHSidebarViewController.h"
 #import "SettingsViewController.h"
+#import "GHAppUpdater.h"
 
 NSString * const kGHAppDidEnterBackgroundNotification = @"GHAppDidEnterBackgroundNotification";
 NSString * const kGHAppWillEnterForegroundNotification = @"GHAppWillEnterForegroundNotification";
@@ -204,6 +205,9 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
 }
 
 - (void)applicationDidBecomeActive:(UIApplication *)application {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [[GHAppUpdater sharedUpdater] checkAutomatically];
+    });
     if (self.pendingRestoreState == nil) return;
 
     NSDictionary *state = self.pendingRestoreState;

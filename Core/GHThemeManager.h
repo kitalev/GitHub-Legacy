@@ -80,6 +80,7 @@ UIImage *GHGlossyDiscImageWithColors(UIImage *icon, CGFloat diameter, UIColor *t
 void GHStyleSegmentedControl(UISegmentedControl *control);
 UINavigationController *GHMakeNavigationController(UIViewController *root);
 UISwitch *GHMakeSwitch(void);
+void GHStyleNavigationTextBarButton(UIBarButtonItem *item);
 UIBarButtonItem *GHMakeThemedTextBarButton(NSString *title, id target, SEL action);
 
 void GHApplyDisclosureIndicator(UITableViewCell *cell);

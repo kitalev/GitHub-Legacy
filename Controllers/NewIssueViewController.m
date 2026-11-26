@@ -384,6 +384,7 @@ static UIImage *GHNewIssueRemoveBadge(void) {
                                                        style:UIBarButtonItemStyleDone
                                                       target:self
                                                       action:@selector(submitTapped)];
+    GHStyleNavigationTextBarButton(self.submitItem);
     self.navigationItem.rightBarButtonItem = self.submitItem;
 
     self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleGray];

@@ -17,6 +17,14 @@ static CGFloat GHExploreHeaderBlockHeight(void) {
     return kUsernameRowHeight + kHeaderRowSpacing + kCaptionRowHeight;
 }
 
+static CGFloat GHCardVerticalPadding(void) {
+    return (GHUsesLegacyLook() && ![GHThemeManager sharedManager].darkModeEnabled) ? 9 : kMargin;
+}
+
+static CGFloat GHCardRowGap(void) {
+    return (GHUsesLegacyLook() && ![GHThemeManager sharedManager].darkModeEnabled) ? 3 : kSectionSpacing;
+}
+
 @interface GHExploreFeedCell ()
 @property (nonatomic, strong) UIImageView *avatarView;
 @property (nonatomic, strong) UILabel *usernameLabel;
@@ -80,10 +88,10 @@ static CGFloat GHExploreHeaderBlockHeight(void) {
 }
 
 + (CGFloat)heightForEntryWithRepo:(NSDictionary *)repo release:(NSDictionary *)release width:(CGFloat)width {
-    CGFloat height = kMargin;
-    height += GHExploreHeaderBlockHeight() + kSectionSpacing;
+    CGFloat height = GHCardVerticalPadding();
+    height += GHExploreHeaderBlockHeight() + GHCardRowGap();
     height += kTitleRowHeight * 2;
-    height += kMargin;
+    height += GHCardVerticalPadding();
     return height;
 }
 
@@ -128,27 +136,28 @@ static CGFloat GHExploreHeaderBlockHeight(void) {
 - (void)layoutSubviews {
     [super layoutSubviews];
 
+    CGFloat top = GHCardVerticalPadding();
     CGFloat width = self.contentView.bounds.size.width;
     CGFloat contentWidth = width - kMargin * 2;
     CGFloat headerBlockHeight = GHExploreHeaderBlockHeight();
 
-    CGFloat avatarY = kMargin + (headerBlockHeight - kAvatarSize) / 2.0;
+    CGFloat avatarY = top + (headerBlockHeight - kAvatarSize) / 2.0;
     self.avatarView.frame = CGRectMake(kMargin, avatarY, kAvatarSize, kAvatarSize);
 
     CGFloat headerX = kMargin + kAvatarSize + 8;
     CGFloat dateWidth = 44;
-    self.usernameLabel.frame = CGRectMake(headerX, kMargin, width - headerX - kMargin - dateWidth - 6, kUsernameRowHeight);
-    self.dateLabel.frame = CGRectMake(width - kMargin - dateWidth, kMargin, dateWidth, kUsernameRowHeight);
+    self.usernameLabel.frame = CGRectMake(headerX, top, width - headerX - kMargin - dateWidth - 6, kUsernameRowHeight);
+    self.dateLabel.frame = CGRectMake(width - kMargin - dateWidth, top, dateWidth, kUsernameRowHeight);
 
-    CGFloat captionY = kMargin + kUsernameRowHeight + kHeaderRowSpacing;
+    CGFloat captionY = top + kUsernameRowHeight + kHeaderRowSpacing;
     self.captionLabel.frame = CGRectMake(headerX, captionY, width - headerX - kMargin, kCaptionRowHeight);
 
-    CGFloat titleY = kMargin + headerBlockHeight + kSectionSpacing;
+    CGFloat titleY = top + headerBlockHeight + GHCardRowGap();
     self.repoLabel.frame = CGRectMake(kMargin, titleY, contentWidth, kTitleRowHeight);
     self.titleLabel.frame = CGRectMake(kMargin, titleY + kTitleRowHeight, contentWidth, kTitleRowHeight);
 
     CGFloat nameWidth = MIN(self.usernameLabel.frame.size.width, ceil([self.usernameLabel.text sizeWithFont:self.usernameLabel.font].width));
-    self.profileLink.frame = CGRectMake(kMargin, kMargin - 4, headerX - kMargin + nameWidth + 6, headerBlockHeight + 8);
+    self.profileLink.frame = CGRectMake(kMargin, top - 4, headerX - kMargin + nameWidth + 6, headerBlockHeight + 8);
     CGFloat repoWidth = MIN(contentWidth, ceil([self.repoLabel.text sizeWithFont:self.repoLabel.font].width) + 8);
     self.repoLink.frame = CGRectMake(kMargin, titleY, repoWidth, kTitleRowHeight);
 }

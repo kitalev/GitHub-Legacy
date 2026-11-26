@@ -41,6 +41,7 @@
     self.entries = [[DownloadManager sharedManager] downloadHistory];
     if (self.entries.count == 0) [self setEditing:NO animated:NO];
     self.navigationItem.rightBarButtonItem = self.entries.count > 0 ? self.editButtonItem : nil;
+    GHStyleNavigationTextBarButton(self.editButtonItem);
     self.editButtonItem.title = self.isEditing ? GHL(@"Готово") : GHL(@"Изменить");
     self.tableView.backgroundView = nil;
     self.tableView.backgroundColor = GHCellBackgroundColor();

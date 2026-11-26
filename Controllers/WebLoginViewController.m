@@ -680,6 +680,7 @@ static UIView *GHWebLoginMakeCard(void) {
                                                                                  style:UIBarButtonItemStyleBordered
                                                                                 target:self
                                                                                 action:@selector(cancelTapped)];
+        GHStyleNavigationTextBarButton(self.navigationItem.leftBarButtonItem);
     }
 
     [[NSNotificationCenter defaultCenter] addObserver:self

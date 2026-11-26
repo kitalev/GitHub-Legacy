@@ -43,6 +43,7 @@
                                                      style:UIBarButtonItemStyleDone
                                                     target:self
                                                     action:@selector(send)];
+    GHStyleNavigationTextBarButton(self.sendItem);
     self.sendItem.enabled = NO;
     self.navigationItem.rightBarButtonItem = self.sendItem;
 

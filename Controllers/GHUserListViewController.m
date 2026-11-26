@@ -33,7 +33,7 @@ static NSString * const kUserCellID = @"UserCell";
 }
 
 - (void)updateLegacyTitle {
-    if (!GHPullToRefreshAvailable() || [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)]) return;
+    if (!GHUsesLegacyLook() || !GHPullToRefreshAvailable() || [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)]) return;
 
     // Give the iOS 6 navigation bar the final title size before the push animation.
     UILabel *label = (UILabel *)self.navigationItem.titleView;
@@ -43,9 +43,8 @@ static NSString * const kUserCellID = @"UserCell";
         label.textAlignment = NSTextAlignmentCenter;
         label.font = [UIFont boldSystemFontOfSize:20];
     }
-    BOOL legacy = GHUsesLegacyLook();
-    label.textColor = legacy ? [UIColor whiteColor] : GHPrimaryTextColor();
-    label.shadowColor = legacy ? [UIColor colorWithWhite:0 alpha:0.5] : [UIColor clearColor];
+    label.textColor = [UIColor whiteColor];
+    label.shadowColor = [UIColor colorWithWhite:0 alpha:0.5];
     label.shadowOffset = CGSizeMake(0, -1);
     label.text = self.title;
     [label sizeToFit];
