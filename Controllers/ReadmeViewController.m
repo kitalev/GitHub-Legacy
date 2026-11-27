@@ -4,6 +4,7 @@
 #import "GHThemeManager.h"
 #import "GHIconRenderer.h"
 #import "GHMarkdownRenderer.h"
+#import "GHLegacySVGURLProtocol.h"
 #import "GHAPIClient.h"
 #import "GHLocalization.h"
 #import "CommitDetailViewController.h"
@@ -591,6 +592,7 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
     });
 
     [self handleThemeDidChange];
+    if (self.openedFromProfile) [GHLegacySVGURLProtocol updateBitmapOverlaysInWebView:webView];
 
     if (self.hasPendingScrollRestore) {
         self.hasPendingScrollRestore = NO;
@@ -674,6 +676,11 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
                 navigationType:(UIWebViewNavigationType)navigationType {
 
     if ([request.URL.scheme isEqualToString:@"app"]) {
+        if (self.openedFromProfile && [request.URL.host isEqualToString:@"readme-img-loaded"]) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (webView == self.webView) [GHLegacySVGURLProtocol updateBitmapOverlaysInWebView:webView];
+            });
+        }
         return NO;
     }
 

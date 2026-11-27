@@ -17,6 +17,7 @@
 #import "StarredReposViewController.h"
 #import "GistViewControllers.h"
 #import "GHMarkdownRenderer.h"
+#import "GHLegacySVGURLProtocol.h"
 #import "ReadmeViewController.h"
 #import "AppDelegate.h"
 
@@ -791,7 +792,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     viewer.ownerLogin = self.readmeLogin;
     viewer.repoName = self.readmeLogin;
     viewer.baseURL = self.readmeBaseURL;
-    viewer.html = [GHMarkdownRenderer htmlDocumentWrappingBody:self.readmeBody];
+    viewer.html = [GHMarkdownRenderer htmlDocumentForProfileReadmeBody:self.readmeBody pixelWidth:0];
     [self unloadReadmePreview];
     [self.navigationController pushViewController:viewer animated:YES];
 }
@@ -813,7 +814,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     if (width <= 0 || fabs(width - self.readmePreviewWidth) < 1) return;
     self.readmePreviewWidth = width;
     NSString *preview = [NSString stringWithFormat:@"<div style=\"max-height:320px;overflow:hidden\">%@</div>", self.readmePreviewBody];
-    [self.readmePreview loadHTMLString:[GHMarkdownRenderer htmlDocumentWrappingBody:preview pixelWidth:width]
+    [self.readmePreview loadHTMLString:[GHMarkdownRenderer htmlDocumentForProfileReadmeBody:preview pixelWidth:width]
                               baseURL:self.readmeBaseURL];
 }
 
@@ -823,6 +824,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     dispatch_async(dispatch_get_main_queue(), ^{
         __strong typeof(weakSelf) self = weakSelf;
         if (!self || preview != self.readmePreview || ![self showsProfileContent]) return;
+        [GHLegacySVGURLProtocol updateBitmapOverlaysInWebView:preview];
         CGFloat height = [[preview stringByEvaluatingJavaScriptFromString:@"document.getElementById('readme-root').offsetHeight"] floatValue];
         height = MIN(ceil(height), 350);
         if (height <= 0 || fabs(height - self.readmePreviewHeight) < 1) return;

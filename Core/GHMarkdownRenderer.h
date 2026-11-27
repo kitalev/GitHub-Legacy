@@ -7,7 +7,6 @@
 + (NSString *)htmlDocumentFromMarkdown:(NSString *)markdown pixelWidth:(CGFloat)pixelWidth;
 
 + (NSString *)escapeHTML:(NSString *)text;
-+ (NSData *)dataFromBase64Content:(NSString *)content;
 + (NSString *)markdownFromBase64Content:(NSString *)content;
 
 + (NSString *)escapeHTMLAttribute:(NSString *)text;
@@ -40,6 +39,8 @@
 + (NSString *)downscaleRemoteImagesInHTML:(NSString *)html;
 
 + (NSString *)htmlDocumentWrappingBody:(NSString *)bodyHTML pixelWidth:(CGFloat)pixelWidth;
+
++ (NSString *)htmlDocumentForProfileReadmeBody:(NSString *)bodyHTML pixelWidth:(CGFloat)pixelWidth;
 
 + (NSString *)autoCloseUnclosedTagsInHTML:(NSString *)html;
 

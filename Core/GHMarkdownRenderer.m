@@ -3,6 +3,7 @@
 #import "GHLocalization.h"
 #import "GHLegacyRuntime.h"
 #import "GHEmojiShortcodes.h"
+#import "GHLegacySVGURLProtocol.h"
 #import <UIKit/UIKit.h>
 
 static const NSUInteger kStackTableColumnThreshold = 3;
@@ -783,7 +784,7 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     return [self htmlDocumentWrappingBody:bodyHTML pixelWidth:0];
 }
 
-+ (NSData *)dataFromBase64Content:(NSString *)base64String {
++ (NSString *)markdownFromBase64Content:(NSString *)base64String {
     static const char table[] =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     static char reverseTable[128];
@@ -820,11 +821,6 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
         }
     }
 
-    return output;
-}
-
-+ (NSString *)markdownFromBase64Content:(NSString *)base64String {
-    NSData *output = [self dataFromBase64Content:base64String];
     NSString *markdown = [[NSString alloc] initWithData:output encoding:NSUTF8StringEncoding];
     markdown = [markdown stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
     return [markdown stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
@@ -1286,6 +1282,14 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
 }
 
 + (NSString *)htmlDocumentWrappingBody:(NSString *)bodyHTML pixelWidth:(CGFloat)pixelWidth {
+    return [self htmlDocumentWrappingBody:bodyHTML pixelWidth:pixelWidth imageScript:@""];
+}
+
++ (NSString *)htmlDocumentForProfileReadmeBody:(NSString *)bodyHTML pixelWidth:(CGFloat)pixelWidth {
+    return [self htmlDocumentWrappingBody:bodyHTML pixelWidth:pixelWidth imageScript:[GHLegacySVGURLProtocol bitmapOverlayScript]];
+}
+
++ (NSString *)htmlDocumentWrappingBody:(NSString *)bodyHTML pixelWidth:(CGFloat)pixelWidth imageScript:(NSString *)imageScript {
     NSString *viewportWidth = (pixelWidth > 0)
         ? [NSString stringWithFormat:@"%.0f", pixelWidth]
         : @"device-width";
@@ -1420,10 +1424,12 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
          "for(var i=0;i<imgs.length;i++){"
          "(function(img){"
          "if((' '+(img.className||'')+' ').indexOf(' avatar ')>=0)return;"
-         "if(img.complete&&img.naturalWidth>0){img.setAttribute('data-gh-done','1');bridge();return;}"
+         "if(img.complete&&img.naturalWidth>0){img.setAttribute('data-gh-done','1');bridge();"
+         "if(window.ghPendingBitmapSources)img.addEventListener('load',bridge);return;}"
          "var timer=setTimeout(function(){fallback(img);},25000);"
          "img.addEventListener('load',function(){clearTimeout(timer);"
-         "if(img.getAttribute('data-gh-done'))return;img.setAttribute('data-gh-done','1');bridge();});"
+         "if(img.getAttribute('data-gh-done')){if(window.ghPendingBitmapSources)bridge();return;}"
+         "img.setAttribute('data-gh-done','1');bridge();});"
 
          "img.addEventListener('error',function(){"
          "if(img.getAttribute('data-gh-retried')){clearTimeout(timer);fallback(img);return;}"
@@ -1437,6 +1443,7 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
          "}"
          "});";
 
+    initialThemeJS = [imageScript stringByAppendingString:initialThemeJS];
     NSString *js = [[[initialThemeJS stringByAppendingString:imageFallbackJS] stringByAppendingString:[self legacyOverflowScrollScript]] stringByAppendingString:[self legacyEmojiScript]];
 
     return [NSString stringWithFormat:
@@ -1471,7 +1478,9 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
         "if(s){s.setAttribute('media','%@');s.disabled=%@;if(s.sheet){s.sheet.disabled=%@;}}"
         "var images=document.getElementsByTagName('img');for(var i=0;i<images.length;i++){"
         "var url=images[i].getAttribute('data-gh-picture-%@');"
-        "if(url&&images[i].getAttribute('src')!==url)images[i].setAttribute('src',url);}})();",
+        "if(url&&images[i].getAttribute('src')!==url){"
+        "if(window.ghClearBitmapOverlay)window.ghClearBitmapOverlay(images[i]);"
+        "images[i].setAttribute('src',url);}}})();",
         darkModeEnabled ? @"all" : @"print",
         darkModeEnabled ? @"false" : @"true",
         darkModeEnabled ? @"false" : @"true",

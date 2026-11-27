@@ -1,7 +1,6 @@
 #import "GHLegacySVGURLProtocol.h"
 #import <UIKit/UIKit.h>
-#import <float.h>
-#import "GHMarkdownRenderer.h"
+#import "GHJSONSerialization.h"
 
 static NSString * const kGHForwardedSVG = @"GHForwardedSVG";
 static const NSUInteger kGHMaxRewrittenSVGBytes = 512 * 1024;
@@ -19,6 +18,56 @@ static const NSUInteger kGHMaxRewrittenSVGBytes = 512 * 1024;
     if ([[UIDevice currentDevice].systemVersion floatValue] < 12) [NSURLProtocol registerClass:self];
 }
 
++ (NSCache *)bitmapSources {
+    static NSCache *cache;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [[NSCache alloc] init];
+        cache.countLimit = 8;
+    });
+    return cache;
+}
+
++ (BOOL)allowsBitmapOverlays {
+    return [[UIDevice currentDevice].systemVersion floatValue] < 9;
+}
+
++ (NSString *)bitmapOverlayScript {
+    if (![self allowsBitmapOverlays]) return @"";
+    static NSString *script;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSString *path = [[NSBundle mainBundle] pathForResource:@"ProfileSVGOverlay" ofType:@"js"];
+        if (path) script = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
+    });
+    return script ?: @"";
+}
+
++ (void)updateBitmapOverlaysInWebView:(UIWebView *)webView {
+    if (![self allowsBitmapOverlays]) return;
+    NSString *pending = [webView stringByEvaluatingJavaScriptFromString:
+        @"window.ghPendingBitmapSources ? window.ghPendingBitmapSources() : '[]'"];
+    if (!pending.length) return;
+    id urls = [GHJSONSerialization JSONObjectWithData:[pending dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
+    if (![urls isKindOfClass:[NSArray class]]) return;
+    NSMutableDictionary *sources = [NSMutableDictionary dictionary];
+    for (id url in urls) {
+        if (![url isKindOfClass:[NSString class]]) continue;
+        // URL fragments are visible to WebKit and absent from the network request.
+        NSString *key = [[url componentsSeparatedByString:@"#"] firstObject];
+        NSString *source = [[self bitmapSources] objectForKey:key];
+        sources[url] = source ?: [NSNull null];
+    }
+    if (!sources.count) return;
+    NSData *data = [GHJSONSerialization dataWithJSONObject:sources options:0 error:NULL];
+    NSString *json = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    if (!json.length) return;
+    // JavaScript source literals require these escapes on old WebKit.
+    json = [json stringByReplacingOccurrencesOfString:@"\u2028" withString:@"\\u2028"];
+    json = [json stringByReplacingOccurrencesOfString:@"\u2029" withString:@"\\u2029"];
+    [webView stringByEvaluatingJavaScriptFromString:[NSString stringWithFormat:@"window.ghInstallBitmapOverlays(%@)", json]];
+}
+
 + (BOOL)canInitWithRequest:(NSURLRequest *)request {
     NSURL *url = request.URL;
     return [request.HTTPMethod isEqualToString:@"GET"] && [url.scheme isEqualToString:@"https"] &&
@@ -28,127 +77,6 @@ static const NSUInteger kGHMaxRewrittenSVGBytes = 512 * 1024;
 
 + (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request {
     return request;
-}
-
-// Some releases of WebKit suppress nested bitmap resources when an SVG is used as an img.
-// Draw small embedded JPEGs as SVG paths while leaving the surrounding animation live.
-+ (NSString *)vectorImageForTag:(NSString *)tag {
-    static NSRegularExpression *jpeg;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        jpeg = [NSRegularExpression regularExpressionWithPattern:
-            @"\\s(?:xlink:)?href\\s*=\\s*([\"'])data:image/jpeg;base64,([A-Za-z0-9+/=\\s]+)\\1"
-            options:NSRegularExpressionCaseInsensitive error:NULL];
-    });
-    if (![tag hasPrefix:@"<image"] || ![tag hasSuffix:@"/>"]) return nil;
-    NSTextCheckingResult *match = [jpeg firstMatchInString:tag options:0 range:NSMakeRange(0, tag.length)];
-    if (!match) return nil;
-    NSData *bytes = [GHMarkdownRenderer dataFromBase64Content:[tag substringWithRange:[match rangeAtIndex:2]]];
-    UIImage *image = [UIImage imageWithData:bytes];
-    CGImageRef bitmap = image.CGImage;
-    if (!bitmap) return nil;
-    size_t w = CGImageGetWidth(bitmap), h = CGImageGetHeight(bitmap);
-    if (!w || !h || w > 2048 || h > 2048 || w * h > 1024 * 1024) return nil;
-    CGFloat scale = MIN(1.0, 72.0 / MAX(w, h));
-    w = MAX(1, lround(w * scale));
-    h = MAX(1, lround(h * scale));
-    NSMutableData *pixels = [NSMutableData dataWithLength:w * h * 4];
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGContextRef context = CGBitmapContextCreate(pixels.mutableBytes, w, h, 8, w * 4, space,
-        kCGBitmapByteOrder32Big | kCGImageAlphaNoneSkipLast);
-    CGColorSpaceRelease(space);
-    if (!context) return nil;
-    CGContextDrawImage(context, CGRectMake(0, 0, w, h), bitmap);
-    CGContextRelease(context);
-
-    // Group horizontal runs of similar colours to bound the number of SVG nodes.
-    NSMutableDictionary *paths = [NSMutableDictionary dictionary];
-    const unsigned char *rgb = pixels.bytes;
-    for (NSUInteger y = 0; y < h; y++) {
-        NSUInteger start = 0;
-        unsigned previous = 0;
-        for (NSUInteger x = 0; x <= w; x++) {
-            unsigned color = 0;
-            if (x < w) {
-                const unsigned char *p = rgb + 4 * (y * w + x);
-                color = ((p[0] >> 4) << 8) | ((p[1] >> 4) << 4) | (p[2] >> 4);
-            }
-            if (x && (x == w || color != previous)) {
-                NSNumber *key = @(previous);
-                NSMutableString *path = paths[key];
-                if (!path) paths[key] = path = [NSMutableString string];
-                [path appendFormat:@"M%lu %luh%luv1H%luz", (unsigned long)start, (unsigned long)y,
-                    (unsigned long)(x - start), (unsigned long)start];
-                start = x;
-            }
-            previous = color;
-        }
-    }
-    // Keep clipping and transforms in the original coordinate system. Only the viewport
-    // attributes belong on the nested SVG that scales the pixel paths.
-    NSMutableString *outer = [tag mutableCopy];
-    [outer deleteCharactersInRange:match.range];
-    [outer replaceCharactersInRange:NSMakeRange(0, 6) withString:@"<g"];
-    [outer deleteCharactersInRange:NSMakeRange(outer.length - 2, 2)];
-    NSRegularExpression *viewport = [NSRegularExpression regularExpressionWithPattern:
-        @"\\s(?:x|y|width|height|preserveAspectRatio)\\s*=\\s*([\"'])[^\"']*\\1" options:0 error:NULL];
-    NSMutableString *inner = [NSMutableString stringWithString:@"<svg"];
-    for (NSTextCheckingResult *attribute in [viewport matchesInString:outer options:0 range:NSMakeRange(0, outer.length)]) {
-        [inner appendString:[outer substringWithRange:attribute.range]];
-    }
-    [viewport replaceMatchesInString:outer options:0 range:NSMakeRange(0, outer.length) withTemplate:@""];
-    NSMutableString *result = [NSMutableString stringWithFormat:@"%@>%@ viewBox=\"0 0 %zu %zu\"><g shape-rendering=\"crispEdges\">", outer, inner, w, h];
-    for (NSNumber *key in paths) {
-        [result appendFormat:@"<path fill=\"#%03x\" d=\"%@\"/>", key.unsignedIntValue, paths[key]];
-    }
-    [result appendString:@"</g></svg></g>"];
-    return result;
-}
-
-// Pre-transform-box WebKit measures percentage origins against the SVG viewport.
-// For straight-sided paths we can express the same centre in viewport coordinates.
-+ (void)appendLegacyPivotRulesToSVG:(NSMutableString *)svg {
-    NSRegularExpression *rules = [NSRegularExpression regularExpressionWithPattern:
-        @"\\.([a-zA-Z_][\\w-]*)\\s*\\{([^{}]*transform-box\\s*:\\s*fill-box[^{}]*)\\}" options:0 error:NULL];
-    NSMutableSet *centered = [NSMutableSet set];
-    NSMutableString *css = [NSMutableString string];
-    for (NSTextCheckingResult *match in [rules matchesInString:svg options:0 range:NSMakeRange(0, svg.length)]) {
-        NSString *name = [svg substringWithRange:[match rangeAtIndex:1]];
-        NSString *body = [svg substringWithRange:[match rangeAtIndex:2]];
-        if ([body rangeOfString:@"transform-origin\\s*:\\s*center\\s*(?:;|$)" options:NSRegularExpressionSearch].location != NSNotFound) {
-            [centered addObject:name];
-        }
-        // Keep opacity/colour effects on elements whose transform pivot cannot be represented.
-        [css appendFormat:@".%@:not([data-gh-pivot]){-webkit-transform:none!important}", name];
-    }
-    if (!css.length) return;
-    NSRegularExpression *paths = [NSRegularExpression regularExpressionWithPattern:@"<path\\b[^>]*>" options:0 error:NULL];
-    NSRegularExpression *geometry = [NSRegularExpression regularExpressionWithPattern:@"\\sd=([\"'])([MLZ0-9.,+eE\\s-]+)\\1" options:0 error:NULL];
-    NSRegularExpression *classes = [NSRegularExpression regularExpressionWithPattern:@"\\sclass=([\"'])([^\"']+)\\1" options:0 error:NULL];
-    NSArray *tags = [paths matchesInString:svg options:0 range:NSMakeRange(0, svg.length)];
-    for (NSTextCheckingResult *match in [tags reverseObjectEnumerator]) {
-        NSString *tag = [svg substringWithRange:match.range];
-        NSRange range = NSMakeRange(0, tag.length);
-        NSTextCheckingResult *attribute = [classes firstMatchInString:tag options:0 range:range];
-        if (!attribute) continue;
-        NSArray *names = [[tag substringWithRange:[attribute rangeAtIndex:2]] componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-        if (![centered intersectsSet:[NSSet setWithArray:names]]) continue;
-        NSTextCheckingResult *d = [geometry firstMatchInString:tag options:0 range:range];
-        if (!d) continue;
-        NSScanner *scanner = [NSScanner scannerWithString:[tag substringWithRange:[d rangeAtIndex:2]]];
-        scanner.charactersToBeSkipped = [NSCharacterSet characterSetWithCharactersInString:@"MLZ, \t\r\n"];
-        double x, y, left = DBL_MAX, right = -DBL_MAX, top = DBL_MAX, bottom = -DBL_MAX;
-        while ([scanner scanDouble:&x] && [scanner scanDouble:&y]) {
-            left = MIN(left, x); right = MAX(right, x);
-            top = MIN(top, y); bottom = MAX(bottom, y);
-        }
-        if (left > right || !scanner.isAtEnd) continue;
-        NSUInteger key = match.range.location;
-        [svg insertString:[NSString stringWithFormat:@" data-gh-pivot=\"%lu\"", (unsigned long)key] atIndex:key + 5];
-        [css appendFormat:@"path[data-gh-pivot='%lu']{-webkit-transform-origin:%.3fpx %.3fpx!important}", (unsigned long)key, (left+right)*0.5, (top+bottom)*0.5];
-    }
-    NSRange end = [svg rangeOfString:@"</svg>" options:NSBackwardsSearch];
-    if (end.location != NSNotFound) [svg insertString:[NSString stringWithFormat:@"<style>%@</style>",css] atIndex:end.location];
 }
 
 + (NSData *)svgWithLegacyImageReferences:(NSData *)data {
@@ -165,29 +93,13 @@ static const NSUInteger kGHMaxRewrittenSVGBytes = 512 * 1024;
     });
     NSMutableString *svg = nil;
     NSArray *matches = [referenceTags matchesInString:source options:0 range:NSMakeRange(0, source.length)];
-    NSUInteger vectorImages = 0;
     for (NSTextCheckingResult *match in [matches reverseObjectEnumerator]) {
         NSString *tag = [source substringWithRange:match.range];
-        NSString *vector = vectorImages < 2 ? [self vectorImageForTag:tag] : nil;
-        if (vector) {
-            if (!svg) svg = [source mutableCopy];
-            [svg replaceCharactersInRange:match.range withString:vector];
-            vectorImages++;
-            continue;
-        }
         if ([tag rangeOfString:@"xlink:href"].location != NSNotFound) continue;
         NSRange attribute = [href rangeOfFirstMatchInString:tag options:0 range:NSMakeRange(0, tag.length)];
         if (attribute.location == NSNotFound) continue;
         if (!svg) svg = [source mutableCopy];
         [svg insertString:@"xlink:" atIndex:match.range.location + attribute.location + 1];
-    }
-    if ([[UIDevice currentDevice].systemVersion floatValue] < 9 && [source rangeOfString:@"@keyframes"].location != NSNotFound) {
-        if (!svg) svg = [source mutableCopy];
-        [self appendLegacyPivotRulesToSVG:svg];
-        [svg replaceOccurrencesOfString:@"@keyframes" withString:@"@-webkit-keyframes" options:0 range:NSMakeRange(0, svg.length)];
-        NSRegularExpression *declaration = [NSRegularExpression regularExpressionWithPattern:
-            @"([;{\"']\\s*)(animation(?:-[a-z-]+)?|transform(?:-origin)?)\\s*:" options:0 error:NULL];
-        [declaration replaceMatchesInString:svg options:0 range:NSMakeRange(0, svg.length) withTemplate:@"$1-webkit-$2:"];
     }
     if (!svg) return data;
     if ([svg rangeOfString:@"xmlns:xlink"].location == NSNotFound) {
@@ -235,6 +147,13 @@ static const NSUInteger kGHMaxRewrittenSVGBytes = 512 * 1024;
         NSURLResponse *response = self.response;
         if ([response isKindOfClass:[NSHTTPURLResponse class]] && [(NSHTTPURLResponse *)response statusCode] == 200) {
             data = [[self class] svgWithLegacyImageReferences:data];
+            if ([[self class] allowsBitmapOverlays]) {
+                NSString *source = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+                NSString *key = [[self.request.URL.absoluteString componentsSeparatedByString:@"#"] firstObject];
+                if (key.length && source.length && [source rangeOfString:@"data:image/" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+                    [[[self class] bitmapSources] setObject:source forKey:key];
+                }
+            }
             if (data != self.buffer) {
                 response = [[NSURLResponse alloc] initWithURL:response.URL MIMEType:@"image/svg+xml"
                     expectedContentLength:data.length textEncodingName:@"UTF-8"];
