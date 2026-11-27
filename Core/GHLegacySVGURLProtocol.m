@@ -1,5 +1,6 @@
 #import "GHLegacySVGURLProtocol.h"
 #import <UIKit/UIKit.h>
+#import "GHMarkdownRenderer.h"
 
 static NSString * const kGHForwardedSVG = @"GHForwardedSVG";
 static const NSUInteger kGHMaxRewrittenSVGBytes = 512 * 1024;
@@ -28,6 +29,81 @@ static const NSUInteger kGHMaxRewrittenSVGBytes = 512 * 1024;
     return request;
 }
 
+// Some releases of WebKit suppress nested bitmap resources when an SVG is used as an img.
+// Draw small embedded JPEGs as SVG paths while leaving the surrounding animation live.
++ (NSString *)vectorImageForTag:(NSString *)tag {
+    static NSRegularExpression *jpeg;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        jpeg = [NSRegularExpression regularExpressionWithPattern:
+            @"\\s(?:xlink:)?href\\s*=\\s*([\"'])data:image/jpeg;base64,([A-Za-z0-9+/=\\s]+)\\1"
+            options:NSRegularExpressionCaseInsensitive error:NULL];
+    });
+    if (![tag hasPrefix:@"<image"] || ![tag hasSuffix:@"/>"]) return nil;
+    NSTextCheckingResult *match = [jpeg firstMatchInString:tag options:0 range:NSMakeRange(0, tag.length)];
+    if (!match) return nil;
+    NSData *bytes = [GHMarkdownRenderer dataFromBase64Content:[tag substringWithRange:[match rangeAtIndex:2]]];
+    UIImage *image = [UIImage imageWithData:bytes];
+    CGImageRef bitmap = image.CGImage;
+    if (!bitmap) return nil;
+    size_t w = CGImageGetWidth(bitmap), h = CGImageGetHeight(bitmap);
+    if (!w || !h || w > 2048 || h > 2048 || w * h > 1024 * 1024) return nil;
+    CGFloat scale = MIN(1.0, 120.0 / MAX(w, h));
+    w = MAX(1, lround(w * scale));
+    h = MAX(1, lround(h * scale));
+    NSMutableData *pixels = [NSMutableData dataWithLength:w * h * 4];
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixels.mutableBytes, w, h, 8, w * 4, space,
+        kCGBitmapByteOrder32Big | kCGImageAlphaNoneSkipLast);
+    CGColorSpaceRelease(space);
+    if (!context) return nil;
+    CGContextDrawImage(context, CGRectMake(0, 0, w, h), bitmap);
+    CGContextRelease(context);
+
+    // Group horizontal runs of similar colours to bound the number of SVG nodes.
+    NSMutableDictionary *paths = [NSMutableDictionary dictionary];
+    const unsigned char *rgb = pixels.bytes;
+    for (NSUInteger y = 0; y < h; y++) {
+        NSUInteger start = 0;
+        unsigned previous = 0;
+        for (NSUInteger x = 0; x <= w; x++) {
+            unsigned color = 0;
+            if (x < w) {
+                const unsigned char *p = rgb + 4 * (y * w + x);
+                color = ((p[0] >> 4) << 8) | ((p[1] >> 4) << 4) | (p[2] >> 4);
+            }
+            if (x && (x == w || color != previous)) {
+                NSNumber *key = @(previous);
+                NSMutableString *path = paths[key];
+                if (!path) paths[key] = path = [NSMutableString string];
+                [path appendFormat:@"M%lu %luh%luv1H%luz", (unsigned long)start, (unsigned long)y,
+                    (unsigned long)(x - start), (unsigned long)start];
+                start = x;
+            }
+            previous = color;
+        }
+    }
+    // Keep clipping and transforms in the original coordinate system. Only the viewport
+    // attributes belong on the nested SVG that scales the pixel paths.
+    NSMutableString *outer = [tag mutableCopy];
+    [outer deleteCharactersInRange:match.range];
+    [outer replaceCharactersInRange:NSMakeRange(0, 6) withString:@"<g"];
+    [outer deleteCharactersInRange:NSMakeRange(outer.length - 2, 2)];
+    NSRegularExpression *viewport = [NSRegularExpression regularExpressionWithPattern:
+        @"\\s(?:x|y|width|height|preserveAspectRatio)\\s*=\\s*([\"'])[^\"']*\\1" options:0 error:NULL];
+    NSMutableString *inner = [NSMutableString stringWithString:@"<svg"];
+    for (NSTextCheckingResult *attribute in [viewport matchesInString:outer options:0 range:NSMakeRange(0, outer.length)]) {
+        [inner appendString:[outer substringWithRange:attribute.range]];
+    }
+    [viewport replaceMatchesInString:outer options:0 range:NSMakeRange(0, outer.length) withTemplate:@""];
+    NSMutableString *result = [NSMutableString stringWithFormat:@"%@>%@ viewBox=\"0 0 %zu %zu\"><g shape-rendering=\"crispEdges\">", outer, inner, w, h];
+    for (NSNumber *key in paths) {
+        [result appendFormat:@"<path fill=\"#%03x\" d=\"%@\"/>", key.unsignedIntValue, paths[key]];
+    }
+    [result appendString:@"</g></svg></g>"];
+    return result;
+}
+
 + (NSData *)svgWithLegacyImageReferences:(NSData *)data {
     NSString *source = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
     if (source.length == 0 || [source rangeOfString:@"<svg"].location == NSNotFound) return data;
@@ -42,13 +118,28 @@ static const NSUInteger kGHMaxRewrittenSVGBytes = 512 * 1024;
     });
     NSMutableString *svg = nil;
     NSArray *matches = [referenceTags matchesInString:source options:0 range:NSMakeRange(0, source.length)];
+    NSUInteger vectorImages = 0;
     for (NSTextCheckingResult *match in [matches reverseObjectEnumerator]) {
         NSString *tag = [source substringWithRange:match.range];
+        NSString *vector = vectorImages < 2 ? [self vectorImageForTag:tag] : nil;
+        if (vector) {
+            if (!svg) svg = [source mutableCopy];
+            [svg replaceCharactersInRange:match.range withString:vector];
+            vectorImages++;
+            continue;
+        }
         if ([tag rangeOfString:@"xlink:href"].location != NSNotFound) continue;
         NSRange attribute = [href rangeOfFirstMatchInString:tag options:0 range:NSMakeRange(0, tag.length)];
         if (attribute.location == NSNotFound) continue;
         if (!svg) svg = [source mutableCopy];
         [svg insertString:@"xlink:" atIndex:match.range.location + attribute.location + 1];
+    }
+    if ([[UIDevice currentDevice].systemVersion floatValue] < 9 && [source rangeOfString:@"@keyframes"].location != NSNotFound) {
+        if (!svg) svg = [source mutableCopy];
+        [svg replaceOccurrencesOfString:@"@keyframes" withString:@"@-webkit-keyframes" options:0 range:NSMakeRange(0, svg.length)];
+        NSRegularExpression *declaration = [NSRegularExpression regularExpressionWithPattern:
+            @"([;{\"']\\s*)(animation(?:-[a-z-]+)?|transform(?:-origin)?)\\s*:" options:0 error:NULL];
+        [declaration replaceMatchesInString:svg options:0 range:NSMakeRange(0, svg.length) withTemplate:@"$1-webkit-$2:"];
     }
     if (!svg) return data;
     if ([svg rangeOfString:@"xmlns:xlink"].location == NSNotFound) {

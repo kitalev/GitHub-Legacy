@@ -783,7 +783,7 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     return [self htmlDocumentWrappingBody:bodyHTML pixelWidth:0];
 }
 
-+ (NSString *)markdownFromBase64Content:(NSString *)base64String {
++ (NSData *)dataFromBase64Content:(NSString *)base64String {
     static const char table[] =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     static char reverseTable[128];
@@ -820,6 +820,11 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
         }
     }
 
+    return output;
+}
+
++ (NSString *)markdownFromBase64Content:(NSString *)base64String {
+    NSData *output = [self dataFromBase64Content:base64String];
     NSString *markdown = [[NSString alloc] initWithData:output encoding:NSUTF8StringEncoding];
     markdown = [markdown stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
     return [markdown stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
@@ -1137,6 +1142,7 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
         if (match.numberOfRanges < 2) return;
         NSString *url = [html substringWithRange:[match rangeAtIndex:1]];
 
+        if ([[[NSURL URLWithString:url] host] caseInsensitiveCompare:@"raw.githubusercontent.com"] == NSOrderedSame) return;
         NSArray *skipHosts = @[@"shields.io", @"deepwiki.com", @"starchart.cc", @"badgen.net"];
         for (NSString *host in skipHosts) {
             if ([url rangeOfString:host options:NSCaseInsensitiveSearch].location != NSNotFound) return;
@@ -1279,35 +1285,7 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     }];
 }
 
-// Older WebKit renders SVG outlines but can omit the raster images embedded in them.
-+ (NSString *)profileHTMLWithRasterizedSVGImages:(NSString *)html baseURL:(NSURL *)baseURL {
-    return [self replaceMatchesInString:html
-        pattern:@"(\\s(?:src|data-gh-picture-light|data-gh-picture-dark)=\")([^\"]+)(\")"
-        options:NSRegularExpressionCaseInsensitive transform:^NSString *(NSArray *groups) {
-        NSString *value = [groups[1] stringByReplacingOccurrencesOfString:@"&amp;" withString:@"&"];
-        NSURL *url = [[NSURL URLWithString:value relativeToURL:baseURL] absoluteURL];
-        if ([url.scheme isEqualToString:@"https"] && [url.host isEqualToString:@"raw.githubusercontent.com"] &&
-            [url.path.pathExtension.lowercaseString isEqualToString:@"svg"]) {
-            NSString *proxy = [self proxiedImageURLStringForURLString:url.absoluteString];
-            if (proxy.length > 0) {
-                value = [self escapeHTMLAttribute:[proxy stringByAppendingString:@"&output=png"]];
-                return [NSString stringWithFormat:@"%@%@%@", groups[0], value, groups[2]];
-            }
-        }
-        return [groups componentsJoinedByString:@""];
-    }];
-}
-
-+ (NSString *)htmlDocumentForProfileReadmeBody:(NSString *)bodyHTML baseURL:(NSURL *)baseURL pixelWidth:(CGFloat)pixelWidth {
-    return [self htmlDocumentWrappingBody:bodyHTML pixelWidth:pixelWidth profileBaseURL:baseURL];
-}
-
 + (NSString *)htmlDocumentWrappingBody:(NSString *)bodyHTML pixelWidth:(CGFloat)pixelWidth {
-    return [self htmlDocumentWrappingBody:bodyHTML pixelWidth:pixelWidth profileBaseURL:nil];
-}
-
-+ (NSString *)htmlDocumentWrappingBody:(NSString *)bodyHTML pixelWidth:(CGFloat)pixelWidth profileBaseURL:(NSURL *)profileBaseURL {
-
     NSString *viewportWidth = (pixelWidth > 0)
         ? [NSString stringWithFormat:@"%.0f", pixelWidth]
         : @"device-width";
@@ -1427,9 +1405,6 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
 
     BOOL isDark = [GHThemeManager sharedManager].darkModeEnabled;
     bodyHTML = [self htmlBySelectingPictureSources:bodyHTML ?: @"" dark:isDark];
-    if (profileBaseURL && [[UIDevice currentDevice].systemVersion floatValue] < 12) {
-        bodyHTML = [self profileHTMLWithRasterizedSVGImages:bodyHTML baseURL:profileBaseURL];
-    }
 
     NSString *initialThemeJS = [self themeToggleScriptForDarkModeEnabled:isDark];
 

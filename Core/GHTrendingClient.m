@@ -1,7 +1,4 @@
 #import "GHTrendingClient.h"
-#import "GHAPIClient.h"
-
-static NSString * const kGHTrendingCacheKey = @"GHTrendingReposCache";
 
 @implementation GHTrendingRepo
 @end
@@ -18,111 +15,41 @@ static NSString * const kGHTrendingCacheKey = @"GHTrendingReposCache";
 }
 
 - (void)trendingRepositoriesSince:(NSString *)since completion:(void (^)(NSArray *repos, NSError *error))completion {
-    NSString *period = since.length > 0 ? since : @"weekly";
-    NSString *urlString = [NSString stringWithFormat:@"https://github.com/trending?since=%@", period];
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]];
+    NSString *safeSince = since.length > 0 ? since : @"weekly";
+    NSString *urlString = [NSString stringWithFormat:@"https://github.com/trending?since=%@", safeSince];
+    NSURL *url = [NSURL URLWithString:urlString];
+
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+
     [request setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 9_3_6 like Mac OS X) AppleWebKit/601.1"
         forHTTPHeaderField:@"User-Agent"];
     [request setTimeoutInterval:15.0];
 
-    [NSURLConnection sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
+    [NSURLConnection sendAsynchronousRequest:request
+                                        queue:[NSOperationQueue mainQueue]
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
-        NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 0;
-        if (connectionError || status != 200 || !data.length) {
-            [self loadPopularRepositoriesForPeriod:period completion:completion];
+        if (connectionError) {
+            if (completion) completion(nil, connectionError);
+            return;
+        }
+
+        NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+        if (html.length == 0) {
+            if (completion) completion(nil, [NSError errorWithDomain:@"GHTrendingClient" code:1 userInfo:nil]);
             return;
         }
 
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-            NSArray *repos = html.length ? [self parseTrendingHTML:html] : @[];
+            NSArray *repos = [self parseTrendingHTML:html];
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (repos.count > 0) {
-                    [self cacheRepositories:repos period:period];
                     if (completion) completion(repos, nil);
                 } else {
-                    [self loadPopularRepositoriesForPeriod:period completion:completion];
+
+                    if (completion) completion(nil, [NSError errorWithDomain:@"GHTrendingClient" code:2 userInfo:nil]);
                 }
             });
         });
-    }];
-}
-
-- (NSString *)cacheKeyForPeriod:(NSString *)period {
-    return [kGHTrendingCacheKey stringByAppendingString:period];
-}
-
-- (NSString *)stringFromRecord:(NSDictionary *)record key:(NSString *)key {
-    id value = record[key];
-    return [value isKindOfClass:[NSString class]] ? value : @"";
-}
-
-- (void)cacheRepositories:(NSArray *)repos period:(NSString *)period {
-    NSMutableArray *items = [NSMutableArray array];
-    for (GHTrendingRepo *repo in repos) {
-        [items addObject:@{@"owner": repo.ownerLogin, @"name": repo.repoName, @"desc": repo.repoDescription ?: @"",
-            @"language": repo.language ?: @"", @"total": repo.totalStarsText ?: @"", @"growth": repo.starsThisWeekText ?: @""}];
-        if (items.count >= 10) break;
-    }
-    [[NSUserDefaults standardUserDefaults] setObject:@{@"date": [NSDate date], @"items": items}
-        forKey:[self cacheKeyForPeriod:period]];
-}
-
-- (NSArray *)cachedRepositoriesForPeriod:(NSString *)period {
-    NSDictionary *cache = [[NSUserDefaults standardUserDefaults] dictionaryForKey:[self cacheKeyForPeriod:period]];
-    NSDate *date = cache[@"date"];
-    if (![date isKindOfClass:[NSDate class]] || fabs([date timeIntervalSinceNow]) > 7 * 24 * 60 * 60) return @[];
-    NSArray *items = [cache[@"items"] isKindOfClass:[NSArray class]] ? cache[@"items"] : nil;
-    NSMutableArray *repos = [NSMutableArray array];
-    for (id item in items) {
-        if (![item isKindOfClass:[NSDictionary class]]) continue;
-        GHTrendingRepo *repo = [[GHTrendingRepo alloc] init];
-        repo.ownerLogin = [self stringFromRecord:item key:@"owner"];
-        repo.repoName = [self stringFromRecord:item key:@"name"];
-        if (repo.ownerLogin.length == 0 || repo.repoName.length == 0) continue;
-        repo.repoDescription = [self stringFromRecord:item key:@"desc"];
-        repo.language = [self stringFromRecord:item key:@"language"];
-        repo.totalStarsText = [self stringFromRecord:item key:@"total"];
-        repo.starsThisWeekText = [self stringFromRecord:item key:@"growth"];
-        [repos addObject:repo];
-    }
-    return repos;
-}
-
-- (void)loadPopularRepositoriesForPeriod:(NSString *)period completion:(void (^)(NSArray *, NSError *))completion {
-    // Keep the real Trending results when GitHub's HTML route is temporarily unavailable.
-    NSArray *cached = [self cachedRepositoriesForPeriod:period];
-    if (cached.count > 0) {
-        if (completion) completion(cached, nil);
-        return;
-    }
-
-    NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
-    formatter.locale = [[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"];
-    formatter.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
-    formatter.dateFormat = @"yyyy-MM-dd";
-    NSInteger days = [period isEqualToString:@"daily"] ? 3 : ([period isEqualToString:@"monthly"] ? 30 : 7);
-    NSString *date = [formatter stringFromDate:[NSDate dateWithTimeIntervalSinceNow:-days * 86400]];
-    NSString *path = [NSString stringWithFormat:@"/search/repositories?q=created:%%3E%%3D%@+stars:%%3E%%3D5+fork:false+is:public&sort=stars&order=desc&per_page=10", date];
-    [[GHAPIClient sharedClient] getJSONFromPath:path completion:^(id response, NSError *error) {
-        id items = [response isKindOfClass:[NSDictionary class]] ? response[@"items"] : nil;
-        NSMutableArray *repos = [NSMutableArray array];
-        NSArray *results = [items isKindOfClass:[NSArray class]] ? items : nil;
-        for (id item in results) {
-            if (![item isKindOfClass:[NSDictionary class]] || [item[@"private"] isEqual:@YES]) continue;
-            NSDictionary *owner = [item[@"owner"] isKindOfClass:[NSDictionary class]] ? item[@"owner"] : nil;
-            GHTrendingRepo *repo = [[GHTrendingRepo alloc] init];
-            repo.ownerLogin = [self stringFromRecord:owner key:@"login"];
-            repo.repoName = [self stringFromRecord:item key:@"name"];
-            if (repo.ownerLogin.length == 0 || repo.repoName.length == 0) continue;
-            repo.repoDescription = [self stringFromRecord:item key:@"description"];
-            repo.language = [self stringFromRecord:item key:@"language"];
-            NSNumber *stars = [item[@"stargazers_count"] isKindOfClass:[NSNumber class]] ? item[@"stargazers_count"] : nil;
-            repo.totalStarsText = stars.stringValue;
-            [repos addObject:repo];
-        }
-        if (repos.count > 0) [self cacheRepositories:repos period:period];
-        if (completion) completion(repos, repos.count > 0 ? nil : (error ?: [NSError errorWithDomain:@"GHTrendingClient" code:2 userInfo:nil]));
     }];
 }
 

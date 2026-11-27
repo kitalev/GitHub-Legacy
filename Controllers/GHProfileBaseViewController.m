@@ -791,7 +791,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     viewer.ownerLogin = self.readmeLogin;
     viewer.repoName = self.readmeLogin;
     viewer.baseURL = self.readmeBaseURL;
-    viewer.html = [GHMarkdownRenderer htmlDocumentForProfileReadmeBody:self.readmeBody baseURL:self.readmeBaseURL pixelWidth:0];
+    viewer.html = [GHMarkdownRenderer htmlDocumentWrappingBody:self.readmeBody];
     [self unloadReadmePreview];
     [self.navigationController pushViewController:viewer animated:YES];
 }
@@ -813,7 +813,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     if (width <= 0 || fabs(width - self.readmePreviewWidth) < 1) return;
     self.readmePreviewWidth = width;
     NSString *preview = [NSString stringWithFormat:@"<div style=\"max-height:320px;overflow:hidden\">%@</div>", self.readmePreviewBody];
-    [self.readmePreview loadHTMLString:[GHMarkdownRenderer htmlDocumentForProfileReadmeBody:preview baseURL:self.readmeBaseURL pixelWidth:width]
+    [self.readmePreview loadHTMLString:[GHMarkdownRenderer htmlDocumentWrappingBody:preview pixelWidth:width]
                               baseURL:self.readmeBaseURL];
 }
 
