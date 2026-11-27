@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>date</key>
+	<date>2026-11-27T18:42:17Z</date>
+	<key>repos</key>
+	<array>
+		<dict>
+			<key>ownerLogin</key>
+			<string>backnotprop</string>
+			<key>repoName</key>
+			<string>plannotator</string>
+			<key>language</key>
+			<string>TypeScript</string>
+			<key>repoDescription</key>
+			<string>The workspace to stay in the loop and on top of agents - shape, decide, plan, annotate, review code, share with team, and send all feedback to agents with one click.</string>
+			<key>totalStarsText</key>
+			<string>15,394</string>
+			<key>starsThisWeekText</key>
+			<string>1,631</string>
+		</dict>
+		<dict>
+			<key>ownerLogin</key>
+			<string>google-labs-code</string>
+			<key>repoName</key>
+			<string>stitch-skills</string>
+			<key>language</key>
+			<string>TypeScript</string>
+			<key>repoDescription</key>
+			<string>A library of Agent Skills designed to work with the Stitch MCP server. Each skill follows the Agent Skills open standard, for compatibility with coding agents such as Antigravity, Gemini CLI, Claude Code, Cursor.</string>
+			<key>totalStarsText</key>
+			<string>13,521</string>
+			<key>starsThisWeekText</key>
+			<string>2,619</string>
+		</dict>
+		<dict>
+			<key>ownerLogin</key>
+			<string>GoogleChrome</string>
+			<key>repoName</key>
+			<string>modern-web-guidance-src</string>
+			<key>language</key>
+			<string>TypeScript</string>
+			<key>repoDescription</key>
+			<string>Keep your coding agent up to date with the latest web best practices</string>
+			<key>totalStarsText</key>
+			<string>11,415</string>
+			<key>starsThisWeekText</key>
+			<string>2,209</string>
+		</dict>
+	</array>
+</dict>
+</plist>

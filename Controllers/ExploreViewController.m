@@ -24,12 +24,14 @@ static NSString * const kStableReleasesOnly = @"GHExploreStableReleasesOnly";
 static const NSUInteger kMaxTrendingRepos = 3;
 
 static const NSInteger kExploreSectionTrending = 0;
+static const NSInteger kExploreSectionFeed = 1;
 
 @interface ExploreViewController ()
 
 @property (nonatomic, strong) NSMutableArray *feedEntries;
 @property (nonatomic, strong) NSArray *trendingRepos;
 @property (nonatomic, assign) BOOL trendingLoading;
+@property (nonatomic, strong) NSDate *trendingSnapshotDate;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 @property (nonatomic, strong) UIButton *settingsButton;
 @property (nonatomic, strong) UIButton *notificationsButton;
@@ -170,16 +172,23 @@ static const NSUInteger kFeedPageSize = 10;
 
 - (void)loadTrendingRepos {
     self.trendingLoading = YES;
+    if (self.trendingRepos.count == 0) {
+        NSDate *date = nil;
+        self.trendingRepos = [[GHTrendingClient sharedClient] savedWeeklyRepositoriesWithDate:&date];
+        self.trendingSnapshotDate = date;
+        [self.tableView reloadData];
+    }
     __weak typeof(self) weakSelf = self;
     [[GHTrendingClient sharedClient] trendingRepositoriesSince:@"weekly" completion:^(NSArray *repos, NSError *error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
         strongSelf.trendingLoading = NO;
 
-        if (error || repos.count == 0) return;
-
-        NSRange range = NSMakeRange(0, MIN(repos.count, kMaxTrendingRepos));
-        strongSelf.trendingRepos = [repos subarrayWithRange:range];
+        if (!error && repos.count > 0) {
+            strongSelf.trendingSnapshotDate = nil;
+            NSRange range = NSMakeRange(0, MIN(repos.count, kMaxTrendingRepos));
+            strongSelf.trendingRepos = [repos subarrayWithRange:range];
+        }
         [strongSelf.tableView reloadData];
     }];
 }
@@ -432,21 +441,23 @@ static const NSUInteger kFeedPageSize = 10;
 #pragma mark - UITableViewDataSource
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return self.trendingRepos.count > 0 ? 2 : 1;
+    return 2;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (section == kExploreSectionTrending && self.trendingRepos.count > 0) {
-        return self.trendingRepos.count;
-    }
+    if (section == kExploreSectionTrending) return MAX(self.trendingRepos.count, (NSUInteger)1);
 
     if (![GHAuthManager sharedManager].isAuthenticated) return 0;
     return MAX(self.feedEntries.count, (NSUInteger)1);
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    if (section == kExploreSectionTrending && self.trendingRepos.count > 0) {
-        return GHL(@"Популярные репозитории");
+    if (section == kExploreSectionTrending) {
+        NSString *title = GHL(@"Популярные репозитории");
+        if (!self.trendingSnapshotDate) return title;
+        NSDateFormatter *format = [[NSDateFormatter alloc] init];
+        format.dateStyle = NSDateFormatterShortStyle;
+        return [NSString stringWithFormat:@"%@ · %@", title, [format stringFromDate:self.trendingSnapshotDate]];
     }
     return [GHAuthManager sharedManager].isAuthenticated ? GHL(@"Новые релизы") : nil;
 }
@@ -490,7 +501,8 @@ static const NSUInteger kFeedPageSize = 10;
         return [self trendingCellForRowAtIndexPath:indexPath inTableView:tableView];
     }
 
-    BOOL hasRealEntry = self.feedEntries.count > 0;
+    BOOL inTrending = indexPath.section == kExploreSectionTrending;
+    BOOL hasRealEntry = !inTrending && self.feedEntries.count > 0;
 
     if (!hasRealEntry) {
         UITableViewCell *cell = [tableView gh_dequeueCellWithIdentifier:kPlaceholderCellID forIndexPath:indexPath];
@@ -500,9 +512,12 @@ static const NSUInteger kFeedPageSize = 10;
         cell.detailTextLabel.text = nil;
         cell.imageView.image = nil;
 
-        cell.textLabel.text = self.loadAttempted ? GHL(@"Пока нет новых релизов в избранных репозиториях") : GHL(@"Загрузка…");
+        BOOL retryTrending = inTrending && !self.trendingLoading;
+        cell.textLabel.text = inTrending
+            ? (retryTrending ? GHL(@"Не удалось загрузить подборку. Нажмите, чтобы повторить.") : GHL(@"Загрузка…"))
+            : (self.loadAttempted ? GHL(@"Пока нет новых релизов в избранных репозиториях") : GHL(@"Загрузка…"));
         cell.textLabel.textColor = GHSecondaryTextColor();
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.selectionStyle = retryTrending ? UITableViewCellSelectionStyleBlue : UITableViewCellSelectionStyleNone;
         return cell;
     }
 
@@ -576,9 +591,7 @@ static const NSUInteger kFeedPageSize = 10;
 #pragma mark - UITableViewDelegate
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section == kExploreSectionTrending && self.trendingRepos.count > 0) {
-        return 50;
-    }
+    if (indexPath.section == kExploreSectionTrending) return self.trendingRepos.count > 0 ? 50 : 60;
 
     BOOL hasRealEntry = self.feedEntries.count > 0;
     if (!hasRealEntry) return 60;
@@ -595,8 +608,7 @@ static const NSUInteger kFeedPageSize = 10;
 }
 
 - (BOOL)isFeedSection:(NSInteger)section {
-    return section == [self numberOfSectionsInTableView:self.tableView] - 1 &&
-           !(section == kExploreSectionTrending && self.trendingRepos.count > 0);
+    return section == kExploreSectionFeed;
 }
 
 - (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section {
@@ -617,7 +629,11 @@ static const NSUInteger kFeedPageSize = 10;
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
 
-    if (indexPath.section == kExploreSectionTrending && self.trendingRepos.count > 0) {
+    if (indexPath.section == kExploreSectionTrending) {
+        if (self.trendingRepos.count == 0) {
+            [self loadTrendingReposIfNeeded];
+            return;
+        }
         GHTrendingRepo *trendingRepo = self.trendingRepos[indexPath.row];
 
         NSMutableDictionary *repoStub = [NSMutableDictionary dictionary];

@@ -13,6 +13,8 @@
 
 + (instancetype)sharedClient;
 
+- (NSArray *)savedWeeklyRepositoriesWithDate:(NSDate **)date;
+
 - (void)trendingRepositoriesSince:(NSString *)since
                        completion:(void (^)(NSArray *repos, NSError *error))completion;
 

@@ -411,6 +411,7 @@ static NSDictionary *GHTranslations(void) {
             @"Повторить загрузку": @"Retry Loading",
 
             @"Популярные репозитории": @"Trending repositories",
+            @"Не удалось загрузить подборку. Нажмите, чтобы повторить.": @"Could not load popular repositories. Tap to retry.",
             @"+%@ за неделю": @"+%@ this week",
             @"Issues скрыты": @"Issues are disabled",
             @"Владелец репозитория отключил раздел Issues — GitHub не отдаёт по нему ни одной issue, поэтому список всегда будет пустым.":

@@ -14,40 +14,71 @@
     return instance;
 }
 
+// A distinct key keeps old search-based fallback results out of the weekly chart.
+static NSString * const GHWeeklySnapshotKey = @"GHWeeklyTrendingPageSnapshot";
+
+- (NSArray *)savedWeeklyRepositoriesWithDate:(NSDate **)date {
+    NSDictionary *snapshot = [[NSUserDefaults standardUserDefaults] dictionaryForKey:GHWeeklySnapshotKey];
+    if (![snapshot[@"repos"] count]) {
+        NSString *path = [[NSBundle mainBundle] pathForResource:@"WeeklyTrending" ofType:@"plist"];
+        if (path) snapshot = [NSDictionary dictionaryWithContentsOfFile:path];
+    }
+    NSMutableArray *repos = [NSMutableArray array];
+    for (NSDictionary *item in snapshot[@"repos"]) {
+        GHTrendingRepo *repo = [[GHTrendingRepo alloc] init];
+        [repo setValuesForKeysWithDictionary:item];
+        [repos addObject:repo];
+    }
+    if (date) *date = snapshot[@"date"];
+    return repos;
+}
+
+- (void)saveWeeklyRepositories:(NSArray *)repos {
+    NSArray *keys = @[@"ownerLogin", @"repoName", @"language", @"repoDescription", @"totalStarsText", @"starsThisWeekText"];
+    NSMutableArray *rows = [NSMutableArray array];
+    for (GHTrendingRepo *repo in repos) {
+        NSMutableDictionary *row = [NSMutableDictionary dictionary];
+        for (NSString *key in keys) [row setValue:[repo valueForKey:key] forKey:key];
+        [rows addObject:row];
+        if (rows.count == 3) break;
+    }
+    [[NSUserDefaults standardUserDefaults] setObject:@{@"date": [NSDate date], @"repos": rows} forKey:GHWeeklySnapshotKey];
+}
+
 - (void)trendingRepositoriesSince:(NSString *)since completion:(void (^)(NSArray *repos, NSError *error))completion {
-    NSString *safeSince = since.length > 0 ? since : @"weekly";
-    NSString *urlString = [NSString stringWithFormat:@"https://github.com/trending?since=%@", safeSince];
-    NSURL *url = [NSURL URLWithString:urlString];
-
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-
-    [request setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 9_3_6 like Mac OS X) AppleWebKit/601.1"
-        forHTTPHeaderField:@"User-Agent"];
-    [request setTimeoutInterval:15.0];
-
-    [NSURLConnection sendAsynchronousRequest:request
-                                        queue:[NSOperationQueue mainQueue]
-                            completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
-        if (connectionError) {
-            if (completion) completion(nil, connectionError);
+    NSString *period = since.length ? since : @"weekly";
+    NSString *url = [NSString stringWithFormat:@"https://github.com/trending?since=%@", period];
+    [self fetchTrendingURL:url completion:^(NSArray *repos, NSError *error) {
+        if (repos.count || ![period isEqualToString:@"weekly"]) {
+            if (repos.count && [period isEqualToString:@"weekly"]) [self saveWeeklyRepositories:repos];
+            if (completion) completion(repos, error);
             return;
         }
+        // GitHub also serves the same ranking with its spoken-language filter explicitly empty.
+        [self fetchTrendingURL:[url stringByAppendingString:@"&spoken_language_code="] completion:^(NSArray *retry, NSError *retryError) {
+            if (retry.count) [self saveWeeklyRepositories:retry];
+            if (completion) completion(retry, retryError);
+        }];
+    }];
+}
 
-        NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-        if (html.length == 0) {
-            if (completion) completion(nil, [NSError errorWithDomain:@"GHTrendingClient" code:1 userInfo:nil]);
-            return;
-        }
-
+- (void)fetchTrendingURL:(NSString *)url completion:(void (^)(NSArray *, NSError *))completion {
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+    [request setValue:@"GitHubLegacy" forHTTPHeaderField:@"User-Agent"];
+    [request setValue:@"text/html" forHTTPHeaderField:@"Accept"];
+    [request setTimeoutInterval:15];
+    [NSURLConnection sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
+        completionHandler:^(NSURLResponse *response, NSData *data, NSError *error) {
+        NSInteger status = [(NSHTTPURLResponse *)response statusCode];
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            NSArray *repos = [self parseTrendingHTML:html];
+            NSArray *repos = nil;
+            if (!error && status == 200 && data.length) {
+                NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+                if (html.length) repos = [self parseTrendingHTML:html];
+            }
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (repos.count > 0) {
-                    if (completion) completion(repos, nil);
-                } else {
-
-                    if (completion) completion(nil, [NSError errorWithDomain:@"GHTrendingClient" code:2 userInfo:nil]);
-                }
+                NSError *failure = error ?: [NSError errorWithDomain:@"GHTrendingClient" code:status userInfo:nil];
+                completion(repos, repos.count ? nil : failure);
             });
         });
     }];
