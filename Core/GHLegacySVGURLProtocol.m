@@ -1,5 +1,6 @@
 #import "GHLegacySVGURLProtocol.h"
 #import <UIKit/UIKit.h>
+#import <float.h>
 #import "GHJSONSerialization.h"
 
 static NSString * const kGHForwardedSVG = @"GHForwardedSVG";
@@ -79,6 +80,106 @@ static const NSUInteger kGHMaxRewrittenSVGBytes = 512 * 1024;
     return request;
 }
 
+// WebKit versions without transform-box can still rotate an SVG path about an
+// explicit point using SVG's own animation timeline.
++ (NSString *)svgWithLegacyPathMotion:(NSString *)source {
+    if ([source rangeOfString:@"transform-box"].location == NSNotFound) return source;
+
+    static NSRegularExpression *styles, *fullTurn, *sway, *animation, *paths, *pathClass, *geometry, *overrides;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        styles = [NSRegularExpression regularExpressionWithPattern:@"<style\\b[^>]*>(.*?)</style\\s*>"
+            options:NSRegularExpressionDotMatchesLineSeparators error:NULL];
+        fullTurn = [NSRegularExpression regularExpressionWithPattern:
+            @"@keyframes\\s+([\\w-]+)\\s*\\{\\s*(?:to|100%)\\s*\\{\\s*transform\\s*:\\s*rotate\\(\\s*([+-]?360)deg\\s*\\)\\s*;?\\s*\\}\\s*\\}"
+            options:0 error:NULL];
+        NSString *offset = @"([+-]?[0-9]+(?:\\.[0-9]+)?)";
+        NSString *swayPattern = [NSString stringWithFormat:
+            @"@keyframes\\s+([\\w-]+)\\s*\\{\\s*0%%\\s*,\\s*100%%\\s*\\{\\s*transform\\s*:\\s*translateY\\(0(?:px)?\\)\\s*rotate\\(0(?:deg)?\\)\\s*;?\\s*\\}\\s*50%%\\s*\\{\\s*transform\\s*:\\s*translateY\\(%@px\\)\\s*rotate\\(%@deg\\)\\s*;?\\s*\\}\\s*\\}", offset, offset];
+        sway = [NSRegularExpression regularExpressionWithPattern:swayPattern options:0 error:NULL];
+        animation = [NSRegularExpression regularExpressionWithPattern:
+            @"\\.([\\w-]+)\\s*\\{\\s*transform-box\\s*:\\s*fill-box\\s*;\\s*transform-origin\\s*:\\s*center\\s*;\\s*animation\\s*:\\s*([\\w-]+)\\s+([0-9]+(?:\\.[0-9]+)?m?s)\\s+(linear|ease-in-out)\\s+infinite(?:\\s+(reverse))?\\s*;?\\s*\\}"
+            options:0 error:NULL];
+        paths = [NSRegularExpression regularExpressionWithPattern:@"<path\\b[^<>]*?/\\s*>" options:0 error:NULL];
+        pathClass = [NSRegularExpression regularExpressionWithPattern:@"\\sclass\\s*=\\s*([\"'])([\\w-]+)\\1" options:0 error:NULL];
+        geometry = [NSRegularExpression regularExpressionWithPattern:@"\\sd\\s*=\\s*([\"'])([MLZ0-9.,+eE\\s-]+)\\1" options:0 error:NULL];
+        overrides = [NSRegularExpression regularExpressionWithPattern:@"\\s(?:style|transform)\\s*=" options:0 error:NULL];
+    });
+    NSMutableDictionary *motions = [NSMutableDictionary dictionary];
+    for (NSTextCheckingResult *style in [styles matchesInString:source options:0 range:NSMakeRange(0, source.length)]) {
+        NSRange css = [style rangeAtIndex:1];
+        NSMutableDictionary *turnAngles = [NSMutableDictionary dictionary];
+        NSMutableDictionary *swayValues = [NSMutableDictionary dictionary];
+        for (NSTextCheckingResult *match in [fullTurn matchesInString:source options:0 range:css]) {
+            turnAngles[[source substringWithRange:[match rangeAtIndex:1]]] = [source substringWithRange:[match rangeAtIndex:2]];
+        }
+        for (NSTextCheckingResult *match in [sway matchesInString:source options:0 range:css]) {
+            swayValues[[source substringWithRange:[match rangeAtIndex:1]]] = @[[source substringWithRange:[match rangeAtIndex:2]],
+                [source substringWithRange:[match rangeAtIndex:3]]];
+        }
+        for (NSTextCheckingResult *match in [animation matchesInString:source options:0 range:css]) {
+            NSString *className = [source substringWithRange:[match rangeAtIndex:1]];
+            NSString *name = [source substringWithRange:[match rangeAtIndex:2]];
+            NSString *duration = [source substringWithRange:[match rangeAtIndex:3]];
+            if (duration.doubleValue <= 0) continue;
+            BOOL reverse = [match rangeAtIndex:5].location != NSNotFound;
+            NSString *easing = [source substringWithRange:[match rangeAtIndex:4]];
+            if ([easing isEqualToString:@"linear"] && turnAngles[name]) {
+                NSInteger degrees = [turnAngles[name] integerValue] * (reverse ? -1 : 1);
+                motions[className] = @{@"duration": duration, @"rotation": @(degrees)};
+            } else if ([easing isEqualToString:@"ease-in-out"] && swayValues[name]) {
+                motions[className] = @{@"duration": duration, @"sway": swayValues[name]};
+            }
+        }
+    }
+    if (!motions.count) return source;
+
+    NSMutableString *result = nil;
+    NSArray *tags = [paths matchesInString:source options:0 range:NSMakeRange(0, source.length)];
+    for (NSTextCheckingResult *tag in [tags reverseObjectEnumerator]) {
+        NSTextCheckingResult *classMatch = [pathClass firstMatchInString:source options:0 range:tag.range];
+        if (!classMatch) continue;
+        NSDictionary *motion = motions[[source substringWithRange:[classMatch rangeAtIndex:2]]];
+        if (!motion || [overrides firstMatchInString:source options:0 range:tag.range]) continue;
+        NSTextCheckingResult *d = [geometry firstMatchInString:source options:0 range:tag.range];
+        if (!d) continue;
+
+        NSScanner *points = [NSScanner scannerWithString:[source substringWithRange:[d rangeAtIndex:2]]];
+        points.charactersToBeSkipped = [NSCharacterSet characterSetWithCharactersInString:@"MLZ, \t\r\n"];
+        double x, y, left = DBL_MAX, right = -DBL_MAX, top = DBL_MAX, bottom = -DBL_MAX;
+        while ([points scanDouble:&x] && [points scanDouble:&y]) {
+            left = MIN(left, x);
+            right = MAX(right, x);
+            top = MIN(top, y);
+            bottom = MAX(bottom, y);
+        }
+        if (!points.isAtEnd || left >= right || top >= bottom) continue;
+
+        NSString *center = [NSString stringWithFormat:@"%.4f %.4f", (left + right) / 2, (top + bottom) / 2];
+        NSString *duration = motion[@"duration"];
+        NSString *opening = [source substringWithRange:tag.range];
+        NSUInteger slash = [opening rangeOfString:@"/" options:NSBackwardsSearch].location;
+        opening = [[opening substringToIndex:slash] stringByAppendingString:@" style=\"animation:none!important;-webkit-animation:none!important\">"];
+        NSNumber *rotation = motion[@"rotation"];
+        NSString *replacement;
+        if (rotation) {
+            replacement = [NSString stringWithFormat:
+                @"%@<animateTransform attributeName=\"transform\" attributeType=\"XML\" type=\"rotate\" from=\"0 %@\" to=\"%@ %@\" dur=\"%@\" repeatCount=\"indefinite\"/></path>",
+                opening, center, rotation, center, duration];
+        } else {
+            NSArray *swayMotion = motion[@"sway"];
+            NSString *timing = [NSString stringWithFormat:@"dur=\"%@\" repeatCount=\"indefinite\" calcMode=\"spline\" keyTimes=\"0;0.5;1\" keySplines=\"0.42 0 0.58 1;0.42 0 0.58 1\"", duration];
+            replacement = [NSString stringWithFormat:
+                @"<g><animateTransform attributeName=\"transform\" attributeType=\"XML\" type=\"translate\" values=\"0 0;0 %@;0 0\" %@/>"
+                 "%@<animateTransform attributeName=\"transform\" attributeType=\"XML\" type=\"rotate\" values=\"0 %@;%@ %@;0 %@\" %@/></path></g>",
+                swayMotion[0], timing, opening, center, swayMotion[1], center, center, timing];
+        }
+        if (!result) result = [source mutableCopy];
+        [result replaceCharactersInRange:tag.range withString:replacement];
+    }
+    return result ?: source;
+}
+
 + (NSData *)svgWithLegacyImageReferences:(NSData *)data {
     NSString *source = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
     if (source.length == 0 || [source rangeOfString:@"<svg"].location == NSNotFound) return data;
@@ -101,12 +202,13 @@ static const NSUInteger kGHMaxRewrittenSVGBytes = 512 * 1024;
         if (!svg) svg = [source mutableCopy];
         [svg insertString:@"xlink:" atIndex:match.range.location + attribute.location + 1];
     }
-    if (!svg) return data;
-    if ([svg rangeOfString:@"xmlns:xlink"].location == NSNotFound) {
+    if (svg && [svg rangeOfString:@"xmlns:xlink"].location == NSNotFound) {
         NSUInteger root = NSMaxRange([svg rangeOfString:@"<svg"]);
         [svg insertString:@" xmlns:xlink=\"http://www.w3.org/1999/xlink\"" atIndex:root];
     }
-    return [svg dataUsingEncoding:NSUTF8StringEncoding] ?: data;
+    NSString *updated = svg ?: source;
+    if ([[UIDevice currentDevice].systemVersion floatValue] < 11) updated = [self svgWithLegacyPathMotion:updated];
+    return updated == source ? data : ([updated dataUsingEncoding:NSUTF8StringEncoding] ?: data);
 }
 
 - (void)startLoading {
