@@ -628,7 +628,11 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    GHStyleLegacyListRow(cell);
+    if ([self isRecentReposSection:indexPath.section] || (![self isShowingHistory] && self.resultsScope == GHSearchScopeRepositories)) {
+        GHStyleLegacyRepositoryRow(cell);
+    } else {
+        GHStyleLegacyListRow(cell);
+    }
 }
 
 - (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath {

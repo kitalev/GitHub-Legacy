@@ -65,7 +65,7 @@ static const CGFloat kCommitMetaHeight = 20;
         self.authorLabel = [self labelWithFont:[UIFont systemFontOfSize:14]];
         self.dateLabel = [self labelWithFont:[UIFont systemFontOfSize:14]];
         self.dateLabel.textAlignment = NSTextAlignmentRight;
-        self.shaLabel = [self labelWithFont:[UIFont fontWithName:@"Courier" size:14] ?: [UIFont systemFontOfSize:13]];
+        self.shaLabel = [self labelWithFont:[UIFont systemFontOfSize:13]];
         self.shaLabel.textAlignment = NSTextAlignmentRight;
         self.statusView = [[UIImageView alloc] init];
         [self.contentView addSubview:self.statusView];

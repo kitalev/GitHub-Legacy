@@ -194,7 +194,7 @@ static NSDictionary *GHUpdateAsset(NSDictionary *release, NSBundle *bundle) {
     NSString *action = GHL(@"Открыть релиз");
     if (self.offeredAsset) {
         message = [message stringByAppendingFormat:@"\n\n%@", GHL(@"Приложение скачает пакет и откроет установщик.")];
-        action = GHL(@"Скачать и открыть установщик");
+        action = GHL(@"Скачать");
     }
     self.offer = [[UIAlertView alloc] initWithTitle:GHL(@"Доступно обновление") message:message delegate:self
                                 cancelButtonTitle:GHL(@"Позже") otherButtonTitles:action, nil];

@@ -86,7 +86,7 @@ GitHubLegacy_FILES = Core/GHLegacyRuntime.m Core/GHLegacyDyldGlue.m Core/GHLegac
 	Core/GHAppUpdater.m \
 	Controllers/DownloadHistoryViewController.m \
 	Controllers/SettingsViewController.m \
-	Core/GHAvatarLoader.m Core/GHDiskCache.m Core/GHTwemojiURLProtocol.m Core/GHListPager.m Core/GHEmojiShortcodes.m \
+	Core/GHAvatarLoader.m Core/GHDiskCache.m Core/GHTwemojiURLProtocol.m Core/GHLegacySVGURLProtocol.m Core/GHListPager.m Core/GHEmojiShortcodes.m \
 	Core/GHThemeManager.m \
 	Core/GHIconRenderer.m \
 	Core/GHCompat.m \

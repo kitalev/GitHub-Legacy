@@ -600,7 +600,7 @@ static const NSInteger kSortActionSheetTag = 2;
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (self.forks.count > 0) GHStyleLegacyListRow(cell);
+    if (self.forks.count > 0) GHStyleLegacyRepositoryRow(cell);
     if (self.forks.count == 0 || indexPath.row != (NSInteger)self.forks.count - 1) return;
     [self loadMoreForksIfNeeded];
 }

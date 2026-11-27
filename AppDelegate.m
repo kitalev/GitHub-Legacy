@@ -13,6 +13,7 @@
 #import "GHAuthManager.h"
 #import "NewIssueViewController.h"
 #import "GHTwemojiURLProtocol.h"
+#import "GHLegacySVGURLProtocol.h"
 #import "NotificationsViewController.h"
 #import "GHEmojiShortcodes.h"
 #import "GHSidebarViewController.h"
@@ -40,6 +41,7 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     [GHTwemojiURLProtocol registerIfNeeded];
+    [GHLegacySVGURLProtocol registerIfNeeded];
     GHEmojiShortcodesRefresh();
 
     self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];

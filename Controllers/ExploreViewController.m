@@ -588,7 +588,8 @@ static const NSUInteger kFeedPageSize = 10;
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    GHStyleLegacyListRow(cell);
+    if ([self isFeedSection:indexPath.section]) GHStyleLegacyListRow(cell);
+    else GHStyleLegacyRepositoryRow(cell);
     if (![self isFeedSection:indexPath.section]) return;
     if (self.feedEntries.count == 0 || indexPath.row != (NSInteger)self.feedEntries.count - 1) return;
     [self loadMoreFeedIfNeeded];

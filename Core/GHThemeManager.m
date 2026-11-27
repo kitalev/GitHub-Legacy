@@ -1286,6 +1286,7 @@ void GHApplyEngravedText(UILabel *label, BOOL heading) {
 
 @interface GHLegacyListRowBackground : UIView
 @property (nonatomic, strong) CAGradientLayer *plate;
+@property (nonatomic, assign) CGFloat verticalInset;
 @end
 
 @implementation GHLegacyListRowBackground
@@ -1309,13 +1310,13 @@ void GHApplyEngravedText(UILabel *label, BOOL heading) {
     [super layoutSubviews];
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    self.plate.frame = CGRectInset(self.bounds, 7, 1.5);
+    self.plate.frame = CGRectInset(self.bounds, 7, self.verticalInset);
     [CATransaction commit];
 }
 
 @end
 
-void GHStyleLegacyListRow(UITableViewCell *cell) {
+static void GHStyleLegacyListRowWithInset(UITableViewCell *cell, CGFloat verticalInset) {
     GHLegacyListRowBackground *background = [cell.backgroundView isKindOfClass:[GHLegacyListRowBackground class]]
         ? (GHLegacyListRowBackground *)cell.backgroundView : nil;
     if (!GHUsesLegacyLook()) {
@@ -1325,6 +1326,10 @@ void GHStyleLegacyListRow(UITableViewCell *cell) {
     if (!background) {
         background = [[GHLegacyListRowBackground alloc] init];
         cell.backgroundView = background;
+    }
+    if (background.verticalInset != verticalInset) {
+        background.verticalInset = verticalInset;
+        [background setNeedsLayout];
     }
     BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
     UIColor *top = dark ? [UIColor colorWithWhite:0.25 alpha:1] : [UIColor whiteColor];
@@ -1336,6 +1341,14 @@ void GHStyleLegacyListRow(UITableViewCell *cell) {
     background.plate.borderColor = border.CGColor;
     cell.backgroundColor = [UIColor clearColor];
     cell.contentView.backgroundColor = [UIColor clearColor];
+}
+
+void GHStyleLegacyListRow(UITableViewCell *cell) {
+    GHStyleLegacyListRowWithInset(cell, 1.5);
+}
+
+void GHStyleLegacyRepositoryRow(UITableViewCell *cell) {
+    GHStyleLegacyListRowWithInset(cell, 4.5);
 }
 
 void GHStyleLegacyCard(UIView *card) {

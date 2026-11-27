@@ -243,7 +243,7 @@
 #pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    GHStyleLegacyListRow(cell);
+    GHStyleLegacyRepositoryRow(cell);
     [self.pager loadMoreIfNeededForRow:indexPath.row ofCount:self.repos.count];
 }
 

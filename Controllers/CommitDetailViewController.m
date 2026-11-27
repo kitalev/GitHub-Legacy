@@ -339,7 +339,7 @@
          "while(n){top+=n.offsetTop;n=n.offsetParent;}"
          "var sec=h.parentNode;"
          "var nameEl=h.getElementsByClassName('file-name')[0];"
-         "var name='';"
+         "var name='';if(nameEl){nameEl=nameEl.getElementsByClassName('file-basename')[0]||nameEl;}"
          "if(nameEl){"
          "for(var c=0;c<nameEl.childNodes.length;c++){"
          "var node=nameEl.childNodes[c];"
@@ -1082,7 +1082,7 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
                              "<div class=\"file-header\" ontouchstart=\"fileTouchStart(event)\" ontouchend=\"fileTouchEnd(event,%ld)\">"
                              "<span class=\"toggle-icon\" id=\"toggle-%ld\" style=\"-webkit-transform:rotate(-45deg);transform:rotate(-45deg);\"></span>"
                              "<div class=\"file-stats\"><span class=\"stat-add\">+%@</span> <span class=\"stat-del\">−%@</span></div>"
-                             "<div class=\"file-name\">%@<span class=\"file-status\"><i class=\"st-dot %@\"></i>%@</span></div>"
+                             "<div class=\"file-name\"><span class=\"file-basename\">%@</span><span class=\"file-status\"><i class=\"st-dot %@\"></i>%@</span></div>"
                              "</div>",
                              (long)fileIndex, (long)fileIndex,
                              [self groupedNumber:additions], [self groupedNumber:deletions],
@@ -1157,7 +1157,7 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
         ".author-verb{color:#666;}"
         ".author-date{float:right;color:#666;margin-left:8px;}"
         ".commit-title{font-size:17px;font-weight:bold;margin-top:10px;word-wrap:break-word;}"
-        ".commit-body{white-space:pre-wrap;word-wrap:break-word;font-family:Menlo,'Courier New',monospace;font-size:13px;line-height:1.5;margin:6px 0 0 0;}"
+        ".commit-body{white-space:pre-wrap;word-wrap:break-word;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.45;margin:6px 0 0 0;}"
         ".gap{height:10px;background:#f0f1f3;border-top:1px solid #ddd;border-bottom:1px solid #ddd;}"
         ".summary{padding:12px 16px;}"
         ".summary-title{font-size:17px;font-weight:bold;}"
@@ -1184,7 +1184,8 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
         ".toggle-icon{position:absolute;left:13px;top:12px;width:7px;height:7px;border-right:2px solid #6a737d;border-bottom:2px solid #6a737d;"
         "-webkit-transform:rotate(45deg);transform:rotate(45deg);"
         "-webkit-transition:-webkit-transform 0.25s ease;transition:transform 0.25s ease;}"
-        ".file-name{font-family:Menlo,'Courier New',monospace;font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:96px;}"
+        ".file-name{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:96px;}"
+        ".file-basename{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}"
         ".file-status{display:block;font-family:-apple-system,Helvetica;font-weight:normal;font-size:12px;line-height:16px;color:#666;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}"
         ".st-dot{display:inline-block;width:7px;height:7px;-webkit-border-radius:4px;border-radius:4px;margin-right:5px;vertical-align:middle;background:#bf8700;}"
         ".st-dot.st-add{background:#1a7f37;}"

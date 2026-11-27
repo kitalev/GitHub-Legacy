@@ -62,6 +62,7 @@ UIColor *GHLegacyGroupBackgroundColor(void);
 void GHApplyEngravedText(UILabel *label, BOOL heading);
 void GHStyleLegacyCard(UIView *card);
 void GHStyleLegacyListRow(UITableViewCell *cell);
+void GHStyleLegacyRepositoryRow(UITableViewCell *cell);
 void GHStyleLegacyIdentityCard(UIView *card, CAGradientLayer *plate);
 CGFloat GHLegacyGroupedInset(CGFloat width);
 // Engraves every label and button title inside `view` (skipping bordered cards), darkening

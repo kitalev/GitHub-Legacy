@@ -165,7 +165,8 @@ static UIImage *GHProfileLockIcon(UIColor *color, CGFloat size) {
     self.descriptionLabel.textColor = secondary;
     self.descriptionLabel.hidden = description.length == 0;
 
-    self.starView.image = [GHIconRenderer starIconWithColor:secondary size:kRepoIconSize filled:NO];
+    UIColor *gold = [UIColor colorWithRed:1.0 green:0.72 blue:0.0 alpha:1.0];
+    self.starView.image = [GHIconRenderer starIconWithColor:gold size:kRepoIconSize filled:YES];
     self.starCountLabel.text = [GHProfileRepoCell formattedCount:stars];
     self.starCountLabel.textColor = secondary;
 
@@ -365,7 +366,7 @@ static UIImage *GHProfileLockIcon(UIColor *color, CGFloat size) {
 #pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (self.repos.count > 0) GHStyleLegacyListRow(cell);
+    if (self.repos.count > 0) GHStyleLegacyRepositoryRow(cell);
     [self.pager loadMoreIfNeededForRow:indexPath.row ofCount:self.repos.count];
 }
 
