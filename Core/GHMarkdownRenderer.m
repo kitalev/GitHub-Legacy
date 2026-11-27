@@ -1279,7 +1279,35 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     }];
 }
 
+// Older WebKit renders SVG outlines but can omit the raster images embedded in them.
++ (NSString *)profileHTMLWithRasterizedSVGImages:(NSString *)html baseURL:(NSURL *)baseURL {
+    return [self replaceMatchesInString:html
+        pattern:@"(\\s(?:src|data-gh-picture-light|data-gh-picture-dark)=\")([^\"]+)(\")"
+        options:NSRegularExpressionCaseInsensitive transform:^NSString *(NSArray *groups) {
+        NSString *value = [groups[1] stringByReplacingOccurrencesOfString:@"&amp;" withString:@"&"];
+        NSURL *url = [[NSURL URLWithString:value relativeToURL:baseURL] absoluteURL];
+        if ([url.scheme isEqualToString:@"https"] && [url.host isEqualToString:@"raw.githubusercontent.com"] &&
+            [url.path.pathExtension.lowercaseString isEqualToString:@"svg"]) {
+            NSString *proxy = [self proxiedImageURLStringForURLString:url.absoluteString];
+            if (proxy.length > 0) {
+                value = [self escapeHTMLAttribute:[proxy stringByAppendingString:@"&output=png"]];
+                return [NSString stringWithFormat:@"%@%@%@", groups[0], value, groups[2]];
+            }
+        }
+        return [groups componentsJoinedByString:@""];
+    }];
+}
+
++ (NSString *)htmlDocumentForProfileReadmeBody:(NSString *)bodyHTML baseURL:(NSURL *)baseURL pixelWidth:(CGFloat)pixelWidth {
+    return [self htmlDocumentWrappingBody:bodyHTML pixelWidth:pixelWidth profileBaseURL:baseURL];
+}
+
 + (NSString *)htmlDocumentWrappingBody:(NSString *)bodyHTML pixelWidth:(CGFloat)pixelWidth {
+    return [self htmlDocumentWrappingBody:bodyHTML pixelWidth:pixelWidth profileBaseURL:nil];
+}
+
++ (NSString *)htmlDocumentWrappingBody:(NSString *)bodyHTML pixelWidth:(CGFloat)pixelWidth profileBaseURL:(NSURL *)profileBaseURL {
+
     NSString *viewportWidth = (pixelWidth > 0)
         ? [NSString stringWithFormat:@"%.0f", pixelWidth]
         : @"device-width";
@@ -1399,6 +1427,9 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
 
     BOOL isDark = [GHThemeManager sharedManager].darkModeEnabled;
     bodyHTML = [self htmlBySelectingPictureSources:bodyHTML ?: @"" dark:isDark];
+    if (profileBaseURL && [[UIDevice currentDevice].systemVersion floatValue] < 12) {
+        bodyHTML = [self profileHTMLWithRasterizedSVGImages:bodyHTML baseURL:profileBaseURL];
+    }
 
     NSString *initialThemeJS = [self themeToggleScriptForDarkModeEnabled:isDark];
 

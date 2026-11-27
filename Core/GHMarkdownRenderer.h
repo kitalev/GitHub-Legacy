@@ -39,6 +39,7 @@
 + (NSString *)downscaleRemoteImagesInHTML:(NSString *)html;
 
 + (NSString *)htmlDocumentWrappingBody:(NSString *)bodyHTML pixelWidth:(CGFloat)pixelWidth;
++ (NSString *)htmlDocumentForProfileReadmeBody:(NSString *)bodyHTML baseURL:(NSURL *)baseURL pixelWidth:(CGFloat)pixelWidth;
 
 + (NSString *)autoCloseUnclosedTagsInHTML:(NSString *)html;
 
