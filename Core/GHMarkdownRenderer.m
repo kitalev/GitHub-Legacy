@@ -1227,6 +1227,58 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     return [NSString stringWithFormat:@"https://wsrv.nl/?w=640&we&url=%@", encodedTarget];
 }
 
++ (NSString *)attribute:(NSString *)name inTag:(NSString *)tag {
+    NSString *pattern = [NSString stringWithFormat:@"\\s%@\\s*=\\s*([\"'])(.*?)\\1", name];
+    NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:pattern
+        options:NSRegularExpressionCaseInsensitive error:NULL];
+    NSTextCheckingResult *match = [regex firstMatchInString:tag options:0 range:NSMakeRange(0, tag.length)];
+    return match ? [tag substringWithRange:[match rangeAtIndex:2]] : nil;
+}
+
++ (NSString *)htmlBySelectingPictureSources:(NSString *)html dark:(BOOL)dark {
+    if ([html rangeOfString:@"<picture" options:NSCaseInsensitiveSearch].location == NSNotFound) return html;
+    return [self replaceMatchesInString:html pattern:@"<picture\\b[^>]*>(.*?)</picture\\s*>"
+        options:NSRegularExpressionCaseInsensitive | NSRegularExpressionDotMatchesLineSeparators transform:^NSString *(NSArray *groups) {
+        NSString *content = groups[0];
+        NSRegularExpression *tags = [NSRegularExpression regularExpressionWithPattern:@"<(source|img)\\b[^>]*>"
+            options:NSRegularExpressionCaseInsensitive error:NULL];
+        NSString *image = nil;
+        NSString *lightSource = nil;
+        NSString *darkSource = nil;
+        for (NSTextCheckingResult *match in [tags matchesInString:content options:0 range:NSMakeRange(0, content.length)]) {
+            NSString *tag = [content substringWithRange:match.range];
+            if ([[content substringWithRange:[match rangeAtIndex:1]] caseInsensitiveCompare:@"img"] == NSOrderedSame) {
+                image = tag;
+                break;
+            }
+            NSString *media = [[self attribute:@"media" inTag:tag].lowercaseString
+                stringByReplacingOccurrencesOfString:@" " withString:@""];
+            NSString *srcset = [self attribute:@"srcset" inTag:tag];
+            if (!media.length || !srcset.length) continue;
+            NSCharacterSet *whitespace = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+            NSString *candidate = [[[srcset componentsSeparatedByString:@","] firstObject] stringByTrimmingCharactersInSet:whitespace];
+            NSString *url = [[candidate componentsSeparatedByCharactersInSet:whitespace] firstObject];
+            if (!url.length || [url hasPrefix:@"data:"]) continue;
+            if ([media rangeOfString:@"prefers-color-scheme:dark"].location != NSNotFound && !darkSource) darkSource = url;
+            if ([media rangeOfString:@"prefers-color-scheme:light"].location != NSNotFound && !lightSource) lightSource = url;
+        }
+        if (!image || (!darkSource && !lightSource)) return [NSString stringWithFormat:@"<picture>%@</picture>", content];
+        NSString *fallback = [self attribute:@"src" inTag:image];
+        NSString *lightURL = lightSource ?: fallback;
+        NSString *darkURL = darkSource ?: fallback;
+        if (!lightURL.length || !darkURL.length) return image;
+        // The values originated in HTML attributes. Preserve existing entities and escape either quote style.
+        lightURL = [lightURL stringByReplacingOccurrencesOfString:@"\"" withString:@"&quot;"];
+        darkURL = [darkURL stringByReplacingOccurrencesOfString:@"\"" withString:@"&quot;"];
+        NSString *attributes = [NSString stringWithFormat:@" src=\"%@\" data-gh-picture-light=\"%@\" data-gh-picture-dark=\"%@\"",
+            dark ? darkURL : lightURL, lightURL, darkURL];
+        NSRegularExpression *imageSources = [NSRegularExpression regularExpressionWithPattern:@"\\s(?:src|srcset)\\s*=\\s*([\"'])(.*?)\\1"
+            options:NSRegularExpressionCaseInsensitive error:NULL];
+        image = [imageSources stringByReplacingMatchesInString:image options:0 range:NSMakeRange(0, image.length) withTemplate:@""];
+        return [image stringByReplacingCharactersInRange:NSMakeRange(4, 0) withString:attributes];
+    }];
+}
+
 + (NSString *)htmlDocumentWrappingBody:(NSString *)bodyHTML pixelWidth:(CGFloat)pixelWidth {
     NSString *viewportWidth = (pixelWidth > 0)
         ? [NSString stringWithFormat:@"%.0f", pixelWidth]
@@ -1346,6 +1398,7 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
         ".pr-branches{color:#a0a0a0;background:#1c1c1c;border-color:#2a2a2a;}";
 
     BOOL isDark = [GHThemeManager sharedManager].darkModeEnabled;
+    bodyHTML = [self htmlBySelectingPictureSources:bodyHTML ?: @"" dark:isDark];
 
     NSString *initialThemeJS = [self themeToggleScriptForDarkModeEnabled:isDark];
 
@@ -1384,11 +1437,11 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
         @"<!DOCTYPE html><html class=\"%@\"><head>"
         "<meta name=\"viewport\" content=\"width=%@, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\"/>"
         "<style id=\"gh-base-style\">%@</style>"
-        "<style id=\"gh-dark-style\">%@</style>"
+        "<style id=\"gh-dark-style\" media=\"%@\">%@</style>"
         "<style id=\"gh-legacy-style\">%@</style>"
         "<script>%@</script>"
         "</head><body><div id=\"readme-root\">%@</div></body></html>",
-        GHUsesLegacyLook() ? @"gh-legacy" : @"", viewportWidth, css, darkCss, [self legacyChromeCSS], js, bodyHTML ?: @""];
+        GHUsesLegacyLook() ? @"gh-legacy" : @"", viewportWidth, css, isDark ? @"all" : @"print", darkCss, [self legacyChromeCSS], js, bodyHTML ?: @""];
 }
 
 // iOS 3-6: state pills, labels and buttons get the lit top half and rim of native controls.
@@ -1409,10 +1462,14 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
 + (NSString *)themeToggleScriptForDarkModeEnabled:(BOOL)darkModeEnabled {
     return [NSString stringWithFormat:
         @"(function(){var s=document.getElementById('gh-dark-style');"
-        "if(s){s.setAttribute('media','%@');s.disabled=%@;if(s.sheet){s.sheet.disabled=%@;}}})();",
+        "if(s){s.setAttribute('media','%@');s.disabled=%@;if(s.sheet){s.sheet.disabled=%@;}}"
+        "var images=document.getElementsByTagName('img');for(var i=0;i<images.length;i++){"
+        "var url=images[i].getAttribute('data-gh-picture-%@');"
+        "if(url&&images[i].getAttribute('src')!==url)images[i].setAttribute('src',url);}})();",
         darkModeEnabled ? @"all" : @"print",
         darkModeEnabled ? @"false" : @"true",
-        darkModeEnabled ? @"false" : @"true"];
+        darkModeEnabled ? @"false" : @"true",
+        darkModeEnabled ? @"dark" : @"light"];
 }
 
 + (NSString *)legacyEmojiScript {

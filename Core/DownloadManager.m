@@ -17,6 +17,7 @@ NSString *GHFormattedDownloadSize(long long bytes) {
 @interface GHDownloadContext : NSObject
 @property (nonatomic, strong) NSFileHandle *file;
 @property (nonatomic, assign) long long expectedLength;
+@property (nonatomic, assign) long long expectedSize;
 @property (nonatomic, assign) long long receivedLength;
 @property (nonatomic, copy) NSString *temporaryPath;
 @property (nonatomic, copy) NSString *fileName;
@@ -143,6 +144,11 @@ static NSError *GHDownloadError(NSInteger code, NSString *message) {
 
 - (void)downloadFileAtURL:(NSURL *)url fileName:(NSString *)fileName
                 progress:(GHProgressBlock)progressBlock completion:(GHDownloadCompletionBlock)completionBlock {
+    [self downloadFileAtURL:url fileName:fileName expectedSize:0 progress:progressBlock completion:completionBlock];
+}
+
+- (void)downloadFileAtURL:(NSURL *)url fileName:(NSString *)fileName expectedSize:(long long)expectedSize
+                progress:(GHProgressBlock)progressBlock completion:(GHDownloadCompletionBlock)completionBlock {
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
     [request setValue:@"GitHubLegacy-iOS6" forHTTPHeaderField:@"User-Agent"];
     request.timeoutInterval = 60.0;
@@ -171,6 +177,7 @@ static NSError *GHDownloadError(NSInteger code, NSString *message) {
     ctx.temporaryPath = temporaryPath;
     ctx.fileName = name;
     ctx.progressBlock = progressBlock;
+    ctx.expectedSize = expectedSize;
     ctx.completionBlock = completionBlock;
     self.contexts[[self keyForConnection:connection]] = ctx;
 
@@ -197,7 +204,7 @@ static NSError *GHDownloadError(NSInteger code, NSString *message) {
             return;
         }
     }
-    ctx.expectedLength = response.expectedContentLength;
+    ctx.expectedLength = response.expectedContentLength > 0 ? response.expectedContentLength : ctx.expectedSize;
     ctx.receivedLength = 0;
     @try {
         [ctx.file truncateFileAtOffset:0];

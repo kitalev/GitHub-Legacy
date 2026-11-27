@@ -5,13 +5,12 @@
 #import "GHCompat.h"
 #import "GHLocalization.h"
 #import "ReleaseDetailViewController.h"
+#import "GHThemeManager.h"
+#import <QuartzCore/QuartzCore.h>
 
 static NSString * const kGHAutomaticUpdates = @"GHAutomaticUpdateChecks";
-static NSString * const kGHLastUpdateCheck = @"GHLastUpdateCheck";
-static NSString * const kGHLastCheckedAppVersion = @"GHLastCheckedAppVersion";
 static NSString * const kGHUpdateOwner = @"kitalev";
 static NSString * const kGHUpdateRepo = @"GitHub-Legacy";
-static const NSTimeInterval kGHUpdateCheckInterval = 24 * 60 * 60;
 
 static NSString *GHUpdateString(id value) {
     return [value isKindOfClass:[NSString class]] ? value : @"";
@@ -82,10 +81,11 @@ static NSDictionary *GHUpdateAsset(NSDictionary *release, NSBundle *bundle) {
 @interface GHAppUpdater () <UIAlertViewDelegate>
 @property (nonatomic, assign) BOOL checking;
 @property (nonatomic, assign) BOOL downloading;
-@property (nonatomic, assign) NSTimeInterval lastAttempt;
+@property (nonatomic, assign) BOOL didStartAutomaticCheck;
 @property (nonatomic, copy) void (^manualCompletion)(void);
 @property (nonatomic, strong) UIAlertView *offer;
-@property (nonatomic, strong) UIAlertView *downloadAlert;
+@property (nonatomic, strong) UIView *downloadOverlay;
+@property (nonatomic, strong) UIProgressView *downloadProgress;
 @property (nonatomic, strong) NSDictionary *offeredRelease;
 @property (nonatomic, strong) NSDictionary *offeredAsset;
 @property (nonatomic, copy) NSDictionary *pendingRelease;
@@ -129,13 +129,8 @@ static NSDictionary *GHUpdateAsset(NSDictionary *release, NSBundle *bundle) {
         [self presentRelease:self.pendingRelease];
         return;
     }
-    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSTimeInterval lastCheck = [defaults doubleForKey:kGHLastUpdateCheck];
-    NSString *lastVersion = [defaults stringForKey:kGHLastCheckedAppVersion];
-    if ([lastVersion isEqualToString:GHInstalledAppVersion()] &&
-        lastCheck > 0 && now >= lastCheck && now - lastCheck < kGHUpdateCheckInterval) return;
-    if (self.lastAttempt > 0 && now >= self.lastAttempt && now - self.lastAttempt < 300) return;
+    if (self.didStartAutomaticCheck) return;
+    self.didStartAutomaticCheck = YES;
     [self checkForUpdates];
 }
 
@@ -155,8 +150,7 @@ static NSDictionary *GHUpdateAsset(NSDictionary *release, NSBundle *bundle) {
 - (void)checkForUpdates {
     if (self.checking) return;
     self.checking = YES;
-    self.lastAttempt = [NSDate timeIntervalSinceReferenceDate];
-    [[GHAPIClient sharedClient] latestReleaseForOwner:kGHUpdateOwner repo:kGHUpdateRepo completion:^(id object, NSError *error) {
+    [[GHAPIClient sharedClient] latestReleaseForUpdateCheckForOwner:kGHUpdateOwner repo:kGHUpdateRepo completion:^(id object, NSError *error) {
         self.checking = NO;
         void (^completion)(void) = self.manualCompletion;
         self.manualCompletion = nil;
@@ -172,9 +166,6 @@ static NSDictionary *GHUpdateAsset(NSDictionary *release, NSBundle *bundle) {
             return;
         }
 
-        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-        [defaults setObject:GHInstalledAppVersion() forKey:kGHLastCheckedAppVersion];
-        [defaults setDouble:[NSDate timeIntervalSinceReferenceDate] forKey:kGHLastUpdateCheck];
         if (!GHUpdateVersionIsNewer(latest, current)) {
             self.pendingRelease = nil;
             if (manual) [self showMessage:GHL(@"Установлена последняя версия.")];
@@ -229,19 +220,65 @@ static NSDictionary *GHUpdateAsset(NSDictionary *release, NSBundle *bundle) {
     [[self navigationController] pushViewController:detail animated:YES];
 }
 
+- (void)showDownloadProgressForFile:(NSString *)name {
+    UIWindow *window = ((AppDelegate *)[UIApplication sharedApplication].delegate).window;
+    UIView *host = window.rootViewController.view ?: window;
+    if (!host) return;
+    UIView *overlay = [[UIView alloc] initWithFrame:host.bounds];
+    overlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    overlay.backgroundColor = [UIColor colorWithWhite:0 alpha:0.42];
+    CGFloat width = MIN(286, CGRectGetWidth(overlay.bounds) - 32);
+    UIView *panel = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 112)];
+    panel.center = CGPointMake(CGRectGetMidX(overlay.bounds), CGRectGetMidY(overlay.bounds));
+    panel.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
+        UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    if (GHUsesLegacyLook()) GHStyleLegacyCard(panel);
+    else {
+        panel.layer.cornerRadius = 12;
+        panel.backgroundColor = GHCellBackgroundColor();
+    }
+    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(12, 12, width - 24, 24)];
+    title.backgroundColor = [UIColor clearColor];
+    title.textColor = GHPrimaryTextColor();
+    title.textAlignment = NSTextAlignmentCenter;
+    title.font = [UIFont boldSystemFontOfSize:16];
+    title.adjustsFontSizeToFitWidth = YES;
+    title.text = GHL(@"Загрузка обновления…");
+    [panel addSubview:title];
+
+    UILabel *detail = [[UILabel alloc] initWithFrame:CGRectMake(12, 42, width - 24, 20)];
+    detail.backgroundColor = [UIColor clearColor];
+    detail.textColor = GHSecondaryTextColor();
+    detail.textAlignment = NSTextAlignmentCenter;
+    detail.font = [UIFont systemFontOfSize:13];
+    detail.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    detail.text = name;
+    [panel addSubview:detail];
+
+    UIProgressView *progress = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
+    progress.frame = CGRectMake(20, 80, width - 40, MAX(3, CGRectGetHeight(progress.frame)));
+    progress.accessibilityLabel = title.text;
+    [panel addSubview:progress];
+    [overlay addSubview:panel];
+    [host addSubview:overlay];
+    self.downloadOverlay = overlay;
+    self.downloadProgress = progress;
+}
+
 - (void)downloadAsset:(NSDictionary *)asset {
     self.downloading = YES;
-    self.downloadAlert = [[UIAlertView alloc] initWithTitle:GHL(@"Загрузка обновления…")
-        message:GHUpdateString(asset[@"name"]) delegate:nil cancelButtonTitle:nil otherButtonTitles:nil];
-    [self.downloadAlert show];
+    NSString *name = GHUpdateString(asset[@"name"]);
+    [self showDownloadProgressForFile:name];
     NSURL *url = [NSURL URLWithString:GHUpdateString(asset[@"browser_download_url"])];
-    [[DownloadManager sharedManager] downloadFileAtURL:url fileName:GHUpdateString(asset[@"name"]) progress:nil
-                                           completion:^(NSString *path, NSError *error) {
+    long long expected = [asset[@"size"] isKindOfClass:[NSNumber class]] ? [asset[@"size"] longLongValue] : 0;
+    [[DownloadManager sharedManager] downloadFileAtURL:url fileName:name expectedSize:expected progress:^(float fraction) {
+        self.downloadProgress.progress = fraction;
+    } completion:^(NSString *path, NSError *error) {
         self.downloading = NO;
-        [self.downloadAlert dismissWithClickedButtonIndex:-1 animated:NO];
-        self.downloadAlert = nil;
+        [self.downloadOverlay removeFromSuperview];
+        self.downloadOverlay = nil;
+        self.downloadProgress = nil;
         NSDictionary *attributes = path ? [[NSFileManager defaultManager] attributesOfItemAtPath:path error:nil] : nil;
-        long long expected = [asset[@"size"] isKindOfClass:[NSNumber class]] ? [asset[@"size"] longLongValue] : 0;
         if (error || !attributes || (expected > 0 && [attributes[NSFileSize] longLongValue] != expected)) {
             if (path) {
                 DownloadManager *manager = [DownloadManager sharedManager];

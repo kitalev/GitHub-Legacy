@@ -204,6 +204,12 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
     self.searchBar.scopeBarBackgroundImage = [self solidColorImage:GHBackgroundColor()];
 
     self.searchBar.backgroundImage = [self solidColorImage:GHBackgroundColor()];
+    BOOL darkMinimal = !GHUsesLegacyLook() && [GHThemeManager sharedManager].darkModeEnabled;
+    UIImage *searchIcon = darkMinimal ? [GHIconRenderer searchIconWithColor:GHSecondaryTextColor() size:15] : nil;
+    if ([searchIcon respondsToSelector:@selector(imageWithRenderingMode:)]) {
+        searchIcon = [searchIcon imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    }
+    [self.searchBar setImage:searchIcon forSearchBarIcon:UISearchBarIconSearch state:UIControlStateNormal];
     if (!GHUsesLegacyLook() && ![UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)]) {
         [self.searchBar setSearchFieldBackgroundImage:[self flatSearchFieldImage] forState:UIControlStateNormal];
     }

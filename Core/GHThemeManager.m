@@ -1335,6 +1335,7 @@ void GHStyleLegacyListRow(UITableViewCell *cell) {
     background.plate.colors = @[(__bridge id)top.CGColor, (__bridge id)bottom.CGColor];
     background.plate.borderColor = border.CGColor;
     cell.backgroundColor = [UIColor clearColor];
+    cell.contentView.backgroundColor = [UIColor clearColor];
 }
 
 void GHStyleLegacyCard(UIView *card) {

@@ -18,6 +18,7 @@
 #import "GistViewControllers.h"
 #import "GHMarkdownRenderer.h"
 #import "ReadmeViewController.h"
+#import "AppDelegate.h"
 
 static NSString * const kGHProfilePinnedCellID = @"GHProfilePinnedCell";
 static NSString * const kGHProfileMenuCellID = @"GHProfileMenuCell";
@@ -64,6 +65,8 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
 @property (nonatomic, copy) NSString *readmeLogin;
 @property (nonatomic, assign) NSUInteger readmeGeneration;
 @property (nonatomic, copy) NSString *readmeBody;
+@property (nonatomic, copy) NSString *readmePreviewBody;
+@property (nonatomic, assign) BOOL readmePreviewSuspended;
 @property (nonatomic, strong) NSURL *readmeBaseURL;
 @property (nonatomic, strong) UIWebView *readmePreview;
 @property (nonatomic, assign) CGFloat readmePreviewWidth;
@@ -101,6 +104,10 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
         [self.gh_legacyRefreshControl addTarget:self action:@selector(refreshProfile) forControlEvents:UIControlEventValueChanged];
     }
 
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center addObserver:self selector:@selector(unloadReadmePreview) name:kGHAppDidEnterBackgroundNotification object:nil];
+    [center addObserver:self selector:@selector(resumeReadmePreview) name:kGHAppWillEnterForegroundNotification object:nil];
+
     self.headerView = [[GHProfileHeaderView alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 10)];
     __weak typeof(self) weakSelf = self;
     self.headerView.onFollowersTapped = ^{
@@ -121,6 +128,28 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
                                               selector:@selector(handleLanguageDidChange)
                                                   name:kGHLanguageDidChangeNotification
                                                 object:nil];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    self.readmePreviewSuspended = NO;
+    if (self.readmePreviewBody.length > 0 && !self.readmePreview) [self.tableView reloadData];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    self.readmePreviewSuspended = YES;
+    [self unloadReadmePreview];
+}
+
+- (void)didReceiveMemoryWarning {
+    [super didReceiveMemoryWarning];
+    [self unloadReadmePreview];
+}
+
+- (void)resumeReadmePreview {
+    if (!self.isViewLoaded || !self.view.window || self.readmePreviewSuspended || !self.readmePreviewBody.length) return;
+    [self.tableView reloadData];
 }
 
 - (void)dealloc {
@@ -674,13 +703,43 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     self.readmeGeneration++;
     self.readmeLogin = nil;
     self.readmeBody = nil;
+    self.readmePreviewBody = nil;
     self.readmeBaseURL = nil;
+    self.readmePreviewHeight = 0;
+    [self unloadReadmePreview];
+}
+
+- (void)unloadReadmePreview {
     self.readmePreview.delegate = nil;
     [self.readmePreview stopLoading];
+    [self.readmePreview loadHTMLString:@"" baseURL:nil];
     [self.readmePreview removeFromSuperview];
     self.readmePreview = nil;
     self.readmePreviewWidth = 0;
-    self.readmePreviewHeight = 0;
+}
+
++ (NSString *)previewBodyForReadme:(NSString *)body {
+    // Clip HTML before WebKit sees it, so images below the preview do not start downloading.
+    const NSUInteger maxCharacters = 6000;
+    const NSUInteger maxImages = 6;
+    NSUInteger length = MIN(body.length, maxCharacters);
+    NSRegularExpression *images = [NSRegularExpression regularExpressionWithPattern:@"<img\\b"
+        options:NSRegularExpressionCaseInsensitive error:NULL];
+    NSArray *matches = [images matchesInString:body options:0 range:NSMakeRange(0, length)];
+    if (matches.count > maxImages) length = [matches[maxImages] range].location;
+    if (length == body.length) return body;
+
+    NSRange prefix = NSMakeRange(0, length);
+    NSRange opening = [body rangeOfString:@"<" options:NSBackwardsSearch range:prefix];
+    NSRange closing = [body rangeOfString:@">" options:NSBackwardsSearch range:prefix];
+    if (opening.location != NSNotFound && (closing.location == NSNotFound || opening.location > closing.location)) {
+        length = opening.location;
+    }
+    if (length > 0) {
+        NSRange character = [body rangeOfComposedCharacterSequenceAtIndex:length - 1];
+        if (NSMaxRange(character) > length) length = character.location;
+    }
+    return [GHMarkdownRenderer autoCloseUnclosedTagsInHTML:[body substringToIndex:length]];
 }
 
 - (void)loadProfileReadmeIfNeeded {
@@ -710,11 +769,12 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
                 if (markdown.length == 0) return;
                 NSString *body = [GHMarkdownRenderer bodyHTMLFromMarkdown:markdown repoOwner:login repoName:login
                                                         repoDefaultBranch:branch progress:nil];
-                body = [GHMarkdownRenderer inlineUserAttachmentImagesInHTML:body ownerLogin:login repoName:login];
+                NSString *preview = [GHProfileBaseViewController previewBodyForReadme:body];
                 dispatch_async(dispatch_get_main_queue(), ^{
                     __strong typeof(weakSelf) self = weakSelf;
                     if (!self || self.readmeGeneration != generation || body.length == 0) return;
                     self.readmeBody = body;
+                    self.readmePreviewBody = preview;
                     self.readmeBaseURL = baseURL;
                     self.readmePreviewHeight = 72;
                     [self.tableView reloadData];
@@ -732,10 +792,12 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     viewer.repoName = self.readmeLogin;
     viewer.baseURL = self.readmeBaseURL;
     viewer.html = [GHMarkdownRenderer htmlDocumentWrappingBody:self.readmeBody];
+    [self unloadReadmePreview];
     [self.navigationController pushViewController:viewer animated:YES];
 }
 
 - (void)attachReadmePreviewToCell:(UITableViewCell *)cell {
+    if (self.readmePreviewSuspended) return;
     if (!self.readmePreview) {
         self.readmePreview = [[UIWebView alloc] initWithFrame:cell.contentView.bounds];
         self.readmePreview.delegate = self;
@@ -750,7 +812,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     CGFloat width = CGRectGetWidth(cell.contentView.bounds);
     if (width <= 0 || fabs(width - self.readmePreviewWidth) < 1) return;
     self.readmePreviewWidth = width;
-    NSString *preview = [NSString stringWithFormat:@"<div style=\"max-height:320px;overflow:hidden\">%@</div>", self.readmeBody];
+    NSString *preview = [NSString stringWithFormat:@"<div style=\"max-height:320px;overflow:hidden\">%@</div>", self.readmePreviewBody];
     [self.readmePreview loadHTMLString:[GHMarkdownRenderer htmlDocumentWrappingBody:preview pixelWidth:width]
                               baseURL:self.readmeBaseURL];
 }

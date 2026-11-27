@@ -36,6 +36,8 @@ typedef void (^GHTextCompletionBlock)(NSString *text, NSError *error);
                releaseID:(long long)releaseID
               completion:(GHJSONCompletionBlock)completion;
 
+- (void)latestReleaseForUpdateCheckForOwner:(NSString *)owner repo:(NSString *)repo completion:(GHJSONCompletionBlock)completion;
+
 - (void)latestReleaseForOwner:(NSString *)owner
                           repo:(NSString *)repo
                     completion:(GHJSONCompletionBlock)completion;

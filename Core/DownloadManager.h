@@ -18,4 +18,10 @@ NSString *GHFormattedDownloadSize(long long bytes);
                   progress:(GHProgressBlock)progress
                 completion:(GHDownloadCompletionBlock)completion;
 
+- (void)downloadFileAtURL:(NSURL *)url
+                  fileName:(NSString *)fileName
+               expectedSize:(long long)expectedSize
+                  progress:(GHProgressBlock)progress
+                completion:(GHDownloadCompletionBlock)completion;
+
 @end

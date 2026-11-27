@@ -360,6 +360,11 @@ static NSString *GHEscapedComparisonRef(NSString *ref) {
     [self getJSONFromPath:path completion:completion];
 }
 
+- (void)latestReleaseForUpdateCheckForOwner:(NSString *)owner repo:(NSString *)repo completion:(GHJSONCompletionBlock)completion {
+    NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/releases/latest", owner, repo];
+    [self getJSONFromPath:path accept:@"application/vnd.github.v3+json" revalidate:NO completion:GHJSONCompletionOnMain(completion)];
+}
+
 - (void)latestReleaseForOwner:(NSString *)owner repo:(NSString *)repo completion:(GHJSONCompletionBlock)completion {
     NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/releases/latest", owner, repo];
     [self getJSONFromPath:path completion:completion];
