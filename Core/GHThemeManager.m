@@ -1,5 +1,6 @@
 #import "GHThemeManager.h"
 #import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
 #import "GHCompat.h"
 #import "GHIconRenderer.h"
 #import "GHLocalization.h"
@@ -10,6 +11,7 @@ static NSString * const kDarkModeDefaultsKey = @"GHDarkModeEnabled";
 static NSString * const kInterfaceStyleDefaultsKey = @"GHInterfaceStyle";
 static UIImage *GHNavigationBarGradient(BOOL dark);
 static UIImage *GHFlatNavigationBarImage(BOOL dark);
+static UIImage *GHGlossyBackButtonImage(BOOL dark, BOOL pressed, UIBarMetrics metrics);
 static UIImage *GHFlatBackButtonImage(BOOL dark, UIBarMetrics metrics);
 
 @interface UIWindow (GHThemeCompat)
@@ -209,7 +211,53 @@ static void GHPrepareFlatNavigationTitle(UINavigationItem *item, BOOL create) {
 
 @end
 
+// iOS 3/4 have no supported navigation bar background-image API.
+static IMP GHOriginalLegacyNavigationLayout;
+static void GHLegacyNavigationLayout(UINavigationBar *bar, SEL selector) {
+    BOOL flat = !GHUsesLegacyLook();
+    if (flat) GHPrepareFlatNavigationTitle(bar.topItem, YES);
+    ((void (*)(id, SEL))GHOriginalLegacyNavigationLayout)(bar, selector);
+    const NSInteger backgroundTag = 175404;
+    UIView *background = [bar viewWithTag:backgroundTag];
+    if (!flat) {
+        [background removeFromSuperview];
+        if ([bar.topItem.titleView isKindOfClass:[GHFlatNavigationTitle class]]) bar.topItem.titleView = nil;
+        return;
+    }
+    if (!background) {
+        background = [[UIView alloc] initWithFrame:bar.bounds];
+        background.tag = backgroundTag;
+        background.userInteractionEnabled = NO;
+    }
+    background.frame = bar.bounds;
+    background.backgroundColor = [GHThemeManager sharedManager].darkModeEnabled
+        ? [UIColor colorWithWhite:0.11 alpha:1] : [UIColor colorWithWhite:0.97 alpha:1];
+    UIView *stockBackground = nil;
+    for (UIView *view in bar.subviews) {
+        if (view == background || view == bar.topItem.titleView || [view isKindOfClass:[UIControl class]]) continue;
+        if (CGRectContainsRect(CGRectInset(view.frame, -1, -1), bar.bounds)) stockBackground = view;
+    }
+    NSArray *subviews = bar.subviews;
+    NSUInteger desiredIndex = stockBackground ? [subviews indexOfObjectIdenticalTo:stockBackground] + 1 : 0;
+    if ([subviews indexOfObjectIdenticalTo:background] != desiredIndex) {
+        if (stockBackground) [bar insertSubview:background aboveSubview:stockBackground];
+        else [bar insertSubview:background atIndex:0];
+    }
+}
+
 UINavigationController *GHMakeNavigationController(UIViewController *root) {
+    if ([[UIDevice currentDevice].systemVersion floatValue] < 5.0) {
+        static dispatch_once_t onceToken;
+        dispatch_once(&onceToken, ^{
+            Class cls = [UINavigationBar class];
+            SEL selector = @selector(layoutSubviews);
+            Method method = class_getInstanceMethod(cls, selector);
+            GHOriginalLegacyNavigationLayout = method_getImplementation(method);
+            if (!class_addMethod(cls, selector, (IMP)GHLegacyNavigationLayout, method_getTypeEncoding(method))) {
+                method_setImplementation(method, (IMP)GHLegacyNavigationLayout);
+            }
+        });
+    }
     if (!GHUsesLegacyLook() && ![UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)] &&
         [UINavigationController instancesRespondToSelector:@selector(initWithNavigationBarClass:toolbarClass:)]) {
         UINavigationController *navigation = [[GHFlatNavigationController alloc] initWithNavigationBarClass:[GHThemedNavigationBar class]
@@ -291,9 +339,12 @@ UINavigationController *GHMakeNavigationController(UIViewController *root) {
             UIGraphicsEndImageContext();
         }
         for (NSUInteger m = UIBarMetricsDefault; m <= UIBarMetricsLandscapePhone; m++) {
-            UIImage *image = customFlat ? GHFlatBackButtonImage(self.darkModeEnabled, (UIBarMetrics)m) : nil;
+            UIImage *image = customGloss ? GHGlossyBackButtonImage(self.darkModeEnabled, NO, (UIBarMetrics)m)
+                : (customFlat ? GHFlatBackButtonImage(self.darkModeEnabled, (UIBarMetrics)m) : nil);
+            UIImage *pressed = customGloss ? GHGlossyBackButtonImage(self.darkModeEnabled, YES, (UIBarMetrics)m) : image;
             [appearance setBackButtonBackgroundImage:image forState:UIControlStateNormal barMetrics:(UIBarMetrics)m];
-            [appearance setBackButtonBackgroundImage:image forState:UIControlStateHighlighted barMetrics:(UIBarMetrics)m];
+            [appearance setBackButtonBackgroundImage:pressed forState:UIControlStateHighlighted barMetrics:(UIBarMetrics)m];
+            [appearance setBackButtonTitlePositionAdjustment:UIOffsetMake(customGloss ? 5 : 0, 0) forBarMetrics:(UIBarMetrics)m];
             [appearance setBackgroundImage:flatButton forState:UIControlStateNormal barMetrics:(UIBarMetrics)m];
             [appearance setBackgroundImage:flatButton forState:UIControlStateHighlighted barMetrics:(UIBarMetrics)m];
         }
@@ -334,6 +385,16 @@ UINavigationController *GHMakeNavigationController(UIViewController *root) {
         }
         bar.tintColor = barButtonTint;
         bar.titleTextAttributes = titleAttrs;
+        if ([bar respondsToSelector:@selector(setBackIndicatorImage:)]) {
+            static UIImage *clearIndicator;
+            if (customGloss && !clearIndicator) {
+                UIGraphicsBeginImageContextWithOptions(CGSizeMake(1, 1), NO, 0);
+                clearIndicator = UIGraphicsGetImageFromCurrentImageContext();
+                UIGraphicsEndImageContext();
+            }
+            bar.backIndicatorImage = customGloss ? clearIndicator : nil;
+            bar.backIndicatorTransitionMaskImage = customGloss ? clearIndicator : nil;
+        }
         if (legacyPad || supportsBarTintColor || customFlat) {
             [bar setBackgroundImage:navBackground forBarMetrics:UIBarMetricsDefault];
             if (customFlat) [bar setBackgroundImage:navBackground forBarMetrics:UIBarMetricsLandscapePhone];
@@ -1182,6 +1243,42 @@ static UIImage *GHNavigationBarGradient(BOOL dark) {
         images[dark] = image;
         UIGraphicsEndImageContext();
     }
+    return image;
+}
+
+static UIImage *GHGlossyBackButtonImage(BOOL dark, BOOL pressed, UIBarMetrics metrics) {
+    static UIImage *images[2][2][2];
+    BOOL compact = metrics == UIBarMetricsLandscapePhone;
+    if (images[dark][pressed][compact]) return images[dark][pressed][compact];
+    CGFloat height = compact ? 24 : 30;
+    CGSize size = CGSizeMake(30, height);
+    UIGraphicsBeginImageContextWithOptions(size, NO, 0);
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    UIBezierPath *path = [UIBezierPath bezierPath];
+    [path moveToPoint:CGPointMake(1, height / 2)];
+    [path addLineToPoint:CGPointMake(10, 2)];
+    [path addQuadCurveToPoint:CGPointMake(14, 1) controlPoint:CGPointMake(11, 1)];
+    [path addLineToPoint:CGPointMake(25, 1)];
+    [path addQuadCurveToPoint:CGPointMake(29, 5) controlPoint:CGPointMake(29, 1)];
+    [path addLineToPoint:CGPointMake(29, height - 5)];
+    [path addQuadCurveToPoint:CGPointMake(25, height - 1) controlPoint:CGPointMake(29, height - 1)];
+    [path addLineToPoint:CGPointMake(14, height - 1)];
+    [path addQuadCurveToPoint:CGPointMake(10, height - 2) controlPoint:CGPointMake(11, height - 1)];
+    [path closePath];
+    UIColor *top = dark ? [UIColor colorWithWhite:pressed ? 0.26 : 0.42 alpha:1]
+        : [UIColor colorWithRed:0.48 green:0.57 blue:0.71 alpha:1];
+    UIColor *bottom = dark ? [UIColor colorWithWhite:pressed ? 0.08 : 0.18 alpha:1]
+        : [UIColor colorWithRed:0.25 green:0.35 blue:pressed ? 0.47 : 0.54 alpha:1];
+    CGContextSaveGState(context);
+    [path addClip];
+    GHFillVerticalGradient(context, (CGRect){CGPointZero, size}, top, bottom);
+    CGContextRestoreGState(context);
+    [[UIColor colorWithWhite:0.2 alpha:0.8] setStroke];
+    [path stroke];
+    UIImage *image = [[UIGraphicsGetImageFromCurrentImageContext() stretchableImageWithLeftCapWidth:18 topCapHeight:0]
+        imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    UIGraphicsEndImageContext();
+    images[dark][pressed][compact] = image;
     return image;
 }
 

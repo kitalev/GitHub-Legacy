@@ -69,10 +69,17 @@ static const NSUInteger kGHMaxRewrittenSVGBytes = 512 * 1024;
     [webView stringByEvaluatingJavaScriptFromString:[NSString stringWithFormat:@"window.ghInstallBitmapOverlays(%@)", json]];
 }
 
++ (BOOL)isStatsCardURL:(NSURL *)url {
+    if (![url.host isEqualToString:@"github-readme-stats-fast.vercel.app"]) return NO;
+    NSString *path = url.path;
+    return [path isEqualToString:@"/api"] || [path isEqualToString:@"/api/top-langs"];
+}
+
 + (BOOL)canInitWithRequest:(NSURLRequest *)request {
     NSURL *url = request.URL;
     return [request.HTTPMethod isEqualToString:@"GET"] && [url.scheme isEqualToString:@"https"] &&
-        [url.host isEqualToString:@"raw.githubusercontent.com"] && [url.path.pathExtension.lowercaseString isEqualToString:@"svg"] &&
+        (([url.host isEqualToString:@"raw.githubusercontent.com"] && [url.path.pathExtension.lowercaseString isEqualToString:@"svg"]) ||
+         [self isStatsCardURL:url]) &&
         ![NSURLProtocol propertyForKey:kGHForwardedSVG inRequest:request];
 }
 
@@ -248,7 +255,22 @@ static const NSUInteger kGHMaxRewrittenSVGBytes = 512 * 1024;
         NSData *data = self.buffer;
         NSURLResponse *response = self.response;
         if ([response isKindOfClass:[NSHTTPURLResponse class]] && [(NSHTTPURLResponse *)response statusCode] == 200) {
-            data = [[self class] svgWithLegacyImageReferences:data];
+            if ([[self class] isStatsCardURL:self.request.URL] && [[self class] allowsBitmapOverlays]) {
+                NSString *source = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+                if ([source rangeOfString:@"<svg"].location != NSNotFound && source.length) {
+                    NSRegularExpression *hiddenRow = [NSRegularExpression regularExpressionWithPattern:@"(\\.stagger\\s*\\{\\s*opacity:\\s*)0"
+                        options:0 error:NULL];
+                    source = [hiddenRow stringByReplacingMatchesInString:source options:0 range:NSMakeRange(0, source.length) withTemplate:@"$1 1"];
+                    source = [source stringByReplacingOccurrencesOfString:@"@keyframes " withString:@"@-webkit-keyframes "];
+                    source = [source stringByReplacingOccurrencesOfString:@"animation:" withString:@"-webkit-animation:"];
+                    source = [source stringByReplacingOccurrencesOfString:@"animation-delay:" withString:@"-webkit-animation-delay:"];
+                    source = [source stringByReplacingOccurrencesOfString:@"transform:" withString:@"-webkit-transform:"];
+                    source = [source stringByReplacingOccurrencesOfString:@"transform-origin:" withString:@"-webkit-transform-origin:"];
+                    data = [source dataUsingEncoding:NSUTF8StringEncoding] ?: data;
+                }
+            } else {
+                data = [[self class] svgWithLegacyImageReferences:data];
+            }
             if ([[self class] allowsBitmapOverlays]) {
                 NSString *source = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
                 NSString *key = [[self.request.URL.absoluteString componentsSeparatedByString:@"#"] firstObject];

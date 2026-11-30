@@ -824,12 +824,20 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self || preview != self.readmePreview || ![self showsProfileContent]) return;
         [GHLegacySVGURLProtocol updateBitmapOverlaysInWebView:preview];
-        CGFloat height = [[preview stringByEvaluatingJavaScriptFromString:@"document.getElementById('readme-root').offsetHeight"] floatValue];
+        CGFloat height = [[preview stringByEvaluatingJavaScriptFromString:@"(function(){var r=document.getElementById('readme-root');if(!r)return 0;var a=r.querySelector('a.show-more');return Math.max(r.offsetHeight,a?a.offsetTop+a.offsetHeight+12:0);})()"] floatValue];
         height = ceil(height);
-        if (height <= 0 || fabs(height - self.readmePreviewHeight) < 1) return;
+        if (height <= 0) return;
+        UITableViewCell *cell = (UITableViewCell *)preview.superview.superview;
+        NSIndexPath *indexPath = [cell isKindOfClass:[UITableViewCell class]] ? [self.tableView indexPathForCell:cell] : nil;
+        CGFloat inset = indexPath ? MAX(0, cell.bounds.size.height - cell.contentView.bounds.size.height) : 0;
+        height += inset + 2;
+        if (fabs(height - self.readmePreviewHeight) < 1) return;
         self.readmePreviewHeight = height;
+        BOOL animationsEnabled = [UIView areAnimationsEnabled];
+        [UIView setAnimationsEnabled:NO];
         [self.tableView beginUpdates];
         [self.tableView endUpdates];
+        [UIView setAnimationsEnabled:animationsEnabled];
     });
 }
 

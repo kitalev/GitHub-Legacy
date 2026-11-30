@@ -652,6 +652,8 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     static const CGFloat kMaxInlineReadmeHeight = 2600.0;
     if (height > kMaxInlineReadmeHeight) height = kMaxInlineReadmeHeight;
 
+    if (self.readmeHTMLReady && fabs(height - self.readmeWebViewHeight) < 1) return;
+    BOOL needsAttachment = !self.readmeWebView.superview;
     self.readmeWebViewHeight = height;
     self.readmeHTMLReady = YES;
 
@@ -662,10 +664,16 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
         __strong typeof(weakSelf) strongSelf = weakSelf;
-        [strongSelf.tableView beginUpdates];
-        [strongSelf.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:0 inSection:kSectionReadme]]
-                                     withRowAnimation:UITableViewRowAnimationNone];
-        [strongSelf.tableView endUpdates];
+        BOOL animationsEnabled = [UIView areAnimationsEnabled];
+        [UIView setAnimationsEnabled:NO];
+        if (needsAttachment) {
+            [strongSelf.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:0 inSection:kSectionReadme]]
+                                         withRowAnimation:UITableViewRowAnimationNone];
+        } else {
+            [strongSelf.tableView beginUpdates];
+            [strongSelf.tableView endUpdates];
+        }
+        [UIView setAnimationsEnabled:animationsEnabled];
     });
 }
 

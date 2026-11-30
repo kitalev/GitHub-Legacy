@@ -1430,16 +1430,6 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
 
     BOOL isDark = [GHThemeManager sharedManager].darkModeEnabled;
     bodyHTML = [self htmlBySelectingPictureSources:bodyHTML ?: @"" dark:isDark];
-    if ([bodyHTML rangeOfString:@"github-readme-stats-fast.vercel.app"].location != NSNotFound) {
-        bodyHTML = [self replaceMatchesInString:bodyHTML
-            pattern:@"(\\s(?:src|data-gh-picture-light|data-gh-picture-dark)=)([\"'])(https://github-readme-stats-fast\\.vercel\\.app/[^\"']+)\\2"
-            options:NSRegularExpressionCaseInsensitive transform:^NSString *(NSArray *groups) {
-            NSString *target = [groups[2] stringByReplacingOccurrencesOfString:@"&amp;" withString:@"&"];
-            NSString *proxy = [[self proxiedImageURLStringForURLString:target] stringByAppendingString:@"&output=png"];
-            return [NSString stringWithFormat:@"%@\"%@\"", groups[0], [self escapeHTMLAttribute:proxy]];
-        }];
-    }
-
 
     NSString *initialThemeJS = [self themeToggleScriptForDarkModeEnabled:isDark];
 
@@ -1457,9 +1447,9 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
          "for(var i=0;i<imgs.length;i++){"
          "(function(img){"
          "if((' '+(img.className||'')+' ').indexOf(' avatar ')>=0)return;"
-         "if(img.complete&&img.naturalWidth>0){img.setAttribute('data-gh-done','1');bridge();"
-         "if(window.ghPendingBitmapSources)img.addEventListener('load',bridge);return;}"
-         "var timer=setTimeout(function(){fallback(img);},25000);"
+         "var timer;"
+         "if(img.complete&&img.naturalWidth>0){img.setAttribute('data-gh-done','1');bridge();}"
+         "else timer=setTimeout(function(){fallback(img);},25000);"
          "img.addEventListener('load',function(){clearTimeout(timer);"
          "if(img.getAttribute('data-gh-done')){if(window.ghPendingBitmapSources)bridge();return;}"
          "img.setAttribute('data-gh-done','1');bridge();});"
@@ -1513,7 +1503,8 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
         "var url=images[i].getAttribute('data-gh-picture-%@');"
         "if(url&&images[i].getAttribute('src')!==url){"
         "if(window.ghClearBitmapOverlay)window.ghClearBitmapOverlay(images[i]);"
-        "images[i].setAttribute('src',url);}}})();",
+        "images[i].removeAttribute('data-gh-done');"
+        "images[i].removeAttribute('data-gh-retried');images[i].setAttribute('src',url);}}})();",
         darkModeEnabled ? @"all" : @"print",
         darkModeEnabled ? @"false" : @"true",
         darkModeEnabled ? @"false" : @"true",
