@@ -92,6 +92,8 @@ FOUNDATION_EXTERN const NSInteger GHAPIListPageSize;
 - (void)starredRepositoriesByRecentPushWithCompletion:(GHJSONCompletionBlock)completion;
 - (void)newestReleaseForOwner:(NSString *)owner repo:(NSString *)repo completion:(GHJSONCompletionBlock)completion;
 
+- (void)publicProfileReadmeForLogin:(NSString *)login completion:(GHJSONCompletionBlock)completion;
+
 - (void)readmeForOwner:(NSString *)owner
                    repo:(NSString *)repo
              completion:(GHJSONCompletionBlock)completion;

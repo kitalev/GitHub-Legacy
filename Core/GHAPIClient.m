@@ -697,6 +697,23 @@ static NSString *GHRawPathEncode(NSString *path) {
     }];
 }
 
+- (void)publicProfileReadmeForLogin:(NSString *)login completion:(GHJSONCompletionBlock)completion {
+    [self rawContentsForOwner:login repo:login path:@"README.md" completion:^(NSDictionary *contents) {
+        if (contents) {
+            completion(contents, nil);
+            return;
+        }
+        [self repoDetailForOwner:login repo:login completion:^(id repo, NSError *error) {
+            if (error || ![repo isKindOfClass:[NSDictionary class]] || ![repo[@"private"] isEqual:@NO]) {
+                completion(nil, error);
+                return;
+            }
+            NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/readme", login, login];
+            [self getJSONFromPath:path completion:completion];
+        }];
+    }];
+}
+
 - (void)readmeForOwner:(NSString *)owner repo:(NSString *)repo completion:(GHJSONCompletionBlock)completion {
     NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/readme", owner, repo];
     if ([GHAuthManager sharedManager].accessToken.length > 0) {

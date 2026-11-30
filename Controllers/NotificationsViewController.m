@@ -215,13 +215,6 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
     self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:GHSpinnerStyle()];
     self.spinner.hidesWhenStopped = YES;
     if (!self.pushedOntoStack) self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:self.spinner];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:GHL(@"Прочитать все")
-                                                                              style:UIBarButtonItemStyleBordered
-                                                                             target:self
-                                                                             action:@selector(markAllRead)];
-
-    GHStyleNavigationTextBarButton(self.navigationItem.rightBarButtonItem);
-
     if (GHPullToRefreshAvailable()) {
         self.refreshControl = [[UIRefreshControl alloc] init];
         [self.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
@@ -258,18 +251,31 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
     [self reload];
 }
 
+- (void)updateMarkAllReadButton {
+    UIBarButtonItem *button = GHMakeThemedTextBarButton(GHL(@"Прочитать все"), self, @selector(markAllRead));
+    self.navigationItem.rightBarButtonItem = button;
+    [self setMarkAllReadEnabled:[GHAuthManager sharedManager].isAuthenticated];
+}
+
+- (void)setMarkAllReadEnabled:(BOOL)enabled {
+    UIBarButtonItem *item = self.navigationItem.rightBarButtonItem;
+    item.enabled = enabled;
+    [(UIButton *)item.customView setEnabled:enabled];
+}
+
 - (void)applyTheme {
     GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
     self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
+    [self updateMarkAllReadButton];
     if (self.filterControl) GHStyleSegmentedControl(self.filterControl);
     [self.tableView reloadData];
 }
 
 - (void)handleLanguageDidChange {
     self.title = GHL(@"Уведомления");
-    self.navigationItem.rightBarButtonItem.title = GHL(@"Прочитать все");
+    [self updateMarkAllReadButton];
     self.filterControl = nil;
     [self updateHeader];
     [self.tableView reloadData];
@@ -286,12 +292,12 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
 - (void)updateHeader {
     CGFloat width = self.tableView.bounds.size.width > 0 ? self.tableView.bounds.size.width : 320;
     if (![GHAuthManager sharedManager].isAuthenticated) {
-        self.navigationItem.rightBarButtonItem.enabled = NO;
+        [self setMarkAllReadEnabled:NO];
         self.tableView.tableHeaderView = GHSignInPlaceholderView(GHL(@"Войдите в аккаунт, чтобы видеть уведомления"),
                                                                  width, self, @selector(openSettings));
         return;
     }
-    self.navigationItem.rightBarButtonItem.enabled = YES;
+    [self setMarkAllReadEnabled:YES];
 
     if (self.filterControl == nil) {
         self.filterControl = [[UISegmentedControl alloc] initWithItems:@[GHL(@"Непрочитанные"), GHL(@"Все")]];
@@ -299,6 +305,7 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
         [self.filterControl addTarget:self action:@selector(filterChanged) forControlEvents:UIControlEventValueChanged];
         GHStyleSegmentedControl(self.filterControl);
     }
+    if (self.filterControl.superview == self.tableView.tableHeaderView && self.filterControl.superview.bounds.size.width == width) return;
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 46)];
     header.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     self.filterControl.frame = CGRectMake(10, 8, width - 20, 30);

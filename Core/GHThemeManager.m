@@ -54,20 +54,40 @@ static UIImage *GHFlatTabIcon(UIImage *source, UIColor *color) {
 
 @implementation GHFlatTabBarOverlay
 
+- (UIImage *)renderedIcon:(UIImage *)source color:(UIColor *)color {
+    if (!source) return nil;
+    static NSCache *cache;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [[NSCache alloc] init];
+        cache.countLimit = 24;
+    });
+    NSArray *key = @[source, color];
+    UIImage *icon = [cache objectForKey:key];
+    if (!icon) {
+        icon = GHFlatTabIcon(source, color);
+        if (icon) [cache setObject:icon forKey:key];
+    }
+    return icon;
+}
+
+
 - (void)drawRect:(CGRect)rect {
     UITabBar *tabBar = (UITabBar *)self.superview;
     NSArray *items = tabBar.items;
     if (items.count == 0) return;
     CGFloat width = self.bounds.size.width / items.count;
     CGFloat height = self.bounds.size.height;
+    UIColor *normal = GHFlatTabColor(NO);
+    UIColor *selected = GHFlatTabColor(YES);
+    UIFont *font = [UIFont boldSystemFontOfSize:10];
     for (NSUInteger index = 0; index < items.count; index++) {
         UITabBarItem *item = items[index];
-        UIColor *color = GHFlatTabColor(item == tabBar.selectedItem);
-        UIImage *icon = GHFlatTabIcon(item.image, color);
+        UIColor *color = item == tabBar.selectedItem ? selected : normal;
+        UIImage *icon = [self renderedIcon:item.image color:color];
         CGFloat x = width * index;
         [icon drawAtPoint:CGPointMake(floor(x + (width - icon.size.width) / 2), MAX(0, floor((height - 14 - icon.size.height) / 2)))];
         [color set];
-        UIFont *font = [UIFont boldSystemFontOfSize:10];
         [item.title drawInRect:CGRectMake(x + 2, MAX(0, height - 15), width - 4, 13)
                       withFont:font lineBreakMode:NSLineBreakByTruncatingTail alignment:NSTextAlignmentCenter];
         if (item.badgeValue.length > 0) {
@@ -257,7 +277,7 @@ UINavigationController *GHMakeNavigationController(UIViewController *root) {
     NSDictionary *titleAttrs = (self.darkModeEnabled || customGloss) ? @{GHForegroundColorAttributeName(): [UIColor whiteColor]} : nil;
     if (supportsBarTintColor && !customGloss) titleAttrs = @{GHForegroundColorAttributeName(): GHPrimaryTextColor()};
     UINavigationBar *navAppearance = [UINavigationBar appearance];
-    if (customFlat) {
+    if (customFlat && [[UIDevice currentDevice].systemVersion floatValue] >= 5.0) {
         titleAttrs = @{UITextAttributeTextColor: self.darkModeEnabled ? [UIColor whiteColor] : [UIColor blackColor],
                        UITextAttributeTextShadowColor: [UIColor clearColor]};
     }
@@ -382,8 +402,33 @@ UINavigationController *GHMakeNavigationController(UIViewController *root) {
         }
     }
 
+    [self updateStatusBarBackgroundForWindow:window];
+
     UIStatusBarStyle statusBarStyle = self.darkModeEnabled ? UIStatusBarStyleLightContent : UIStatusBarStyleDefault;
     [[UIApplication sharedApplication] setStatusBarStyle:statusBarStyle animated:YES];
+}
+
+- (void)updateStatusBarBackgroundForWindow:(UIWindow *)window {
+    if (window && [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)]) {
+        const NSInteger statusBackdropTag = 175402;
+        UIView *backdrop = [window viewWithTag:statusBackdropTag];
+        if (GHUsesLegacyLook()) {
+            if (!backdrop) {
+                backdrop = [[UIView alloc] initWithFrame:CGRectZero];
+                backdrop.tag = statusBackdropTag;
+                backdrop.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+                backdrop.userInteractionEnabled = NO;
+            }
+            CGRect frame = [window convertRect:[UIApplication sharedApplication].statusBarFrame fromWindow:nil];
+            CGRect visible = CGRectIntersection(window.bounds, frame);
+            backdrop.frame = CGRectIsNull(visible) ? CGRectZero : visible;
+            backdrop.backgroundColor = self.darkModeEnabled ? [UIColor colorWithWhite:0.35 alpha:1]
+                : [UIColor colorWithRed:0.72 green:0.77 blue:0.84 alpha:1];
+            [window addSubview:backdrop];
+        } else {
+            [backdrop removeFromSuperview];
+        }
+    }
 }
 
 @end
@@ -813,6 +858,48 @@ void GHStyleSegmentedControl(UISegmentedControl *control) {
         [control setTitleTextAttributes:selectedText forState:UIControlStateHighlighted];
         return;
     }
+    BOOL glossy = GHUsesLegacyLook() && [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)];
+    if (glossy) {
+        static UIImage *gloss[2][2];
+        static UIImage *divider;
+        if (!gloss[dark][0]) {
+            for (NSUInteger selected = 0; selected < 2; selected++) {
+                CGSize size = CGSizeMake(13, 30);
+                UIGraphicsBeginImageContextWithOptions(size, NO, 0);
+                CGContextRef context = UIGraphicsGetCurrentContext();
+                CGRect frame = CGRectInset((CGRect){CGPointZero, size}, 0.5, 0.5);
+                UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:frame cornerRadius:5];
+                CGContextSaveGState(context);
+                [path addClip];
+                UIColor *top = dark ? [UIColor colorWithWhite:selected ? 0.41 : 0.31 alpha:1]
+                    : (selected ? [UIColor colorWithRed:0.54 green:0.63 blue:0.76 alpha:1] : [UIColor colorWithWhite:0.99 alpha:1]);
+                UIColor *bottom = dark ? [UIColor colorWithWhite:selected ? 0.23 : 0.08 alpha:1]
+                    : (selected ? [UIColor colorWithRed:0.26 green:0.38 blue:0.56 alpha:1] : [UIColor colorWithRed:0.68 green:0.73 blue:0.79 alpha:1]);
+                GHFillVerticalGradient(context, frame, top, bottom);
+                CGContextRestoreGState(context);
+                [[UIColor colorWithWhite:dark ? 0.12 : 0.46 alpha:1] setStroke];
+                [path stroke];
+                gloss[dark][selected] = [UIGraphicsGetImageFromCurrentImageContext() stretchableImageWithLeftCapWidth:6 topCapHeight:0];
+                UIGraphicsEndImageContext();
+            }
+        }
+        if (!divider) divider = GHSegmentDividerImage();
+        [control setBackgroundImage:gloss[dark][0] forState:UIControlStateNormal barMetrics:UIBarMetricsDefault];
+        [control setBackgroundImage:gloss[dark][1] forState:UIControlStateSelected barMetrics:UIBarMetricsDefault];
+        [control setBackgroundImage:gloss[dark][1] forState:UIControlStateHighlighted barMetrics:UIBarMetricsDefault];
+        for (NSNumber *left in @[@(UIControlStateNormal), @(UIControlStateSelected)]) {
+            for (NSNumber *right in @[@(UIControlStateNormal), @(UIControlStateSelected)]) {
+                [control setDividerImage:divider forLeftSegmentState:left.unsignedIntegerValue
+                       rightSegmentState:right.unsignedIntegerValue barMetrics:UIBarMetricsDefault];
+            }
+        }
+        UIFont *font = [UIFont boldSystemFontOfSize:13];
+        [control setTitleTextAttributes:@{GHFontAttributeName(): font, GHForegroundColorAttributeName(): dark ? [UIColor whiteColor] : [UIColor colorWithWhite:0.22 alpha:1]} forState:UIControlStateNormal];
+        NSDictionary *selectedAttrs = @{GHFontAttributeName(): font, GHForegroundColorAttributeName(): [UIColor whiteColor]};
+        [control setTitleTextAttributes:selectedAttrs forState:UIControlStateSelected];
+        [control setTitleTextAttributes:selectedAttrs forState:UIControlStateHighlighted];
+        return;
+    }
     UIImage *normal = dark ? GHDarkSegmentImage(NO) : nil;
     UIImage *selected = dark ? GHDarkSegmentImage(YES) : nil;
     UIImage *divider = dark ? GHSegmentDividerImage() : nil;
@@ -983,7 +1070,7 @@ UISwitch *GHMakeSwitch(void) {
 }
 
 void GHStyleNavigationTextBarButton(UIBarButtonItem *item) {
-    if (!GHUsesLegacyLook()) return;
+    if (!GHUsesLegacyLook() || [[UIDevice currentDevice].systemVersion floatValue] < 5.0) return;
     UIColor *shadow = [UIColor colorWithWhite:0 alpha:0.55];
     [item setTitleTextAttributes:@{UITextAttributeTextColor: [UIColor whiteColor],
                                    UITextAttributeTextShadowColor: shadow} forState:UIControlStateNormal];
@@ -1287,6 +1374,7 @@ void GHApplyEngravedText(UILabel *label, BOOL heading) {
 @interface GHLegacyListRowBackground : UIView
 @property (nonatomic, strong) CAGradientLayer *plate;
 @property (nonatomic, assign) CGFloat verticalInset;
+@property (nonatomic, assign) NSInteger appliedTheme;
 @end
 
 @implementation GHLegacyListRowBackground
@@ -1332,13 +1420,17 @@ static void GHStyleLegacyListRowWithInset(UITableViewCell *cell, CGFloat vertica
         [background setNeedsLayout];
     }
     BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
-    UIColor *top = dark ? [UIColor colorWithWhite:0.25 alpha:1] : [UIColor whiteColor];
-    UIColor *bottom = dark ? [UIColor colorWithWhite:0.15 alpha:1]
-        : [UIColor colorWithRed:0.91 green:0.93 blue:0.96 alpha:1];
-    UIColor *border = dark ? [UIColor colorWithWhite:0.36 alpha:1]
-        : [UIColor colorWithRed:0.64 green:0.68 blue:0.73 alpha:1];
-    background.plate.colors = @[(__bridge id)top.CGColor, (__bridge id)bottom.CGColor];
-    background.plate.borderColor = border.CGColor;
+    NSInteger theme = dark ? 2 : 1;
+    if (background.appliedTheme != theme) {
+        background.appliedTheme = theme;
+        UIColor *top = dark ? [UIColor colorWithWhite:0.25 alpha:1] : [UIColor whiteColor];
+        UIColor *bottom = dark ? [UIColor colorWithWhite:0.15 alpha:1]
+            : [UIColor colorWithRed:0.91 green:0.93 blue:0.96 alpha:1];
+        UIColor *border = dark ? [UIColor colorWithWhite:0.36 alpha:1]
+            : [UIColor colorWithRed:0.64 green:0.68 blue:0.73 alpha:1];
+        background.plate.colors = @[(__bridge id)top.CGColor, (__bridge id)bottom.CGColor];
+        background.plate.borderColor = border.CGColor;
+    }
     cell.backgroundColor = [UIColor clearColor];
     cell.contentView.backgroundColor = [UIColor clearColor];
 }
@@ -1382,10 +1474,14 @@ CGFloat GHLegacyGroupedInset(CGFloat width) {
 void GHApplyGroupedTableBackground(UITableView *tableView) {
     if (GHUsesLegacyLook()) {
         UIColor *color = GHLegacyGroupBackgroundColor();
-        UIView *background = [[UIView alloc] initWithFrame:tableView.bounds];
+        UIView *background = tableView.backgroundView;
+        if (!background || background.tag != 175403) {
+            background = [[UIView alloc] initWithFrame:tableView.bounds];
+            background.tag = 175403;
+            background.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            tableView.backgroundView = background;
+        }
         background.backgroundColor = color;
-        background.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        tableView.backgroundView = background;
         tableView.backgroundColor = color; // UIKit on iOS 3.0 draws the table background itself.
     } else {
         tableView.backgroundView = nil;

@@ -418,10 +418,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
                         if (markdownText.length > kPreviewClipThreshold) {
 
                             NSString *balancedFirstChunk = [GHMarkdownRenderer autoCloseUnclosedTagsInHTML:chunkBodies[0]];
-                            [body appendFormat:@"<div class=\"readme-clip\">%@</div>", balancedFirstChunk];
-                            [body appendFormat:
-                                @"<a href=\"app://readme-full\" class=\"show-more\">%@<span class=\"show-more-chev\"></span></a>",
-                                GHL(@"Открыть README полностью")];
+                            [body appendString:[GHMarkdownRenderer readmePreviewBodyWithFullLink:balancedFirstChunk]];
                         } else {
                             [body appendString:chunkBodies[0]];
                         }

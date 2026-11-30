@@ -17,6 +17,7 @@ typedef NS_ENUM(NSInteger, GHInterfaceStyle) {
 @property (nonatomic, assign) BOOL darkModeEnabled;
 @property (nonatomic, assign) GHInterfaceStyle interfaceStyle;
 
+- (void)updateStatusBarBackgroundForWindow:(UIWindow *)window;
 - (void)applyToWindow:(UIWindow *)window;
 
 @end

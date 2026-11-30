@@ -8,8 +8,24 @@
 
 static const NSUInteger kStackTableColumnThreshold = 3;
 
+static NSRegularExpression *GHMarkdownRegex(NSString *pattern, NSRegularExpressionOptions options) {
+    static NSCache *cache;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [[NSCache alloc] init];
+        cache.countLimit = 48;
+    });
+    NSString *key = [NSString stringWithFormat:@"%lu:%@", (unsigned long)options, pattern];
+    NSRegularExpression *regex = [cache objectForKey:key];
+    if (!regex) {
+        regex = [NSRegularExpression regularExpressionWithPattern:pattern options:options error:NULL];
+        if (regex) [cache setObject:regex forKey:key];
+    }
+    return regex;
+}
+
 static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern, NSString *replacement) {
-    NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:NULL];
+    NSRegularExpression *regex = GHMarkdownRegex(pattern, 0);
     if (!regex) return string;
     return [regex stringByReplacingMatchesInString:string options:0 range:NSMakeRange(0, string.length) withTemplate:replacement];
 }
@@ -20,19 +36,17 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
                               pattern:(NSString *)pattern
                               options:(NSRegularExpressionOptions)options
                             transform:(NSString *(^)(NSArray *groups))transform {
-    NSError *error = nil;
-    NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:pattern
-                                                                            options:options
-                                                                              error:&error];
+    NSRegularExpression *regex = GHMarkdownRegex(pattern, options);
     if (!regex) return string;
 
-    NSMutableString *result = [NSMutableString string];
+    __block NSMutableString *result = nil;
     __block NSUInteger lastLocation = 0;
 
     [regex enumerateMatchesInString:string
                              options:0
                                range:NSMakeRange(0, string.length)
                           usingBlock:^(NSTextCheckingResult *match, NSMatchingFlags flags, BOOL *stop) {
+        if (!result) result = [NSMutableString stringWithCapacity:string.length];
         [result appendString:[string substringWithRange:NSMakeRange(lastLocation, match.range.location - lastLocation)]];
 
         NSMutableArray *groups = [NSMutableArray array];
@@ -44,6 +58,7 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
         lastLocation = match.range.location + match.range.length;
     }];
 
+    if (!result) return string;
     [result appendString:[string substringFromIndex:lastLocation]];
     return result;
 }
@@ -1285,6 +1300,12 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     return [self htmlDocumentWrappingBody:bodyHTML pixelWidth:pixelWidth imageScript:@""];
 }
 
++ (NSString *)readmePreviewBodyWithFullLink:(NSString *)body {
+    return [NSString stringWithFormat:@"<div class=\"readme-clip\">%@</div>"
+        "<a href=\"app://readme-full\" class=\"show-more\">%@<span class=\"show-more-chev\"></span></a>",
+        body, [self escapeHTML:GHL(@"Открыть README полностью")]];
+}
+
 + (NSString *)htmlDocumentForProfileReadmeBody:(NSString *)bodyHTML pixelWidth:(CGFloat)pixelWidth {
     return [self htmlDocumentWrappingBody:bodyHTML pixelWidth:pixelWidth imageScript:[GHLegacySVGURLProtocol bitmapOverlayScript]];
 }
@@ -1409,15 +1430,27 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
 
     BOOL isDark = [GHThemeManager sharedManager].darkModeEnabled;
     bodyHTML = [self htmlBySelectingPictureSources:bodyHTML ?: @"" dark:isDark];
+    if ([bodyHTML rangeOfString:@"github-readme-stats-fast.vercel.app"].location != NSNotFound) {
+        bodyHTML = [self replaceMatchesInString:bodyHTML
+            pattern:@"(\\s(?:src|data-gh-picture-light|data-gh-picture-dark)=)([\"'])(https://github-readme-stats-fast\\.vercel\\.app/[^\"']+)\\2"
+            options:NSRegularExpressionCaseInsensitive transform:^NSString *(NSArray *groups) {
+            NSString *target = [groups[2] stringByReplacingOccurrencesOfString:@"&amp;" withString:@"&"];
+            NSString *proxy = [[self proxiedImageURLStringForURLString:target] stringByAppendingString:@"&output=png"];
+            return [NSString stringWithFormat:@"%@\"%@\"", groups[0], [self escapeHTMLAttribute:proxy]];
+        }];
+    }
+
 
     NSString *initialThemeJS = [self themeToggleScriptForDarkModeEnabled:isDark];
 
     NSString *imageFallbackJS =
         @"document.addEventListener('DOMContentLoaded', function(){"
-         "function bridge(){try{if(window.location){window.location.href='app://readme-img-loaded';}}catch(e){}}"
+         "var bridgeTimer=0;"
+         "function bridge(){if(bridgeTimer)return;bridgeTimer=setTimeout(function(){bridgeTimer=0;"
+         "try{window.location.href='app://readme-img-loaded';}catch(e){}},0);}"
          "function fallback(img){"
          "if(img.getAttribute('data-gh-done'))return;img.setAttribute('data-gh-done','1');"
-         "if(img.parentNode){img.parentNode.removeChild(img);}"
+         "if(img.parentNode){if(img.alt)img.parentNode.replaceChild(document.createTextNode(img.alt),img);else img.parentNode.removeChild(img);}"
          "bridge();"
          "}"
          "var imgs=document.getElementsByTagName('img');"

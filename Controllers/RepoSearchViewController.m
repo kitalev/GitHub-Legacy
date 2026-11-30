@@ -115,7 +115,7 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
     self.searchBar.delegate = self;
 
     self.searchBar.scopeButtonTitles = [self localizedScopeButtonTitles];
-    BOOL legacyScopeBar = ![UISegmentedControl instancesRespondToSelector:@selector(setBackgroundImage:forState:barMetrics:)];
+    BOOL legacyScopeBar = GHUsesLegacyLook() || ![UISegmentedControl instancesRespondToSelector:@selector(setBackgroundImage:forState:barMetrics:)];
     if (!GHUsesLegacyLook() && ![UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)]) legacyScopeBar = YES;
     self.searchBar.showsScopeBar = !legacyScopeBar;
     [self.searchBar sizeToFit];
@@ -201,9 +201,9 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
     self.searchBar.barStyle = [GHThemeManager sharedManager].darkModeEnabled ? UIBarStyleBlack : UIBarStyleDefault;
 
-    self.searchBar.scopeBarBackgroundImage = [self solidColorImage:GHBackgroundColor()];
-
-    self.searchBar.backgroundImage = [self solidColorImage:GHBackgroundColor()];
+    UIImage *background = [self solidColorImage:GHBackgroundColor()];
+    self.searchBar.scopeBarBackgroundImage = background;
+    self.searchBar.backgroundImage = background;
     BOOL darkMinimal = !GHUsesLegacyLook() && [GHThemeManager sharedManager].darkModeEnabled;
     UIImage *searchIcon = darkMinimal ? [GHIconRenderer searchIconWithColor:GHSecondaryTextColor() size:15] : nil;
     if ([searchIcon respondsToSelector:@selector(imageWithRenderingMode:)]) {

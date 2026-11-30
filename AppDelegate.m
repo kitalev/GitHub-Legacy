@@ -123,6 +123,10 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
     }
 }
 
+- (void)application:(UIApplication *)application didChangeStatusBarFrame:(CGRect)oldStatusBarFrame {
+    [[GHThemeManager sharedManager] updateStatusBarBackgroundForWindow:self.window];
+}
+
 - (void)rebuildInterfaceAfterStyleChange {
     NSUInteger section = self.sidebarViewController ? self.sidebarViewController.selectedIndex : self.tabBarController.selectedIndex;
     GHSidebarViewController *previousSidebar = self.sidebarViewController;

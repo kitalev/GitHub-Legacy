@@ -40,6 +40,7 @@
 
 + (NSString *)htmlDocumentWrappingBody:(NSString *)bodyHTML pixelWidth:(CGFloat)pixelWidth;
 
++ (NSString *)readmePreviewBodyWithFullLink:(NSString *)body;
 + (NSString *)htmlDocumentForProfileReadmeBody:(NSString *)bodyHTML pixelWidth:(CGFloat)pixelWidth;
 
 + (NSString *)autoCloseUnclosedTagsInHTML:(NSString *)html;
