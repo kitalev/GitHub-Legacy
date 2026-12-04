@@ -11,10 +11,13 @@
 #import "GHLocalization.h"
 #import "GHListPager.h"
 
-@interface StarredReposViewController ()
+@interface StarredReposViewController () <UISearchBarDelegate>
 @property (nonatomic, strong) NSMutableArray *repos;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 @property (nonatomic, strong) UIButton *settingsButton;
+@property (nonatomic, strong) UIButton *searchButton;
+@property (nonatomic, strong) UISearchBar *searchBar;
+@property (nonatomic, copy) NSArray *matchingRepos;
 @property (nonatomic, strong) GHListPager *pager;
 @property (nonatomic, assign) CGFloat signInHeaderHeight;
 @end
@@ -44,10 +47,9 @@
     self.settingsButton = [UIButton buttonWithType:UIButtonTypeCustom];
     self.settingsButton.frame = CGRectMake(0, 0, 30, 30);
     [self.settingsButton addTarget:self action:@selector(settingsButtonTapped) forControlEvents:UIControlEventTouchUpInside];
-    if (self.viewedLogin.length == 0) {
-
-        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:self.settingsButton];
-    }
+    self.searchButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    [self.searchButton addTarget:self action:@selector(searchButtonTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self updateNavigationButtons];
 
     if (GHPullToRefreshAvailable()) {
         self.refreshControl = [[UIRefreshControl alloc] init];
@@ -74,7 +76,7 @@
     } appender:^(NSArray *items) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         [strongSelf.repos addObjectsFromArray:items];
-        [strongSelf.tableView reloadData];
+        [strongSelf reloadFilteredRows];
     }];
 }
 
@@ -102,8 +104,79 @@
     }
 }
 
+- (BOOL)canSearch {
+    return self.viewedLogin.length > 0 || [GHAuthManager sharedManager].isAuthenticated;
+}
+
+- (void)updateNavigationButtons {
+    UIBarButtonItem *search = [[UIBarButtonItem alloc] initWithCustomView:self.searchButton];
+    UIBarButtonItem *settings = [[UIBarButtonItem alloc] initWithCustomView:self.settingsButton];
+    self.searchButton.accessibilityLabel = GHL(@"Поиск");
+    if (self.viewedLogin.length) self.navigationItem.rightBarButtonItems = @[search];
+    else self.navigationItem.rightBarButtonItems = [self canSearch] ? @[settings, search] : @[settings];
+}
+
+- (void)searchButtonTapped {
+    if (self.searchBar) {
+        [self searchBarCancelButtonClicked:self.searchBar];
+        return;
+    }
+    self.searchBar = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 44)];
+    self.searchBar.delegate = self;
+    self.searchBar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    self.searchBar.placeholder = GHL(@"Название репозитория");
+    self.searchBar.showsCancelButton = YES;
+    self.searchBar.barStyle = [GHThemeManager sharedManager].darkModeEnabled ? UIBarStyleBlack : UIBarStyleDefault;
+    [self updateSignInHeader];
+    [self.tableView scrollRectToVisible:self.searchBar.frame animated:NO];
+    [self.searchBar becomeFirstResponder];
+}
+
+- (NSArray *)displayedRepos {
+    return self.matchingRepos ?: self.repos;
+}
+
+- (void)reloadFilteredRows {
+    NSString *query = [self.searchBar.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    self.matchingRepos = nil;
+    if (query.length) {
+        NSMutableArray *matches = [NSMutableArray array];
+        for (NSDictionary *repo in self.repos) {
+            for (NSString *key in @[@"full_name", @"name", @"description"]) {
+                NSString *value = repo[key];
+                if ([value isKindOfClass:[NSString class]] &&
+                    [value rangeOfString:query options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch].location != NSNotFound) {
+                    [matches addObject:repo];
+                    break;
+                }
+            }
+        }
+        self.matchingRepos = matches;
+    }
+    [self.tableView reloadData];
+    // Search all favourites, even if the current pages contain no match.
+    if (query.length) [self.pager loadMoreIfNeededForRow:self.repos.count ofCount:self.repos.count];
+}
+
+- (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText {
+    [self reloadFilteredRows];
+}
+
+- (void)searchBarSearchButtonClicked:(UISearchBar *)searchBar {
+    [searchBar resignFirstResponder];
+}
+
+- (void)searchBarCancelButtonClicked:(UISearchBar *)searchBar {
+    [searchBar resignFirstResponder];
+    self.searchBar = nil;
+    [self updateSignInHeader];
+    [self reloadFilteredRows];
+}
+
 - (void)handleLanguageDidChange {
     if (self.viewedLogin.length == 0) self.title = GHL(@"Избранное");
+    self.searchBar.placeholder = GHL(@"Название репозитория");
+    [self updateNavigationButtons];
     [self updateSignInHeader];
     [self.tableView reloadData];
 }
@@ -119,6 +192,9 @@
 
 - (void)applyTheme {
     GHStyleSettingsButton(self.settingsButton);
+    UIColor *iconColor = GHUsesLegacyLook() ? [UIColor whiteColor] : GHSettingsIconColor();
+    GHStyleBarIconButton(self.searchButton, [GHIconRenderer searchIconWithColor:iconColor size:18]);
+    self.searchBar.barStyle = [GHThemeManager sharedManager].darkModeEnabled ? UIBarStyleBlack : UIBarStyleDefault;
     GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
     self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
@@ -137,6 +213,7 @@
 }
 
 - (void)reload {
+    [self updateNavigationButtons];
     [self updateSignInHeader];
 
     if (self.viewedLogin.length > 0) {
@@ -148,7 +225,7 @@
             if (GHPullToRefreshAvailable()) { [strongSelf.refreshControl endRefreshing]; } else { [strongSelf.gh_legacyRefreshControl endRefreshing]; }
             if (!error && [jsonObject isKindOfClass:[NSArray class]]) {
                 [strongSelf applyFirstPage:jsonObject];
-                [strongSelf.tableView reloadData];
+                [strongSelf reloadFilteredRows];
             }
         }];
         return;
@@ -156,7 +233,8 @@
 
     if (![GHAuthManager sharedManager].isAuthenticated) {
         [self.repos removeAllObjects];
-        [self.tableView reloadData];
+        [self.pager resetWithFirstPage:@[]];
+        [self reloadFilteredRows];
         if (GHPullToRefreshAvailable()) { [self.refreshControl endRefreshing]; } else { [self.gh_legacyRefreshControl endRefreshing]; }
         return;
     }
@@ -179,7 +257,7 @@
         }
 
         [strongSelf applyFirstPage:[jsonObject isKindOfClass:[NSArray class]] ? jsonObject : @[]];
-        [strongSelf.tableView reloadData];
+        [strongSelf reloadFilteredRows];
     }];
 }
 
@@ -191,10 +269,12 @@
 }
 
 - (void)updateSignInHeader {
-    if (self.viewedLogin.length > 0 || [GHAuthManager sharedManager].isAuthenticated) {
-        self.tableView.tableHeaderView = nil;
+    if ([self canSearch]) {
+        if (self.tableView.tableHeaderView != self.searchBar) self.tableView.tableHeaderView = self.searchBar;
         return;
     }
+    [self.searchBar resignFirstResponder];
+    self.searchBar = nil;
     CGFloat width = self.tableView.bounds.size.width > 0 ? self.tableView.bounds.size.width : 320;
     UIView *placeholder = GHSignInPlaceholderView(GHL(@"Войдите в аккаунт, чтобы видеть избранные репозитории"),
                                                   width, self, @selector(openSettingsFromPlaceholder));
@@ -216,7 +296,7 @@
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    if (self.tableView.tableHeaderView == nil) return;
+    if ([self canSearch] || self.tableView.tableHeaderView == nil) return;
     UIEdgeInsets insets = self.tableView.contentInset;
     CGFloat visible = self.tableView.bounds.size.height - insets.top - insets.bottom;
     BOOL widthChanged = fabs(self.tableView.tableHeaderView.frame.size.width - self.tableView.bounds.size.width) > 0.5;
@@ -230,13 +310,13 @@
     if (self.viewedLogin.length == 0 && ![GHAuthManager sharedManager].isAuthenticated) {
         return 0;
     }
-    return self.repos.count;
+    return self.displayedRepos.count;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     GHStarredRepoCell *cell = [tableView gh_dequeueCellWithIdentifier:@"StarredCell" forIndexPath:indexPath];
     cell.backgroundColor = GHCellBackgroundColor();
-    [cell configureWithRepo:self.repos[indexPath.row]];
+    [cell configureWithRepo:self.displayedRepos[indexPath.row]];
     return cell;
 }
 
@@ -244,17 +324,18 @@
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
     GHStyleLegacyRepositoryRow(cell);
-    [self.pager loadMoreIfNeededForRow:indexPath.row ofCount:self.repos.count];
+    if (!self.matchingRepos) [self.pager loadMoreIfNeededForRow:indexPath.row ofCount:self.repos.count];
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    return [GHStarredRepoCell heightForRepo:self.repos[indexPath.row] width:tableView.bounds.size.width];
+    return [GHStarredRepoCell heightForRepo:self.displayedRepos[indexPath.row] width:tableView.bounds.size.width];
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
 
-    NSDictionary *repo = self.repos[indexPath.row];
+    NSDictionary *repo = self.displayedRepos[indexPath.row];
+    [self.searchBar resignFirstResponder];
 
     RepoOverviewViewController *overviewVC = [[RepoOverviewViewController alloc] init];
     overviewVC.repo = repo;

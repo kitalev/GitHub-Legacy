@@ -276,8 +276,81 @@ static void GHStartObservingKeyboard(void) {
 
 %end
 
+// On iOS 8 the navigation delegate can belong to Safari's content view
+// instead of TabDocument. Preserve its optional callbacks and policy defaults.
+@interface GHSafariNavigationDelegate : NSObject
+@property (nonatomic, weak) id originalDelegate;
+@end
+
+@implementation GHSafariNavigationDelegate
+
+- (BOOL)respondsToSelector:(SEL)selector {
+    return [super respondsToSelector:selector] || [self.originalDelegate respondsToSelector:selector];
+}
+
+- (id)forwardingTargetForSelector:(SEL)selector {
+    id delegate = self.originalDelegate;
+    return [delegate respondsToSelector:selector] ? delegate : [super forwardingTargetForSelector:selector];
+}
+
+- (void)webView:(id)webView decidePolicyForNavigationAction:(id)action decisionHandler:(void (^)(NSInteger))decisionHandler {
+    SEL navigationTypeSelector = @selector(navigationType);
+    NSInteger type = -1;
+    if ([action respondsToSelector:navigationTypeSelector]) {
+        typedef NSInteger (*GHNavigationTypeGetter)(id, SEL);
+        type = ((GHNavigationTypeGetter)[action methodForSelector:navigationTypeSelector])(action, navigationTypeSelector);
+    }
+    id request = [action respondsToSelector:@selector(request)] ? [action performSelector:@selector(request)] : nil;
+    NSURL *url = [request respondsToSelector:@selector(URL)] ? [request URL] : nil;
+    id frame = [action respondsToSelector:@selector(targetFrame)] ? [action performSelector:@selector(targetFrame)] : nil;
+    // WKNavigationTypeLinkActivated is 0. Keep address-bar loads and subframes in Safari.
+    if (type == 0 && GHIsGitHubURL(url) && GHFrameInfoIsMainFrame(frame) && !gGHKeyboardVisible && GHRedirectEnabled()) {
+        decisionHandler(0);
+        GHHandOffToApp(url);
+        return;
+    }
+    id delegate = self.originalDelegate;
+    if ([delegate respondsToSelector:_cmd]) {
+        typedef void (*GHPolicyHandler)(id, SEL, id, id, void (^)(NSInteger));
+        ((GHPolicyHandler)[delegate methodForSelector:_cmd])(delegate, _cmd, webView, action, decisionHandler);
+    } else {
+        decisionHandler(1);
+    }
+}
+
+@end
+
+%group GHRedirectHooksWKView8
+%hook WKWebView
+
+- (void)setNavigationDelegate:(id)delegate {
+    static char proxyKey;
+    GHSafariNavigationDelegate *proxy = objc_getAssociatedObject(self, &proxyKey);
+    if (!delegate || delegate == proxy) {
+        %orig;
+        if (!delegate) objc_setAssociatedObject(self, &proxyKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    if (!proxy) {
+        proxy = [[GHSafariNavigationDelegate alloc] init];
+        objc_setAssociatedObject(self, &proxyKey, proxy, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    proxy.originalDelegate = delegate;
+    %orig(proxy);
+}
+
+%end
+%end
+
 %ctor {
     GHStartObservingKeyboard();
+    float version = [[[UIDevice currentDevice] systemVersion] floatValue];
+    if (version >= 8.0 && version < 9.0) {
+        Class webViewClass = NSClassFromString(@"WKWebView");
+        if (webViewClass && class_getInstanceMethod(webViewClass, @selector(setNavigationDelegate:))) {
+            %init(GHRedirectHooksWKView8, WKWebView = webViewClass);
+        }
+    }
     Class tabDocumentClass = objc_getClass("TabDocument");
     if (tabDocumentClass == Nil) return;
 

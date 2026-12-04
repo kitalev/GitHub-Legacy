@@ -1256,31 +1256,45 @@ static UIImage *GHGlossyBackButtonImage(BOOL dark, BOOL pressed, UIBarMetrics me
     BOOL compact = metrics == UIBarMetricsLandscapePhone;
     if (images[dark][pressed][compact]) return images[dark][pressed][compact];
     CGFloat height = compact ? 24 : 30;
-    CGSize size = CGSizeMake(30, height);
+    CGSize size = CGSizeMake(32, height);
     UIGraphicsBeginImageContextWithOptions(size, NO, 0);
     CGContextRef context = UIGraphicsGetCurrentContext();
     UIBezierPath *path = [UIBezierPath bezierPath];
-    [path moveToPoint:CGPointMake(1, height / 2)];
-    [path addLineToPoint:CGPointMake(10, 2)];
-    [path addQuadCurveToPoint:CGPointMake(14, 1) controlPoint:CGPointMake(11, 1)];
-    [path addLineToPoint:CGPointMake(25, 1)];
-    [path addQuadCurveToPoint:CGPointMake(29, 5) controlPoint:CGPointMake(29, 1)];
-    [path addLineToPoint:CGPointMake(29, height - 5)];
-    [path addQuadCurveToPoint:CGPointMake(25, height - 1) controlPoint:CGPointMake(29, height - 1)];
-    [path addLineToPoint:CGPointMake(14, height - 1)];
-    [path addQuadCurveToPoint:CGPointMake(10, height - 2) controlPoint:CGPointMake(11, height - 1)];
+    CGFloat middle = floor(height / 2);
+    [path moveToPoint:CGPointMake(1.5, middle)];
+    [path addLineToPoint:CGPointMake(11.5, 3.5)];
+    [path addQuadCurveToPoint:CGPointMake(15, 1.5) controlPoint:CGPointMake(13, 1.5)];
+    [path addLineToPoint:CGPointMake(26, 1.5)];
+    [path addQuadCurveToPoint:CGPointMake(30.5, 6) controlPoint:CGPointMake(30.5, 1.5)];
+    [path addLineToPoint:CGPointMake(30.5, height - 6)];
+    [path addQuadCurveToPoint:CGPointMake(26, height - 1.5) controlPoint:CGPointMake(30.5, height - 1.5)];
+    [path addLineToPoint:CGPointMake(15, height - 1.5)];
+    [path addQuadCurveToPoint:CGPointMake(11.5, height - 3.5) controlPoint:CGPointMake(13, height - 1.5)];
     [path closePath];
-    UIColor *top = dark ? [UIColor colorWithWhite:pressed ? 0.26 : 0.42 alpha:1]
-        : [UIColor colorWithRed:0.48 green:0.57 blue:0.71 alpha:1];
-    UIColor *bottom = dark ? [UIColor colorWithWhite:pressed ? 0.08 : 0.18 alpha:1]
-        : [UIColor colorWithRed:0.25 green:0.35 blue:pressed ? 0.47 : 0.54 alpha:1];
+
+    UIColor *top = dark ? [UIColor colorWithWhite:pressed ? 0.29 : 0.48 alpha:1]
+        : [UIColor colorWithRed:0.57 green:0.66 blue:0.79 alpha:1];
+    UIColor *bottom = dark ? [UIColor colorWithWhite:pressed ? 0.10 : 0.18 alpha:1]
+        : [UIColor colorWithRed:0.29 green:0.40 blue:pressed ? 0.55 : 0.62 alpha:1];
+    CGContextSaveGState(context);
+    CGContextTranslateCTM(context, 0, 1);
+    [[UIColor colorWithWhite:1 alpha:dark ? 0.16 : 0.36] setStroke];
+    [path stroke];
+    CGContextRestoreGState(context);
+
     CGContextSaveGState(context);
     [path addClip];
     GHFillVerticalGradient(context, (CGRect){CGPointZero, size}, top, bottom);
-    CGContextRestoreGState(context);
-    [[UIColor colorWithWhite:0.2 alpha:0.8] setStroke];
+    GHFillVerticalGradient(context, CGRectMake(0, 2, size.width, middle - 2),
+        [UIColor colorWithWhite:1 alpha:pressed ? 0.15 : 0.29],
+        [UIColor colorWithWhite:1 alpha:pressed ? 0.04 : 0.09]);
+    CGContextTranslateCTM(context, 0, 1);
+    [[UIColor colorWithWhite:1 alpha:0.24] setStroke];
     [path stroke];
-    UIImage *image = [[UIGraphicsGetImageFromCurrentImageContext() stretchableImageWithLeftCapWidth:18 topCapHeight:0]
+    CGContextRestoreGState(context);
+    [[UIColor colorWithRed:0.18 green:0.24 blue:0.33 alpha:0.9] setStroke];
+    [path stroke];
+    UIImage *image = [[UIGraphicsGetImageFromCurrentImageContext() stretchableImageWithLeftCapWidth:19 topCapHeight:0]
         imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
     UIGraphicsEndImageContext();
     images[dark][pressed][compact] = image;
