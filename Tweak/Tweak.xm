@@ -5,7 +5,7 @@
 static char kGHHandedOffURLKey;
 
 static BOOL GHIsGitHubURL(NSURL *url) {
-    if (url == nil) return NO;
+    if (![url isKindOfClass:[NSURL class]]) return NO;
     NSString *scheme = url.scheme.lowercaseString;
     if (![scheme isEqualToString:@"http"] && ![scheme isEqualToString:@"https"]) return NO;
 
@@ -105,11 +105,6 @@ static void GHStartObservingKeyboard(void) {
                  object:nil];
 }
 
-static BOOL GHUsesModernNavigationDelegate(void) {
-    NSString *version = [[UIDevice currentDevice] systemVersion];
-    return [version compare:@"9.0" options:NSNumericSearch] != NSOrderedAscending;
-}
-
 %group GHRedirectHooksLegacy
 
 %hook TabDocument
@@ -121,15 +116,15 @@ static BOOL GHUsesModernNavigationDelegate(void) {
                    decisionListener:(id)decisionListener {
     NSURL *url = [request respondsToSelector:@selector(URL)] ? [request URL] : nil;
 
-    if (GHIsGitHubURL(url) && GHIsMainFrame(webView, frame) && !gGHKeyboardVisible && GHRedirectEnabled()) {
-        if ([decisionListener respondsToSelector:@selector(ignore)]) {
+    if (GHIsGitHubURL(url) && GHIsMainFrame(webView, frame) && !gGHKeyboardVisible &&
+        GHRedirectEnabled() && [decisionListener respondsToSelector:@selector(ignore)]) {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
             [decisionListener performSelector:@selector(ignore)];
 #pragma clang diagnostic pop
-        }
         GHMarkHandedOff(self, url);
         GHHandOffToApp(url);
+        return;
     }
 
     %orig;
@@ -286,24 +281,23 @@ static BOOL GHUsesModernNavigationDelegate(void) {
     Class tabDocumentClass = objc_getClass("TabDocument");
     if (tabDocumentClass == Nil) return;
 
-    if (GHUsesModernNavigationDelegate()) {
-        if (class_getInstanceMethod(tabDocumentClass, @selector(webView:decidePolicyForNavigationAction:decisionHandler:)) != NULL) {
-            %init(GHRedirectHooksModern);
-        }
-    } else {
-        if (class_getInstanceMethod(tabDocumentClass, @selector(webView:decidePolicyForNavigationAction:request:frame:decisionListener:)) != NULL) {
-            %init(GHRedirectHooksLegacy);
-        }
-        if (class_getInstanceMethod(tabDocumentClass, @selector(loadURL:userDriven:)) != NULL) {
-            %init(GHRedirectHooksLoadURL);
-        }
+    // Safari shipped WebKit 2 on iOS 8. Choose policy callbacks by
+    // selector availability instead of assuming that it still uses WebKit 1.
+    BOOL hasWKPolicy = class_getInstanceMethod(tabDocumentClass, @selector(webView:decidePolicyForNavigationAction:decisionHandler:)) != NULL;
+    if (hasWKPolicy) {
+        %init(GHRedirectHooksModern);
+    }
+    if (class_getInstanceMethod(tabDocumentClass, @selector(webView:decidePolicyForNavigationAction:request:frame:decisionListener:)) != NULL) {
+        %init(GHRedirectHooksLegacy);
+    }
+    if (!hasWKPolicy && class_getInstanceMethod(tabDocumentClass, @selector(loadURL:userDriven:)) != NULL) {
+        %init(GHRedirectHooksLoadURL);
     }
 
     if (class_getInstanceMethod(tabDocumentClass, @selector(webView:decidePolicyForNavigationAction:preferences:decisionHandler:)) != NULL) {
         %init(GHRedirectHooksPreferences);
     }
-    if (GHUsesModernNavigationDelegate()
-        && class_getInstanceMethod(tabDocumentClass, @selector(webView:didStartProvisionalNavigation:)) != NULL) {
+    if (class_getInstanceMethod(tabDocumentClass, @selector(webView:didStartProvisionalNavigation:)) != NULL) {
         %init(GHRedirectHooksProvisional);
     }
     if (class_getInstanceMethod(tabDocumentClass, @selector(becameActive)) != NULL) {
