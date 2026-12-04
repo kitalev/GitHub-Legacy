@@ -40,6 +40,7 @@
 
 + (NSString *)htmlDocumentWrappingBody:(NSString *)bodyHTML pixelWidth:(CGFloat)pixelWidth;
 
++ (NSString *)profileBodyByResolvingStatsImages:(NSString *)body login:(NSString *)login;
 + (NSString *)readmePreviewBodyWithFullLink:(NSString *)body;
 + (NSString *)htmlDocumentForProfileReadmeBody:(NSString *)bodyHTML pixelWidth:(CGFloat)pixelWidth;
 

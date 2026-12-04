@@ -70,6 +70,10 @@ static const NSUInteger kGHMaxRewrittenSVGBytes = 512 * 1024;
 }
 
 + (BOOL)isStatsCardURL:(NSURL *)url {
+    if ([url.host isEqualToString:@"camo.githubusercontent.com"]) {
+        // Hex for https://github-readme-stats-fast.vercel.app/api
+        return [url.lastPathComponent hasPrefix:@"68747470733a2f2f6769746875622d726561646d652d73746174732d666173742e76657263656c2e6170702f617069"];
+    }
     if (![url.host isEqualToString:@"github-readme-stats-fast.vercel.app"]) return NO;
     NSString *path = url.path;
     return [path isEqualToString:@"/api"] || [path isEqualToString:@"/api/top-langs"];
@@ -261,6 +265,13 @@ static const NSUInteger kGHMaxRewrittenSVGBytes = 512 * 1024;
                     NSRegularExpression *hiddenRow = [NSRegularExpression regularExpressionWithPattern:@"(\\.stagger\\s*\\{\\s*opacity:\\s*)0"
                         options:0 error:NULL];
                     source = [hiddenRow stringByReplacingMatchesInString:source options:0 range:NSMakeRange(0, source.length) withTemplate:@"$1 1"];
+                    // Old SVG engines ignore CSS geometry. The coloured rect fills
+                    // its nested SVG, whose width already represents the percentage.
+                    NSRegularExpression *progress = [NSRegularExpression regularExpressionWithPattern:
+                        @"(<rect\\b(?![^>]*\\swidth\\s*=)[^>]*\\bclass=\"lang-progress\"[^>]*)(/>)"
+                        options:0 error:NULL];
+                    source = [progress stringByReplacingMatchesInString:source options:0 range:NSMakeRange(0, source.length)
+                        withTemplate:@"$1 width=\"100%\"$2"];
                     source = [source stringByReplacingOccurrencesOfString:@"@keyframes " withString:@"@-webkit-keyframes "];
                     source = [source stringByReplacingOccurrencesOfString:@"animation:" withString:@"-webkit-animation:"];
                     source = [source stringByReplacingOccurrencesOfString:@"animation-delay:" withString:@"-webkit-animation-delay:"];

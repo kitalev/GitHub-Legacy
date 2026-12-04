@@ -1300,6 +1300,37 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     return [self htmlDocumentWrappingBody:bodyHTML pixelWidth:pixelWidth imageScript:@""];
 }
 
++ (NSString *)profileBodyByResolvingStatsImages:(NSString *)body login:(NSString *)login {
+    if (!body.length || [body rangeOfString:@"https://github-readme-stats-fast.vercel.app/"].location == NSNotFound) return body;
+    if ([login rangeOfString:@"^[A-Za-z0-9-]+$" options:NSRegularExpressionSearch].location == NSNotFound) return body;
+
+    NSURL *profileURL = [NSURL URLWithString:[@"https://github.com/" stringByAppendingString:login]];
+    NSURLRequest *request = [NSURLRequest requestWithURL:profileURL cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:6];
+    NSData *data = [NSURLConnection sendSynchronousRequest:request returningResponse:NULL error:NULL];
+    if (!data.length) return body;
+    NSString *profile = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    if (!profile.length) return body;
+
+    // GitHub signs the image proxy URL and includes the exact original URL as hex.
+    NSRegularExpression *camo = GHMarkdownRegex(@"https://camo\\.githubusercontent\\.com/[0-9a-f]{64}/([0-9a-f]+)", 0);
+    NSMutableDictionary *proxyURLs = [NSMutableDictionary dictionary];
+    [camo enumerateMatchesInString:profile options:0 range:NSMakeRange(0, profile.length)
+        usingBlock:^(NSTextCheckingResult *match, NSMatchingFlags flags, BOOL *stop) {
+            proxyURLs[[profile substringWithRange:[match rangeAtIndex:1]]] = [profile substringWithRange:match.range];
+        }];
+    if (!proxyURLs.count) return body;
+
+    return [self replaceMatchesInString:body pattern:@"(https://github-readme-stats-fast\\.vercel\\.app/[^\"'<>\\s]+)" options:0
+        transform:^NSString *(NSArray *groups) {
+            NSString *url = [groups[0] stringByReplacingOccurrencesOfString:@"&amp;" withString:@"&"];
+            NSData *bytes = [url dataUsingEncoding:NSUTF8StringEncoding];
+            const unsigned char *characters = bytes.bytes;
+            NSMutableString *hex = [NSMutableString stringWithCapacity:bytes.length * 2];
+            for (NSUInteger index = 0; index < bytes.length; index++) [hex appendFormat:@"%02x", characters[index]];
+            return proxyURLs[hex] ?: groups[0];
+        }];
+}
+
 + (NSString *)readmePreviewBodyWithFullLink:(NSString *)body {
     return [NSString stringWithFormat:@"<div class=\"readme-clip\">%@</div>"
         "<a href=\"app://readme-full\" class=\"show-more\">%@<span class=\"show-more-chev\"></span></a>",
@@ -1443,7 +1474,7 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
          "if(img.parentNode){if(img.alt)img.parentNode.replaceChild(document.createTextNode(img.alt),img);else img.parentNode.removeChild(img);}"
          "bridge();"
          "}"
-         "var imgs=document.getElementsByTagName('img');"
+         "bridge();var imgs=document.getElementsByTagName('img');"
          "for(var i=0;i<imgs.length;i++){"
          "(function(img){"
          "if((' '+(img.className||'')+' ').indexOf(' avatar ')>=0)return;"

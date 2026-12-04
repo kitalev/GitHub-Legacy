@@ -27,9 +27,9 @@ static NSString * const kGHProfileGraphCellID = @"GHProfileGraphCell";
 static NSString * const kGHProfileActivityCellID = @"GHProfileActivityCell";
 
 typedef NS_ENUM(NSInteger, GHProfileSectionKind) {
-    GHProfileSectionPinned = 0,
+    GHProfileSectionReadme = 0,
+    GHProfileSectionPinned,
     GHProfileSectionMenu,
-    GHProfileSectionReadme,
     GHProfileSectionGraph,
     GHProfileSectionActivity
 };
@@ -769,6 +769,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
                 NSString *markdown = [GHMarkdownRenderer markdownFromBase64Content:base64];
                 if (!markdown.length) return;
                 NSString *body = [GHMarkdownRenderer bodyHTMLFromMarkdown:markdown repoOwner:login repoName:login repoDefaultBranch:@"HEAD" progress:nil];
+                body = [GHMarkdownRenderer profileBodyByResolvingStatsImages:body login:login];
                 NSString *preview = [GHProfileBaseViewController previewBodyForReadme:body];
                 dispatch_async(dispatch_get_main_queue(), ^{
                     __strong typeof(weakSelf) self = weakSelf;
@@ -776,7 +777,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
                     self.readmeBody = body;
                     self.readmePreviewBody = preview;
                     self.readmeBaseURL = baseURL;
-                    self.readmePreviewHeight = 72;
+                    self.readmePreviewHeight = 96;
                     [self.tableView reloadData];
                 });
             }
@@ -871,8 +872,8 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 }
 
 - (GHProfileSectionKind)kindOfSection:(NSInteger)section {
-    if (![self hasPinnedSection]) section += 1;
-    if (self.readmeBody.length == 0 && section >= GHProfileSectionReadme) section += 1;
+    if (!self.readmeBody.length) section += 1;
+    if (![self hasPinnedSection] && section >= GHProfileSectionPinned) section += 1;
     return (GHProfileSectionKind)section;
 }
 

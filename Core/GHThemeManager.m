@@ -353,8 +353,13 @@ UINavigationController *GHMakeNavigationController(UIViewController *root) {
                                           UITextAttributeFont: [UIFont systemFontOfSize:16],
                                      UITextAttributeTextShadowColor: [UIColor clearColor]};
             [appearance setTitleTextAttributes:attrs forState:UIControlStateNormal];
-        } else {
+        } else if (customGloss) {
             GHStyleNavigationTextBarButton(appearance);
+        } else if (supportsBarTintColor) {
+            NSDictionary *attrs = @{GHForegroundColorAttributeName(): barButtonTint ?: GHReactionAccentColor()};
+            [appearance setTitleTextAttributes:attrs forState:UIControlStateNormal];
+            [appearance setTitleTextAttributes:attrs forState:UIControlStateHighlighted];
+            [appearance setTitleTextAttributes:nil forState:UIControlStateDisabled];
         }
     }
 
