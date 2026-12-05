@@ -51,6 +51,7 @@ static NSDictionary *GHTranslations(void) {
             @"Ошибка": @"Error",
             @"Загрузка…": @"Loading…",
             @"Отмена": @"Cancel",
+            @"Закрыть": @"Close",
             @"Войти": @"Sign In",
             @"Вход": @"Sign In",
             @"Вход через github.com": @"Sign in via github.com",

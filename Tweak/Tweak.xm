@@ -36,7 +36,10 @@ static BOOL gGHKeyboardVisible = NO;
         typedef void (*GHOpenURLFunction)(id, SEL, NSURL *, NSDictionary *, id);
         ((GHOpenURLFunction)[application methodForSelector:modernOpen])(application, modernOpen, appURL, [NSDictionary dictionary], nil);
     } else {
-        [application openURL:appURL];
+        BOOL opened = [application openURL:appURL];
+        if ([[[UIDevice currentDevice] systemVersion] hasPrefix:@"8."]) {
+            NSLog(@"[GitHubLegacyRedirect] Open GitHub Legacy: %@", opened ? @"accepted" : @"rejected");
+        }
     }
 }
 
@@ -285,6 +288,9 @@ static void GHStartObservingKeyboard(void) {
 @implementation GHSafariNavigationDelegate
 
 - (BOOL)respondsToSelector:(SEL)selector {
+    if (selector == @selector(_webView:decidePolicyForNavigationAction:userInfo:decisionHandler:)) {
+        return [self.originalDelegate respondsToSelector:selector];
+    }
     return [super respondsToSelector:selector] || [self.originalDelegate respondsToSelector:selector];
 }
 
@@ -293,7 +299,7 @@ static void GHStartObservingKeyboard(void) {
     return [delegate respondsToSelector:selector] ? delegate : [super forwardingTargetForSelector:selector];
 }
 
-- (void)webView:(id)webView decidePolicyForNavigationAction:(id)action decisionHandler:(void (^)(NSInteger))decisionHandler {
+- (BOOL)redirectNavigationAction:(id)action decisionHandler:(void (^)(NSInteger))decisionHandler {
     SEL navigationTypeSelector = @selector(navigationType);
     NSInteger type = -1;
     if ([action respondsToSelector:navigationTypeSelector]) {
@@ -307,8 +313,25 @@ static void GHStartObservingKeyboard(void) {
     if (type == 0 && GHIsGitHubURL(url) && GHFrameInfoIsMainFrame(frame) && !gGHKeyboardVisible && GHRedirectEnabled()) {
         decisionHandler(0);
         GHHandOffToApp(url);
-        return;
+        return YES;
     }
+    return NO;
+}
+
+- (void)_webView:(id)webView decidePolicyForNavigationAction:(id)action userInfo:(id)userInfo
+    decisionHandler:(void (^)(NSInteger))decisionHandler {
+    if ([self redirectNavigationAction:action decisionHandler:decisionHandler]) return;
+    id delegate = self.originalDelegate;
+    if ([delegate respondsToSelector:_cmd]) {
+        typedef void (*GHPrivatePolicyHandler)(id, SEL, id, id, id, void (^)(NSInteger));
+        ((GHPrivatePolicyHandler)[delegate methodForSelector:_cmd])(delegate, _cmd, webView, action, userInfo, decisionHandler);
+    } else {
+        decisionHandler(1);
+    }
+}
+
+- (void)webView:(id)webView decidePolicyForNavigationAction:(id)action decisionHandler:(void (^)(NSInteger))decisionHandler {
+    if ([self redirectNavigationAction:action decisionHandler:decisionHandler]) return;
     id delegate = self.originalDelegate;
     if ([delegate respondsToSelector:_cmd]) {
         typedef void (*GHPolicyHandler)(id, SEL, id, id, void (^)(NSInteger));
@@ -347,7 +370,9 @@ static void GHStartObservingKeyboard(void) {
     float version = [[[UIDevice currentDevice] systemVersion] floatValue];
     if (version >= 8.0 && version < 9.0) {
         Class webViewClass = NSClassFromString(@"WKWebView");
-        if (webViewClass && class_getInstanceMethod(webViewClass, @selector(setNavigationDelegate:))) {
+        BOOL hasWKDelegate = webViewClass && class_getInstanceMethod(webViewClass, @selector(setNavigationDelegate:));
+        NSLog(@"[GitHubLegacyRedirect] Safari 8 tweak loaded, WK navigation delegate: %@", hasWKDelegate ? @"available" : @"unavailable");
+        if (hasWKDelegate) {
             %init(GHRedirectHooksWKView8, WKWebView = webViewClass);
         }
     }

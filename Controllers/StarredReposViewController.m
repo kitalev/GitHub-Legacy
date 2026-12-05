@@ -17,6 +17,8 @@
 @property (nonatomic, strong) UIButton *settingsButton;
 @property (nonatomic, strong) UIButton *searchButton;
 @property (nonatomic, strong) UISearchBar *searchBar;
+@property (nonatomic, strong) UIView *searchHeader;
+@property (nonatomic, strong) UIButton *closeSearchButton;
 @property (nonatomic, copy) NSArray *matchingRepos;
 @property (nonatomic, strong) GHListPager *pager;
 @property (nonatomic, assign) CGFloat signInHeaderHeight;
@@ -125,11 +127,34 @@
     self.searchBar.delegate = self;
     self.searchBar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     self.searchBar.placeholder = GHL(@"Название репозитория");
-    self.searchBar.showsCancelButton = YES;
+    self.searchHeader = [[UIView alloc] initWithFrame:self.searchBar.frame];
+    [self.searchHeader addSubview:self.searchBar];
+    self.closeSearchButton = GHMakeButton(GHButtonStyleSecondary);
+    self.closeSearchButton.titleLabel.font = [UIFont boldSystemFontOfSize:13];
+    self.closeSearchButton.contentEdgeInsets = UIEdgeInsetsMake(0, 8, 0, 8);
+    [self.closeSearchButton addTarget:self action:@selector(closeStarredSearch) forControlEvents:UIControlEventTouchUpInside];
+    [self.searchHeader addSubview:self.closeSearchButton];
+    [self layoutSearchHeader];
     self.searchBar.barStyle = [GHThemeManager sharedManager].darkModeEnabled ? UIBarStyleBlack : UIBarStyleDefault;
     [self updateSignInHeader];
-    [self.tableView scrollRectToVisible:self.searchBar.frame animated:NO];
+    [self.tableView scrollRectToVisible:self.searchHeader.frame animated:NO];
     [self.searchBar becomeFirstResponder];
+}
+
+- (void)layoutSearchHeader {
+    if (!self.searchHeader) return;
+    CGFloat width = self.tableView.bounds.size.width;
+    self.searchHeader.frame = CGRectMake(0, 0, width, 44);
+    self.searchHeader.backgroundColor = GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHBackgroundColor();
+    GHStyleButton(self.closeSearchButton, GHButtonStyleSecondary);
+    [self.closeSearchButton setTitle:GHL(@"Закрыть") forState:UIControlStateNormal];
+    CGFloat buttonWidth = MAX(44, ceil([self.closeSearchButton sizeThatFits:CGSizeMake(width, 32)].width));
+    self.closeSearchButton.frame = CGRectMake(width - buttonWidth - 6, 6, buttonWidth, 32);
+    self.searchBar.frame = CGRectMake(0, 0, MAX(0, width - buttonWidth - 10), 44);
+}
+
+- (void)closeStarredSearch {
+    [self searchBarCancelButtonClicked:self.searchBar];
 }
 
 - (NSArray *)displayedRepos {
@@ -169,6 +194,8 @@
 - (void)searchBarCancelButtonClicked:(UISearchBar *)searchBar {
     [searchBar resignFirstResponder];
     self.searchBar = nil;
+    self.searchHeader = nil;
+    self.closeSearchButton = nil;
     [self updateSignInHeader];
     [self reloadFilteredRows];
 }
@@ -176,6 +203,7 @@
 - (void)handleLanguageDidChange {
     if (self.viewedLogin.length == 0) self.title = GHL(@"Избранное");
     self.searchBar.placeholder = GHL(@"Название репозитория");
+    [self layoutSearchHeader];
     [self updateNavigationButtons];
     [self updateSignInHeader];
     [self.tableView reloadData];
@@ -195,6 +223,7 @@
     UIColor *iconColor = GHUsesLegacyLook() ? [UIColor whiteColor] : GHSettingsIconColor();
     GHStyleBarIconButton(self.searchButton, [GHIconRenderer searchIconWithColor:iconColor size:18]);
     self.searchBar.barStyle = [GHThemeManager sharedManager].darkModeEnabled ? UIBarStyleBlack : UIBarStyleDefault;
+    [self layoutSearchHeader];
     GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
     self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
@@ -270,11 +299,13 @@
 
 - (void)updateSignInHeader {
     if ([self canSearch]) {
-        if (self.tableView.tableHeaderView != self.searchBar) self.tableView.tableHeaderView = self.searchBar;
+        if (self.tableView.tableHeaderView != self.searchHeader) self.tableView.tableHeaderView = self.searchHeader;
         return;
     }
     [self.searchBar resignFirstResponder];
     self.searchBar = nil;
+    self.searchHeader = nil;
+    self.closeSearchButton = nil;
     CGFloat width = self.tableView.bounds.size.width > 0 ? self.tableView.bounds.size.width : 320;
     UIView *placeholder = GHSignInPlaceholderView(GHL(@"Войдите в аккаунт, чтобы видеть избранные репозитории"),
                                                   width, self, @selector(openSettingsFromPlaceholder));
@@ -296,7 +327,14 @@
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    if ([self canSearch] || self.tableView.tableHeaderView == nil) return;
+    if ([self canSearch]) {
+        if (self.searchHeader && fabs(self.searchHeader.bounds.size.width - self.tableView.bounds.size.width) > 0.5) {
+            [self layoutSearchHeader];
+            self.tableView.tableHeaderView = self.searchHeader;
+        }
+        return;
+    }
+    if (self.tableView.tableHeaderView == nil) return;
     UIEdgeInsets insets = self.tableView.contentInset;
     CGFloat visible = self.tableView.bounds.size.height - insets.top - insets.bottom;
     BOOL widthChanged = fabs(self.tableView.tableHeaderView.frame.size.width - self.tableView.bounds.size.width) > 0.5;
