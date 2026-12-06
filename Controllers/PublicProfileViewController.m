@@ -117,8 +117,6 @@
     };
 }
 
-#pragma mark - Follow
-
 - (void)updateFollowButtonAppearance {
     self.followButton.enabled = !self.followActionInProgress;
 

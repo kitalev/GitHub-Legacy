@@ -128,8 +128,6 @@ static NSString * const kFileBrowserCellID = @"FileBrowserCell";
     self.emptyMessage = GHL(@"Папка пуста");
 }
 
-#pragma mark - UITableViewDataSource
-
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return self.entries.count > 0 ? self.entries.count : 1 + self.managerLinks.count;
 }
@@ -178,8 +176,6 @@ static NSString * const kFileBrowserCellID = @"FileBrowserCell";
     }
     return cell;
 }
-
-#pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];

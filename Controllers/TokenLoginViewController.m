@@ -244,8 +244,6 @@ static UILabel *GHTokenLoginMakeLabel(UIFont *font, NSTextAlignment alignment) {
     self.scrollView.contentSize = CGSizeMake(self.view.bounds.size.width, y);
 }
 
-#pragma mark - Status
-
 - (void)setStatus:(NSString *)status isError:(BOOL)isError {
     self.statusIsError = isError;
     self.statusLabel.text = status;
@@ -258,8 +256,6 @@ static UILabel *GHTokenLoginMakeLabel(UIFont *font, NSTextAlignment alignment) {
     self.loginButton.enabled = token.length > 0 && !self.spinner.isAnimating;
     if (self.statusIsError) [self setStatus:nil isError:NO];
 }
-
-#pragma mark - Actions
 
 - (void)pasteTapped {
     NSString *pasted = [[UIPasteboard generalPasteboard].string stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];

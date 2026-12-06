@@ -1,5 +1,9 @@
 
 #import <UIKit/UIKit.h>
+#import <WebKit/WKFrameInfo.h>
+#import <WebKit/WKNavigationAction.h>
+#import <WebKit/WKNavigationDelegate.h>
+#import <WebKit/WKUIDelegate.h>
 #import <objc/runtime.h>
 
 static char kGHHandedOffURLKey;
@@ -36,10 +40,7 @@ static BOOL gGHKeyboardVisible = NO;
         typedef void (*GHOpenURLFunction)(id, SEL, NSURL *, NSDictionary *, id);
         ((GHOpenURLFunction)[application methodForSelector:modernOpen])(application, modernOpen, appURL, [NSDictionary dictionary], nil);
     } else {
-        BOOL opened = [application openURL:appURL];
-        if ([[[UIDevice currentDevice] systemVersion] hasPrefix:@"8."]) {
-            NSLog(@"[GitHubLegacyRedirect] Open GitHub Legacy: %@", opened ? @"accepted" : @"rejected");
-        }
+        [application openURL:appURL];
     }
 }
 
@@ -279,108 +280,331 @@ static void GHStartObservingKeyboard(void) {
 
 %end
 
-// On iOS 8 the navigation delegate can belong to Safari's content view
-// instead of TabDocument. Preserve its optional callbacks and policy defaults.
-@interface GHSafariNavigationDelegate : NSObject
-@property (nonatomic, weak) id originalDelegate;
-@end
+static NSURL *GHLegacyAppURLForGitHubURL(NSURL *url) {
+    if (!GHIsGitHubURL(url) || !GHRedirectEnabled()) return nil;
 
-@implementation GHSafariNavigationDelegate
-
-- (BOOL)respondsToSelector:(SEL)selector {
-    if (selector == @selector(_webView:decidePolicyForNavigationAction:userInfo:decisionHandler:)) {
-        return [self.originalDelegate respondsToSelector:selector];
-    }
-    return [super respondsToSelector:selector] || [self.originalDelegate respondsToSelector:selector];
+    // Encode the whole URL as a single query value, including any existing escapes.
+    NSCharacterSet *urlValueCharacters = [NSCharacterSet characterSetWithCharactersInString:
+        @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"];
+    NSString *encoded = [url.absoluteString stringByAddingPercentEncodingWithAllowedCharacters:urlValueCharacters];
+    return encoded ? [NSURL URLWithString:[NSString stringWithFormat:@"githublegacy://open?url=%@", encoded]] : nil;
 }
 
-- (id)forwardingTargetForSelector:(SEL)selector {
-    id delegate = self.originalDelegate;
-    return [delegate respondsToSelector:selector] ? delegate : [super forwardingTargetForSelector:selector];
+static BOOL GHTryOpenGitHubURLOnSafari8(NSURL *url) {
+    NSURL *appURL = GHLegacyAppURLForGitHubURL(url);
+    return appURL && [[UIApplication sharedApplication] openURL:appURL];
 }
 
-- (BOOL)redirectNavigationAction:(id)action decisionHandler:(void (^)(NSInteger))decisionHandler {
-    SEL navigationTypeSelector = @selector(navigationType);
-    NSInteger type = -1;
-    if ([action respondsToSelector:navigationTypeSelector]) {
-        typedef NSInteger (*GHNavigationTypeGetter)(id, SEL);
-        type = ((GHNavigationTypeGetter)[action methodForSelector:navigationTypeSelector])(action, navigationTypeSelector);
-    }
-    id request = [action respondsToSelector:@selector(request)] ? [action performSelector:@selector(request)] : nil;
-    NSURL *url = [request respondsToSelector:@selector(URL)] ? [request URL] : nil;
-    id frame = [action respondsToSelector:@selector(targetFrame)] ? [action performSelector:@selector(targetFrame)] : nil;
-    // WKNavigationTypeLinkActivated is 0. Keep address-bar loads and subframes in Safari.
-    if (type == 0 && GHIsGitHubURL(url) && GHFrameInfoIsMainFrame(frame) && !gGHKeyboardVisible && GHRedirectEnabled()) {
-        decisionHandler(0);
-        GHHandOffToApp(url);
-        return YES;
-    }
-    return NO;
+static BOOL gGHForwardingSafari8IncomingURL = NO;
+static BOOL gGHTrackingSafari8AddressField = NO;
+static BOOL gGHFocusingSafari8AddressField = NO;
+static BOOL gGHSubmittingSafari8Address = NO;
+static __weak UITextField *gGHSafari8AddressField;
+
+static BOOL GHCanRedirectSafari8Navigation(void) {
+    if (gGHSubmittingSafari8Address) return YES;
+    if (!gGHTrackingSafari8AddressField) return !gGHKeyboardVisible;
+    return !gGHFocusingSafari8AddressField && ![gGHSafari8AddressField isFirstResponder];
 }
 
-- (void)_webView:(id)webView decidePolicyForNavigationAction:(id)action userInfo:(id)userInfo
-    decisionHandler:(void (^)(NSInteger))decisionHandler {
-    if ([self redirectNavigationAction:action decisionHandler:decisionHandler]) return;
-    id delegate = self.originalDelegate;
-    if ([delegate respondsToSelector:_cmd]) {
-        typedef void (*GHPrivatePolicyHandler)(id, SEL, id, id, id, void (^)(NSInteger));
-        ((GHPrivatePolicyHandler)[delegate methodForSelector:_cmd])(delegate, _cmd, webView, action, userInfo, decisionHandler);
-    } else {
-        decisionHandler(1);
+%group GHRedirectHooksNotes8
+%hook UIApplication
+
+- (BOOL)openURL:(NSURL *)url {
+    NSURL *appURL = GHLegacyAppURLForGitHubURL(url);
+    if (appURL) {
+        BOOL opened = %orig(appURL);
+        if (opened) return YES;
     }
+    return %orig;
 }
 
-- (void)webView:(id)webView decidePolicyForNavigationAction:(id)action decisionHandler:(void (^)(NSInteger))decisionHandler {
-    if ([self redirectNavigationAction:action decisionHandler:decisionHandler]) return;
-    id delegate = self.originalDelegate;
-    if ([delegate respondsToSelector:_cmd]) {
-        typedef void (*GHPolicyHandler)(id, SEL, id, id, void (^)(NSInteger));
-        ((GHPolicyHandler)[delegate methodForSelector:_cmd])(delegate, _cmd, webView, action, decisionHandler);
-    } else {
-        decisionHandler(1);
-    }
-}
+%end
+%end
 
-@end
+%group GHRedirectHooksSafari8ExternalURL
+%hook Application
 
-%group GHRedirectHooksWKView8
-%hook WKWebView
-
-- (void)setNavigationDelegate:(id)delegate {
-    static char proxyKey;
-    GHSafariNavigationDelegate *proxy = objc_getAssociatedObject(self, &proxyKey);
-    if (!delegate || delegate == proxy) {
-        %orig;
-        if (!delegate) objc_setAssociatedObject(self, &proxyKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+- (void)_applicationOpenURL:(NSURL *)url payload:(id)payload {
+    id source = [payload isKindOfClass:[NSDictionary class]]
+        ? [payload objectForKey:UIApplicationLaunchOptionsSourceApplicationKey] : nil;
+    // GitHub Legacy can send files and unsupported pages back to Safari.
+    if (![source isEqual:@"com.githublegacy.app"] && ![source isEqual:@"com.githublegacy.ipa"] &&
+        GHTryOpenGitHubURLOnSafari8(url)) {
         return;
     }
-    if (!proxy) {
-        proxy = [[GHSafariNavigationDelegate alloc] init];
-        objc_setAssociatedObject(self, &proxyKey, proxy, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+    BOOL wasForwarding = gGHForwardingSafari8IncomingURL;
+    gGHForwardingSafari8IncomingURL = YES;
+    %orig;
+    gGHForwardingSafari8IncomingURL = wasForwarding;
+}
+
+%end
+%end
+
+%group GHRedirectHooksSafari8AddressDelegate
+%hook GHSafari8AddressDelegate
+
+- (BOOL)textFieldShouldReturn:(UITextField *)textField {
+    if (textField != gGHSafari8AddressField) return %orig;
+
+    BOOL wasSubmitting = gGHSubmittingSafari8Address;
+    gGHSubmittingSafari8Address = YES;
+    BOOL shouldReturn = %orig;
+    gGHSubmittingSafari8Address = wasSubmitting;
+    return shouldReturn;
+}
+
+%end
+%end
+
+%group GHRedirectHooksSafari8AddressField
+%hook UnifiedField
+
+- (BOOL)becomeFirstResponder {
+    UITextField *field = (UITextField *)self;
+    UITextField *previousField = gGHSafari8AddressField;
+    BOOL wasFocusing = gGHFocusingSafari8AddressField;
+    gGHSafari8AddressField = field;
+    gGHFocusingSafari8AddressField = YES;
+    BOOL focused = %orig;
+    gGHFocusingSafari8AddressField = wasFocusing;
+    if (!focused) gGHSafari8AddressField = previousField;
+
+    static BOOL hasDelegateHook = NO;
+    Class delegateClass = object_getClass(field.delegate);
+    if (focused && !hasDelegateHook && class_getInstanceMethod(delegateClass, @selector(textFieldShouldReturn:))) {
+        %init(GHRedirectHooksSafari8AddressDelegate, GHSafari8AddressDelegate = delegateClass);
+        hasDelegateHook = YES;
     }
-    proxy.originalDelegate = delegate;
-    %orig(proxy);
+    return focused;
+}
+
+%end
+%end
+
+@protocol GHSafari8CompletionList <NSObject>
+- (id)_completionItemAtIndexPath:(NSIndexPath *)indexPath;
+@end
+
+@protocol GHSafari8CompletionItem <NSObject>
+@optional
+- (id)originalURLString;
+- (NSURL *)URL;
+- (BOOL)goesToURL;
+- (NSString *)string;
+@end
+
+static NSURL *GHURLForSafari8Completion(id<GHSafari8CompletionItem> item) {
+    if ([item respondsToSelector:@selector(goesToURL)] && ![item goesToURL]) return nil;
+
+    id address = nil;
+    if ([item respondsToSelector:@selector(originalURLString)]) address = [item originalURLString];
+    if (!address && [item respondsToSelector:@selector(URL)]) address = [item URL];
+    if (!address && [item respondsToSelector:@selector(goesToURL)] && [item respondsToSelector:@selector(string)]) {
+        address = [item string];
+    }
+
+    if ([address isKindOfClass:[NSURL class]]) return address;
+    if (![address isKindOfClass:[NSString class]] || [address length] == 0) return nil;
+
+    NSURL *url = [NSURL URLWithString:address];
+    if (url && !url.scheme) {
+        NSString *prefix = [address hasPrefix:@"//"] ? @"https:" : @"https://";
+        url = [NSURL URLWithString:[prefix stringByAppendingString:address]];
+    }
+    return url;
+}
+
+static BOOL GHRedirectSafari8SelectedCompletion(UIViewController *controller, UITableView *tableView, NSIndexPath *indexPath) {
+    SEL itemSelector = @selector(_completionItemAtIndexPath:);
+    id<GHSafari8CompletionList> list = (id)controller;
+    if (![list respondsToSelector:itemSelector]) list = (id)tableView.dataSource;
+    if (![list respondsToSelector:itemSelector]) list = (id)controller.parentViewController;
+    if (![list respondsToSelector:itemSelector]) return NO;
+
+    NSURL *url = GHURLForSafari8Completion([list _completionItemAtIndexPath:indexPath]);
+    if (!GHTryOpenGitHubURLOnSafari8(url)) return NO;
+    [tableView deselectRowAtIndexPath:indexPath animated:NO];
+    return YES;
+}
+
+%group GHRedirectHooksSafari8Suggestions
+%hook CatalogViewController
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    // Choosing a preloaded Top Hit can activate a tab without starting a new load.
+    if (GHRedirectSafari8SelectedCompletion((UIViewController *)self, tableView, indexPath)) return;
+
+    BOOL wasSubmitting = gGHSubmittingSafari8Address;
+    gGHSubmittingSafari8Address = YES;
+    %orig;
+    gGHSubmittingSafari8Address = wasSubmitting;
+}
+
+%end
+%end
+
+%group GHRedirectHooksSafari8CompletionList
+%hook CompletionListTableViewController
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (GHRedirectSafari8SelectedCompletion((UIViewController *)self, tableView, indexPath)) return;
+    %orig;
+}
+
+%end
+%end
+
+static BOOL GHRedirectSafari8UserLoad(NSURL *url, BOOL userDriven) {
+    return userDriven && !gGHForwardingSafari8IncomingURL && GHCanRedirectSafari8Navigation() &&
+        GHTryOpenGitHubURLOnSafari8(url);
+}
+
+%group GHRedirectHooksSafari8LoadURL
+%hook TabDocumentWK2
+
+- (void)loadURL:(NSURL *)url userDriven:(BOOL)userDriven {
+    if (GHRedirectSafari8UserLoad(url, userDriven)) return;
+    %orig;
+}
+
+%end
+%end
+
+%group GHRedirectHooksSafari8InternalLoadURL
+%hook TabDocumentWK2
+
+- (void)_loadURLInternal:(NSURL *)url userDriven:(BOOL)userDriven {
+    if (GHRedirectSafari8UserLoad(url, userDriven)) return;
+    %orig;
+}
+
+%end
+%end
+
+%group GHRedirectHooksSafari8InternalLoadURLReturningObject
+%hook TabDocumentWK2
+
+- (id)_loadURLInternal:(NSURL *)url userDriven:(BOOL)userDriven {
+    if (GHRedirectSafari8UserLoad(url, userDriven)) return nil;
+    return %orig;
+}
+
+%end
+%end
+
+@interface WKNavigationAction (GHRedirectSafari8)
+- (BOOL)_isUserInitiated;
+@end
+
+static BOOL GHRedirectSafari8Link(WKNavigationAction *action) {
+    if (!GHCanRedirectSafari8Navigation()) return NO;
+
+    WKFrameInfo *targetFrame = action.targetFrame;
+    if (targetFrame && !targetFrame.isMainFrame) return NO;
+
+    WKNavigationType type = action.navigationType;
+    BOOL linkTap = type == WKNavigationTypeLinkActivated ||
+        (type == WKNavigationTypeOther && [action respondsToSelector:@selector(_isUserInitiated)] && [action _isUserInitiated]);
+    return linkTap && GHTryOpenGitHubURLOnSafari8(action.request.URL);
+}
+
+%group GHRedirectHooksSafari8
+%hook TabDocumentWK2
+
+- (void)webView:(WKWebView *)webView
+    decidePolicyForNavigationAction:(WKNavigationAction *)action
+                     decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
+    if (GHRedirectSafari8Link(action)) {
+        decisionHandler(WKNavigationActionPolicyCancel);
+        return;
+    }
+
+    %orig;
+}
+
+%end
+%end
+
+%group GHRedirectHooksSafari8NewTab
+%hook TabDocumentWK2
+
+- (WKWebView *)webView:(WKWebView *)webView
+    createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration
+               forNavigationAction:(WKNavigationAction *)action
+                    windowFeatures:(WKWindowFeatures *)windowFeatures {
+    if (GHRedirectSafari8Link(action)) return nil;
+    return %orig;
 }
 
 %end
 %end
 
 %ctor {
-    GHStartObservingKeyboard();
-    float version = [[[UIDevice currentDevice] systemVersion] floatValue];
-    if (version >= 8.0 && version < 9.0) {
-        Class webViewClass = NSClassFromString(@"WKWebView");
-        BOOL hasWKDelegate = webViewClass && class_getInstanceMethod(webViewClass, @selector(setNavigationDelegate:));
-        NSLog(@"[GitHubLegacyRedirect] Safari 8 tweak loaded, WK navigation delegate: %@", hasWKDelegate ? @"available" : @"unavailable");
-        if (hasWKDelegate) {
-            %init(GHRedirectHooksWKView8, WKWebView = webViewClass);
+    BOOL isIOS8 = [[[UIDevice currentDevice] systemVersion] hasPrefix:@"8."];
+    if ([[[NSBundle mainBundle] bundleIdentifier] isEqualToString:@"com.apple.mobilenotes"]) {
+        if (isIOS8) {
+            %init(GHRedirectHooksNotes8);
         }
+        return;
     }
+
+    GHStartObservingKeyboard();
+    if (isIOS8) {
+        // Safari can preload its Top Hit while the address field is still being edited.
+        Class addressFieldClass = objc_getClass("UnifiedField");
+        if (class_getInstanceMethod(addressFieldClass, @selector(becomeFirstResponder))) {
+            %init(GHRedirectHooksSafari8AddressField, UnifiedField = addressFieldClass);
+            gGHTrackingSafari8AddressField = YES;
+        }
+        Class catalogClass = objc_getClass("CatalogViewController");
+        if (class_getInstanceMethod(catalogClass, @selector(tableView:didSelectRowAtIndexPath:))) {
+            %init(GHRedirectHooksSafari8Suggestions, CatalogViewController = catalogClass);
+        }
+        Class completionListClass = objc_getClass("CompletionListTableViewController");
+        if (class_getInstanceMethod(completionListClass, @selector(tableView:didSelectRowAtIndexPath:))) {
+            %init(GHRedirectHooksSafari8CompletionList, CompletionListTableViewController = completionListClass);
+        }
+
+        // Incoming URLs reach UIApplication before Safari starts a WebKit navigation.
+        Class safariApplication = objc_getClass("Application");
+        if (class_getInstanceMethod(safariApplication, @selector(_applicationOpenURL:payload:))) {
+            %init(GHRedirectHooksSafari8ExternalURL, Application = safariApplication);
+        }
+
+        // Safari 8 uses TabDocumentWK2 for WebKit navigation policy.
+        Class tabDocumentWK2Class = objc_getClass("TabDocumentWK2");
+        Class safariDocumentClass = tabDocumentWK2Class ?: objc_getClass("TabDocument");
+
+        // The address bar starts a user-driven document load before WebKit classifies it.
+        if (class_getInstanceMethod(safariDocumentClass, @selector(loadURL:userDriven:))) {
+            %init(GHRedirectHooksSafari8LoadURL, TabDocumentWK2 = safariDocumentClass);
+        }
+        Method internalLoad = class_getInstanceMethod(safariDocumentClass, @selector(_loadURLInternal:userDriven:));
+        if (internalLoad) {
+            char returnType[16] = {0};
+            method_getReturnType(internalLoad, returnType, sizeof(returnType));
+            if (returnType[0] == 'v') {
+                %init(GHRedirectHooksSafari8InternalLoadURL, TabDocumentWK2 = safariDocumentClass);
+            } else if (returnType[0] == '@') {
+                %init(GHRedirectHooksSafari8InternalLoadURLReturningObject, TabDocumentWK2 = safariDocumentClass);
+            }
+        }
+
+        if (class_getInstanceMethod(tabDocumentWK2Class, @selector(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))) {
+            %init(GHRedirectHooksSafari8NewTab, TabDocumentWK2 = tabDocumentWK2Class);
+        }
+        if (class_getInstanceMethod(tabDocumentWK2Class, @selector(webView:decidePolicyForNavigationAction:decisionHandler:))) {
+            %init(GHRedirectHooksSafari8, TabDocumentWK2 = tabDocumentWK2Class);
+        }
+        return;
+    }
+
     Class tabDocumentClass = objc_getClass("TabDocument");
     if (tabDocumentClass == Nil) return;
 
-    // Safari shipped WebKit 2 on iOS 8. Choose policy callbacks by
-    // selector availability instead of assuming that it still uses WebKit 1.
     BOOL hasWKPolicy = class_getInstanceMethod(tabDocumentClass, @selector(webView:decidePolicyForNavigationAction:decisionHandler:)) != NULL;
     if (hasWKPolicy) {
         %init(GHRedirectHooksModern);

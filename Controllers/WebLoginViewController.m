@@ -700,8 +700,6 @@ static UIView *GHWebLoginMakeCard(void) {
     [self.webView loadRequest:[NSURLRequest requestWithURL:self.startURL ?: [GHWebSession signInURL]]];
 }
 
-#pragma mark - Appearance
-
 - (NSInteger)phaseCount {
     return self.deviceUserCode.length > 0 ? 3 : 2;
 }
@@ -991,8 +989,6 @@ static UIView *GHWebLoginMakeCard(void) {
     [self scrollInputsIntoView];
 }
 
-#pragma mark - Layout
-
 - (CGFloat)heightForLabel:(UILabel *)label width:(CGFloat)width {
     if (label.hidden || label.text.length == 0) return 0;
     return ceil([label sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)].height);
@@ -1139,8 +1135,6 @@ static UIView *GHWebLoginMakeCard(void) {
     self.scrollView.contentSize = CGSizeMake(self.view.bounds.size.width, top + contentHeight);
 }
 
-#pragma mark - Steps
-
 - (void)showLoadingWithMessage:(NSString *)message {
     [self presentStep:GHWebLoginStepLoading title:nil message:nil error:nil
            firstField:nil secondField:NO primary:nil methods:nil];
@@ -1271,8 +1265,6 @@ static UIView *GHWebLoginMakeCard(void) {
         [self dismissKeyboard];
     }
 }
-
-#pragma mark - Page analysis
 
 - (NSString *)methodKindForString:(NSString *)string {
     NSString *value = [string lowercaseString];
@@ -1930,8 +1922,6 @@ static UIView *GHWebLoginMakeCard(void) {
            firstField:nil secondField:NO primary:nil methods:nil];
 }
 
-#pragma mark - Actions
-
 - (void)submitFormWithValues:(NSDictionary *)values loadingMessage:(NSString *)message {
     NSString *script = [NSString stringWithFormat:kGHWebLoginSubmitScript,
                         (long)self.formIndex, GHWebLoginJSON(values ?: @{}) ?: @"{}", (long)self.buttonIndex];
@@ -2191,8 +2181,6 @@ static UIView *GHWebLoginMakeCard(void) {
     return NO;
 }
 
-#pragma mark - Completion
-
 - (BOOL)finishIfSignedInAtURL:(NSURL *)url {
     if (self.finished || !self.finishesOnSignIn) return self.finished;
     if (![GHWebSession isSignedIn] || url == nil || [GHWebSession isSignInPageURL:url]) return NO;
@@ -2202,8 +2190,6 @@ static UIView *GHWebLoginMakeCard(void) {
     if (self.onSignedIn) self.onSignedIn();
     return YES;
 }
-
-#pragma mark - UIWebViewDelegate
 
 - (BOOL)webView:(UIWebView *)webView
     shouldStartLoadWithRequest:(NSURLRequest *)request

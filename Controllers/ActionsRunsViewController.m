@@ -421,8 +421,6 @@ static const CGFloat kRunChipHeight = 22;
     return GHL(@"В этом репозитории ещё не запускались GitHub Actions");
 }
 
-#pragma mark - UITableViewDataSource
-
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return MAX(self.runs.count, 1);
 }
@@ -440,8 +438,6 @@ static const CGFloat kRunChipHeight = 22;
     [cell configureWithRun:self.runs[indexPath.row]];
     return cell;
 }
-
-#pragma mark - UITableViewDelegate
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (self.runs.count == 0) return GHEmptyStateRowHeight(tableView);

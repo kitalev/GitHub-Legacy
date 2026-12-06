@@ -17,8 +17,6 @@ static NSString *GHIssueYAMLText(id value) {
     return string.length > 0 ? string : nil;
 }
 
-#pragma mark - GHIssueFormField
-
 @implementation GHIssueFormField
 
 + (instancetype)fieldWithDictionary:(NSDictionary *)dictionary {
@@ -153,8 +151,6 @@ static NSString *GHIssueYAMLText(id value) {
 
 @end
 
-#pragma mark - GHIssueTemplate
-
 @implementation GHIssueTemplate
 
 - (BOOL)isForm {
@@ -219,12 +215,8 @@ static NSString *GHIssueYAMLText(id value) {
 
 @end
 
-#pragma mark - GHIssueContactLink
-
 @implementation GHIssueContactLink
 @end
-
-#pragma mark - GHIssueTemplateSet
 
 typedef void (^GHIssueTemplateSetCompletion)(GHIssueTemplateSet *templateSet, NSError *error);
 

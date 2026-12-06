@@ -85,8 +85,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 @property (nonatomic, copy) void (^readmeFullHTMLReadyHandler)(NSString *html);
 
 @property (nonatomic, copy) NSString *readmeInlineBodyHTML;
-@property (nonatomic, assign) CGFloat readmeRenderedWidth;
-@property (nonatomic, assign) CGFloat readmeLayoutTableWidth;
+@property (nonatomic, assign) CGFloat readmeViewportWidth;
 
 @property (nonatomic, assign) BOOL readmeWebViewUnloadedForBackground;
 
@@ -262,10 +261,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     self.readmeWebViewUnloadedForBackground = NO;
     if (self.readmeInlineBodyHTML.length == 0) return;
 
-    NSString *html = [GHMarkdownRenderer htmlDocumentWrappingBody:self.readmeInlineBodyHTML
-                                                          pixelWidth:self.readmeRenderedWidth];
-
-    [self loadReadmeHTML:html width:self.readmeRenderedWidth];
+    [self loadInlineReadme];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -423,10 +419,8 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
                             [body appendString:chunkBodies[0]];
                         }
 
-                        NSString *html = [GHMarkdownRenderer htmlDocumentWrappingBody:body
-                                                                              pixelWidth:[strongSelf2 embeddedReadmeWebViewWidth]];
                         strongSelf2.readmeInlineBodyHTML = body;
-                        [strongSelf2 loadReadmeHTML:html width:[strongSelf2 embeddedReadmeWebViewWidth]];
+                        [strongSelf2 loadInlineReadme];
 
                         [strongSelf2 openFullReadmeForRestoreIfNeeded];
                     } else {
@@ -549,12 +543,12 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
                                              progress:nil];
 }
 
-- (CGFloat)embeddedReadmeWebViewWidth {
-
-    return self.tableView.bounds.size.width - 20.0;
+- (UITableViewCell *)visibleReadmeCell {
+    NSIndexPath *path = [NSIndexPath indexPathForRow:0 inSection:kSectionReadme];
+    return [self.tableView cellForRowAtIndexPath:path];
 }
 
-- (void)loadReadmeHTML:(NSString *)html width:(CGFloat)width {
+- (void)loadInlineReadme {
     if (self.readmeWebView) {
         self.readmeWebView.delegate = nil;
         [self.readmeWebView stopLoading];
@@ -562,15 +556,21 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
         self.readmeWebView = nil;
     }
 
+    UITableViewCell *cell = [self visibleReadmeCell];
+    CGFloat width = cell ? floor(cell.contentView.bounds.size.width) : 0;
+    if (width <= 0) width = floor(self.tableView.bounds.size.width - 20.0);
+    if (width <= 0) width = 300;
     self.readmeWebView = [[UIWebView alloc] initWithFrame:CGRectMake(0, 0, width, 1)];
     self.readmeWebView.delegate = self;
     self.readmeWebView.opaque = NO;
+    self.readmeWebView.clipsToBounds = YES;
     self.readmeWebView.backgroundColor = [UIColor clearColor];
     self.readmeWebView.scrollView.scrollEnabled = NO;
     self.readmeWebView.scrollView.bounces = NO;
     self.readmeWebView.dataDetectorTypes = UIDataDetectorTypeNone;
-    self.readmeRenderedWidth = width;
+    self.readmeViewportWidth = 0;
 
+    NSString *html = [GHMarkdownRenderer htmlDocumentWrappingBody:self.readmeInlineBodyHTML pixelWidth:width];
     [self.readmeWebView loadHTMLString:html baseURL:[self readmeBaseURL]];
 
     [self.tableView beginUpdates];
@@ -579,42 +579,28 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     [self.tableView endUpdates];
 }
 
-- (void)rerenderInlineReadmeIfWidthChanged {
-    CGFloat tableWidth = self.tableView.bounds.size.width;
-    if (fabs(tableWidth - self.readmeLayoutTableWidth) < 0.5) return;
-    self.readmeLayoutTableWidth = tableWidth;
-    if (!self.readmeHTMLReady || !self.readmeWebView) return;
-    NSIndexPath *readmePath = [NSIndexPath indexPathForRow:0 inSection:kSectionReadme];
-    if (![[self.tableView indexPathsForVisibleRows] containsObject:readmePath]) return;
+- (void)updateInlineReadmeViewport {
+    CGFloat width = floor(self.readmeWebView.bounds.size.width);
+    if (width <= 0 || self.readmeViewportWidth == width) return;
+    self.readmeViewportWidth = width;
+    GHSetWebViewViewportWidth(self.readmeWebView, width);
+}
 
-    __weak typeof(self) weakSelf = self;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        UITableViewCell *cell = [strongSelf.tableView cellForRowAtIndexPath:readmePath];
-        if (cell == nil) return;
-        [cell layoutIfNeeded];
-        [strongSelf tableView:strongSelf.tableView willDisplayCell:cell forRowAtIndexPath:readmePath];
-    });
+- (void)layoutInlineReadmeInCell:(UITableViewCell *)cell {
+    if (!self.readmeWebView || !cell) return;
+    CGFloat width = floor(cell.contentView.bounds.size.width);
+    CGRect frame = self.readmeWebView.frame;
+    if (width <= 0 || width == frame.size.width) return;
+    frame.size.width = width;
+    self.readmeWebView.frame = frame;
+    if (self.readmeViewportWidth > 0) {
+        [self updateInlineReadmeViewport];
+        [self recomputeReadmeWebViewHeight];
+    }
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section != kSectionReadme) return;
-    if (!self.readmeHTMLReady || !self.readmeWebView) return;
-    if (self.readmeInlineBodyHTML.length == 0) return;
-
-    CGFloat actualWidth = cell.contentView.bounds.size.width;
-    if (actualWidth <= 0) return;
-    if (fabs(actualWidth - self.readmeRenderedWidth) <= 1.0) return;
-
-    self.readmeRenderedWidth = actualWidth;
-    CGRect frame = self.readmeWebView.frame;
-    frame.size.width = actualWidth;
-    self.readmeWebView.frame = frame;
-
-    NSString *html = [GHMarkdownRenderer htmlDocumentWrappingBody:self.readmeInlineBodyHTML
-                                                          pixelWidth:actualWidth];
-    [self.readmeWebView loadHTMLString:html baseURL:[self readmeBaseURL]];
-
+    if (indexPath.section == kSectionReadme) [self layoutInlineReadmeInCell:cell];
 }
 
 - (NSURL *)readmeBaseURL {
@@ -636,11 +622,10 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     return defaultBranch.length > 0 ? defaultBranch : @"main";
 }
 
-#pragma mark - UIWebViewDelegate
-
 - (void)webViewDidFinishLoad:(UIWebView *)webView {
-
-    if (self.readmeWebViewUnloadedForBackground) return;
+    if (webView != self.readmeWebView || self.readmeWebViewUnloadedForBackground) return;
+    [self layoutInlineReadmeInCell:[self visibleReadmeCell]];
+    [self updateInlineReadmeViewport];
     [self recomputeReadmeWebViewHeight];
 }
 
@@ -980,8 +965,6 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     return name.length > 0 ? name : nil;
 }
 
-#pragma mark - Header
-
 - (GHRepoStarState)currentStarState {
     if (![self shouldShowStarButton]) return GHRepoStarStateHidden;
     if (self.starActionInProgress) return GHRepoStarStateBusy;
@@ -1003,15 +986,13 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    [self rerenderInlineReadmeIfWidthChanged];
+    if (self.readmeWebView) [self layoutInlineReadmeInCell:[self visibleReadmeCell]];
     if (!self.headerView) return;
     if (self.tableView.tableHeaderView != self.headerView ||
         fabs(self.headerView.frame.size.width - self.tableView.bounds.size.width) > 0.5) {
         [self refreshHeader];
     }
 }
-
-#pragma mark - Latest release
 
 - (void)fetchLatestRelease {
     NSString *ownerLogin = [self ownerLogin];
@@ -1071,8 +1052,6 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
         [strongSelf.tableView reloadData];
     }];
 }
-
-#pragma mark - Rows
 
 - (NSArray *)actionRowKinds {
     NSMutableArray *rows = [NSMutableArray array];
@@ -1155,8 +1134,6 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     return MAX(size.height, 20);
 }
 
-#pragma mark - Icons
-
 - (UIImage *)tileForIcon:(UIImage *)icon color:(UIColor *)color {
     return [GHIconRenderer tileWithIcon:icon backgroundColor:color size:30];
 }
@@ -1215,8 +1192,6 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     [chevronContainer addSubview:chevronImageView];
     return chevronContainer;
 }
-
-#pragma mark - UITableViewDataSource
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     return kSectionCount;
@@ -1423,8 +1398,6 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     return cell;
 }
 
-#pragma mark - Navigation
-
 - (void)openOwnerProfile {
     NSString *ownerLogin = [self ownerLogin];
     if (ownerLogin.length == 0) return;
@@ -1449,8 +1422,6 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     forksVC.repoName = [self repoName];
     [self.navigationController pushViewController:forksVC animated:YES];
 }
-
-#pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];

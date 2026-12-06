@@ -64,6 +64,7 @@ typedef void (^GHTextCompletionBlock)(NSString *text, NSError *error);
 
 - (void)emojisWithCompletion:(GHJSONCompletionBlock)completion;
 
+@property (atomic, readonly) NSTimeInterval notificationPollInterval;
 - (void)notificationsShowingAll:(BOOL)all page:(NSInteger)page completion:(GHJSONCompletionBlock)completion;
 - (void)markNotificationThreadRead:(NSString *)threadID completion:(GHStatusCompletionBlock)completion;
 - (void)markAllNotificationsReadWithCompletion:(GHStatusCompletionBlock)completion;

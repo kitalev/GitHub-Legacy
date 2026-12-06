@@ -166,8 +166,6 @@ static UIColor *GHRepoStarYellow(void) {
     return self;
 }
 
-#pragma mark - Data
-
 - (NSString *)stringIn:(NSDictionary *)dict forKey:(NSString *)key {
     id value = [dict isKindOfClass:[NSDictionary class]] ? [dict objectForKey:key] : nil;
     if (![value isKindOfClass:[NSString class]]) return nil;
@@ -278,8 +276,6 @@ static UIColor *GHRepoStarYellow(void) {
     }
 }
 
-#pragma mark - Theme
-
 - (void)applyTheme {
     if (self.repoCard) GHStyleLegacyIdentityCard(self.repoCard, self.identityPlate);
     self.ownerAvatarView.backgroundColor = GHSeparatorColor();
@@ -300,8 +296,6 @@ static UIColor *GHRepoStarYellow(void) {
     self.starButton.layer.borderColor = GHSeparatorColor().CGColor;
     if (self.repo) [self reloadContent];
 }
-
-#pragma mark - Layout
 
 - (CGFloat)heightForWidth:(CGFloat)width {
     return [self layoutForWidth:width apply:NO];
@@ -402,8 +396,6 @@ static UIColor *GHRepoStarYellow(void) {
     y += 18;
     return y;
 }
-
-#pragma mark - Actions
 
 - (void)ownerTapped {
     if (self.onOwnerTapped) self.onOwnerTapped();

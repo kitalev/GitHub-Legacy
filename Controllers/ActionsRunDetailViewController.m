@@ -286,8 +286,6 @@ static NSString *GHJobSummaryText(NSDictionary *job) {
     [self.tableView reloadData];
 }
 
-#pragma mark - Header
-
 - (UILabel *)makeLabelWithFont:(UIFont *)font lines:(NSInteger)lines {
     UILabel *label = [[UILabel alloc] init];
     label.backgroundColor = [UIColor clearColor];
@@ -505,8 +503,6 @@ static NSString *GHJobSummaryText(NSDictionary *job) {
     [self.navigationController pushViewController:profileVC animated:YES];
 }
 
-#pragma mark - Loading
-
 - (BOOL)isRunFinished {
     return [GHRunDetailString(self.run[@"status"]) isEqualToString:@"completed"];
 }
@@ -614,8 +610,6 @@ static NSString *GHJobSummaryText(NSDictionary *job) {
     return GHL(@"Нет джоб");
 }
 
-#pragma mark - UITableViewDataSource
-
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return MAX(self.jobs.count, 1);
 }
@@ -684,8 +678,6 @@ static NSString *GHJobSummaryText(NSDictionary *job) {
     GHApplyDisclosureIndicator(cell);
     return cell;
 }
-
-#pragma mark - UITableViewDelegate
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (self.jobs.count == 0) {

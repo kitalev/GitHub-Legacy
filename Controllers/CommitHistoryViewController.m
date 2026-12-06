@@ -453,8 +453,6 @@ static const NSInteger kCommitsPerPage = 30;
     return [NSString stringWithFormat:@"%ldy", (long)years];
 }
 
-#pragma mark - UITableViewDataSource
-
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return self.comparisonLoaded && self.commits.count == 0 ? 1 : self.commits.count;
 }
@@ -507,8 +505,6 @@ static const NSInteger kCommitsPerPage = 30;
 
     return cell;
 }
-
-#pragma mark - UITableViewDelegate
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (self.commits.count == 0) return GHEmptyStateRowHeight(tableView);

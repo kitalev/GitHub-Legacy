@@ -5,6 +5,33 @@
 #import "GHLocalization.h"
 #import "GHThemeManager.h"
 
+static BOOL GHUsesGlossyDownloadLayout(void) {
+    return kCFCoreFoundationVersionNumber >= kCFCoreFoundationVersionNumber_iOS_7_0 && GHUsesLegacyLook();
+}
+
+@interface GHDownloadHistoryCell : UITableViewCell
+@end
+
+@implementation GHDownloadHistoryCell
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (!GHUsesGlossyDownloadLayout()) return;
+
+    CGFloat textRight = CGRectGetMaxX(self.contentView.bounds) - 12;
+    if (self.accessoryView) {
+        CGRect accessory = [self.contentView convertRect:self.accessoryView.bounds fromView:self.accessoryView];
+        textRight = MIN(textRight, CGRectGetMinX(accessory) - 8);
+    }
+    for (UILabel *label in @[self.textLabel, self.detailTextLabel]) {
+        CGRect frame = label.frame;
+        frame.size.width = MIN(frame.size.width, MAX(0, textRight - CGRectGetMinX(frame)));
+        label.frame = frame;
+    }
+}
+
+@end
+
 @interface DownloadHistoryViewController ()
 @property (nonatomic, copy) NSArray *entries;
 @property (nonatomic, strong) UIDocumentInteractionController *documentController;
@@ -38,6 +65,22 @@
 
 - (void)reloadHistory {
     self.title = GHL(@"История загрузок");
+    if (GHUsesGlossyDownloadLayout()) {
+        UILabel *title = (UILabel *)self.navigationItem.titleView;
+        if (!title) {
+            title = [[UILabel alloc] init];
+            title.backgroundColor = [UIColor clearColor];
+            title.textColor = [UIColor whiteColor];
+            title.font = [UIFont boldSystemFontOfSize:17];
+            title.textAlignment = NSTextAlignmentCenter;
+            title.adjustsFontSizeToFitWidth = YES;
+            title.minimumScaleFactor = 0.65;
+            [title setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+        }
+        title.text = self.title;
+        [title sizeToFit];
+        self.navigationItem.titleView = title;
+    }
     self.entries = [[DownloadManager sharedManager] downloadHistory];
     if (self.entries.count == 0) [self setEditing:NO animated:NO];
     self.navigationItem.rightBarButtonItem = self.entries.count > 0 ? self.editButtonItem : nil;
@@ -74,7 +117,7 @@
     }
 
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"Download"];
-    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"Download"];
+    if (!cell) cell = [[GHDownloadHistoryCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"Download"];
     NSDictionary *entry = self.entries[indexPath.row];
     BOOL available = [self hasFileForEntry:entry];
     cell.backgroundColor = GHCellBackgroundColor();

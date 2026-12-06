@@ -55,8 +55,6 @@ static BOOL GHNoGetter(id self, SEL _cmd) {
     return NO;
 }
 
-#pragma mark - Appearance
-
 @interface GHNullAppearanceProxy : NSObject {
     Class _targetClass;
 }
@@ -88,8 +86,6 @@ static id GHAppearance(id self, SEL _cmd) {
 static id GHAppearanceWhenContainedIn(id self, SEL _cmd, Class container, ...) {
     return GHAppearance(self, _cmd);
 }
-
-#pragma mark - UIViewController presentation
 
 static char kGHBeingDismissedKey;
 static char kGHMovingFromParentKey;
@@ -185,8 +181,6 @@ static void GHPush(UINavigationController *self, SEL _cmd, UIViewController *con
     ((void (*)(id, SEL, UIViewController *, BOOL))gGHOrigPush)(self, _cmd, controller, animated);
 }
 
-#pragma mark - View controller layout callbacks
-
 static IMP gGHOrigLayoutSublayers;
 
 static UIViewController *GHControllerOwningLayer(CALayer *layer) {
@@ -205,8 +199,6 @@ static void GHLayerLayoutSublayers(CALayer *self, SEL _cmd) {
     ((void (*)(id, SEL))gGHOrigLayoutSublayers)(self, _cmd);
     [controller viewDidLayoutSubviews];
 }
-
-#pragma mark - UINavigationItem multiple items
 
 @interface GHLegacyBarItemsToolbar : UIToolbar {
     BOOL _alignsRight;
@@ -324,8 +316,6 @@ static NSArray *GHLeftItems(UINavigationItem *self, SEL _cmd) {
     return self.leftBarButtonItem ? [NSArray arrayWithObject:self.leftBarButtonItem] : nil;
 }
 
-#pragma mark - UIKit helpers
-
 static UIScrollView *GHWebViewScrollView(UIWebView *self, SEL _cmd) {
     for (UIView *subview in self.subviews) {
         if ([subview isKindOfClass:[UIScrollView class]]) return (UIScrollView *)subview;
@@ -360,8 +350,6 @@ static BOOL GHColorGetRGBA(UIColor *self, SEL _cmd, CGFloat *red, CGFloat *green
     return YES;
 }
 
-#pragma mark - Foundation
-
 static void GHSendAsynchronousRequest(id self, SEL _cmd, NSURLRequest *request, NSOperationQueue *queue,
                                       void (^handler)(NSURLResponse *, NSData *, NSError *)) {
     NSURLRequest *requestCopy = [request copy];
@@ -392,8 +380,6 @@ static id GHHTTPResponseInit(NSHTTPURLResponse *self, SEL _cmd, NSURL *url, NSIn
     [self release];
     return nil;
 }
-
-#pragma mark - Installation
 
 @interface GHLegacyPolyfills : NSObject
 @end

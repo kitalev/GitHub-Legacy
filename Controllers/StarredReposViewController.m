@@ -290,8 +290,6 @@
     }];
 }
 
-#pragma mark - Вход
-
 - (void)openSettingsFromPlaceholder {
     SettingsViewController *settingsVC = [[SettingsViewController alloc] init];
     [self.navigationController pushViewController:settingsVC animated:YES];
@@ -341,8 +339,6 @@
     if (widthChanged || fabs(visible - self.signInHeaderHeight) > 0.5) [self updateSignInHeader];
 }
 
-#pragma mark - UITableViewDataSource
-
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
 
     if (self.viewedLogin.length == 0 && ![GHAuthManager sharedManager].isAuthenticated) {
@@ -357,8 +353,6 @@
     [cell configureWithRepo:self.displayedRepos[indexPath.row]];
     return cell;
 }
-
-#pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
     GHStyleLegacyRepositoryRow(cell);

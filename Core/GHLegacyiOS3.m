@@ -13,8 +13,6 @@ static void GHAddClassMethod(Class cls, SEL selector, IMP implementation, const 
     GHAddMethod(object_getClass(cls), selector, implementation, types);
 }
 
-#pragma mark - NSCache
-
 @interface GHLegacyCache : NSObject {
     NSMutableDictionary *_objects;
     NSMutableArray *_order;
@@ -115,13 +113,9 @@ Class GHLegacyCacheClass(void) {
     return [GHLegacyCache class];
 }
 
-#pragma mark - UIGraphics
-
 void GHLegacyGraphicsBeginImageContextWithOptions(CGSize size, BOOL opaque, CGFloat scale) {
     UIGraphicsBeginImageContext(size);
 }
-
-#pragma mark - Operation queues
 
 @interface GHLegacyBlockOperation : NSOperation {
     void (^_block)(void);
@@ -170,8 +164,6 @@ static void GHAddOperationWithBlock(NSOperationQueue *self, SEL _cmd, void (^blo
     [operation release];
 }
 
-#pragma mark - Collections
-
 static id GHFirstObject(NSArray *self, SEL _cmd) {
     return self.count > 0 ? [self objectAtIndex:0] : nil;
 }
@@ -209,8 +201,6 @@ static void GHEnumerateIndexesUsingBlock(NSIndexSet *self, SEL _cmd, void (^bloc
     BOOL stop = NO;
     for (NSUInteger i = [self firstIndex]; i != NSNotFound && !stop; i = [self indexGreaterThanIndex:i]) block(i, &stop);
 }
-
-#pragma mark - UIKit
 
 static CGFloat GHScaleOne(id self, SEL _cmd) {
     return 1.0;
@@ -396,8 +386,6 @@ static void GHTransitionWithView(id self, SEL _cmd, UIView *view, NSTimeInterval
                                  void (^animations)(void), void (^completion)(BOOL)) {
     GHAnimate(duration, 0, options, animations, completion);
 }
-
-#pragma mark - Installation
 
 void GHLegacyInstallMethodPolyfills(void) {
     GHAddClassMethod([NSOperationQueue class], @selector(mainQueue), (IMP)GHMainQueue, "@@:");

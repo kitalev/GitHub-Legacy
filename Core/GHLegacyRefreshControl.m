@@ -62,8 +62,6 @@ static const CGFloat kGHRefreshControlHeight = 56.0;
     self.action = action;
 }
 
-#pragma mark - Scroll tracking
-
 - (void)gh_scrollViewDidScroll {
     if (self.isRefreshing) return;
 
@@ -98,8 +96,6 @@ static const CGFloat kGHRefreshControlHeight = 56.0;
     [target performSelector:action];
 #pragma clang diagnostic pop
 }
-
-#pragma mark - Public
 
 - (void)beginRefreshing {
     if (self.isRefreshing) return;

@@ -397,8 +397,6 @@ static const NSInteger kLabelSheetTag = 2;
     [self.tableView reloadData];
 }
 
-#pragma mark - New issue
-
 - (void)newIssueTapped {
     if (![GHAuthManager sharedManager].isAuthenticated) {
         UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Нужен вход")
@@ -507,8 +505,6 @@ static const NSInteger kLabelSheetTag = 2;
         [self pushComposerWithTemplate:nil];
     }
 }
-
-#pragma mark - UISearchBarDelegate
 
 - (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText {
     self.searchQuery = searchText;
@@ -737,8 +733,6 @@ static const NSInteger kIssuesDisplayBatchSize = 25;
     return [NSString stringWithFormat:@"%ldy", (long)years];
 }
 
-#pragma mark - UITableViewDataSource
-
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return MAX([self visibleIssues].count, (NSUInteger)1);
 }
@@ -793,8 +787,6 @@ static const NSInteger kIssuesDisplayBatchSize = 25;
     NSDictionary *issue = issues[indexPath.row];
     return [GHIssueCell heightForIssue:issue width:tableView.bounds.size.width];
 }
-
-#pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];

@@ -357,7 +357,7 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
 }
 
 - (void)updateComparisonButton {
-    if (!self.choosingComparison && self.releases.count < 2) {
+    if (self.comparisonHeadTag.length > 0 || (!self.choosingComparison && self.releases.count < 2)) {
         self.navigationItem.rightBarButtonItem = nil;
         return;
     }
@@ -366,10 +366,6 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
 }
 
 - (void)toggleComparisonSelection {
-    if (self.comparisonHeadTag.length > 0) {
-        [self.navigationController popViewControllerAnimated:YES];
-        return;
-    }
     self.choosingComparison = !self.choosingComparison;
     self.comparisonBaseRelease = nil;
     [self updateComparisonButton];
@@ -385,8 +381,6 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
     }
     return NSNotFound;
 }
-
-#pragma mark - UITableViewDataSource
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (self.loaded && self.releases.count == 0) return 1;
@@ -461,8 +455,6 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
     cell.selectionStyle = selectable ? UITableViewCellSelectionStyleBlue : UITableViewCellSelectionStyleNone;
     return cell;
 }
-
-#pragma mark - UITableViewDelegate
 
 - (NSIndexPath *)tableView:(UITableView *)tableView willSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     if (self.choosingComparison && ((NSUInteger)indexPath.row >= self.releases.count || ![self canCompareRelease:self.releases[indexPath.row]])) return nil;

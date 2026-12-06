@@ -24,6 +24,7 @@ FOUNDATION_EXTERN NSString *GHEmojiForDisplay(NSString *emoji);
 FOUNDATION_EXTERN NSString *GHSoftBankEmojiOrNil(NSString *emoji);
 
 FOUNDATION_EXTERN CGRect GHKeyboardEndFrame(NSDictionary *userInfo);
+FOUNDATION_EXTERN void GHSetWebViewViewportWidth(UIWebView *webView, CGFloat width);
 
 @interface UITableView (GHCompat)
 - (void)gh_registerCellClass:(Class)cellClass forCellReuseIdentifier:(NSString *)identifier;

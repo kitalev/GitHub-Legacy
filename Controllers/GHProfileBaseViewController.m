@@ -158,8 +158,6 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
-#pragma mark - Subclass hooks
-
 - (NSString *)profileLogin {
     id login = [self.userInfo objectForKey:@"login"];
     return [login isKindOfClass:[NSString class]] ? login : nil;
@@ -180,8 +178,6 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
     [self refreshHeader];
     [self.tableView reloadData];
 }
-
-#pragma mark - Theme & header
 
 - (void)applyTheme {
     GHApplyGroupedTableBackground(self.tableView);
@@ -247,8 +243,6 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
         handle(jsonObject, error, NO);
     }];
 }
-
-#pragma mark - Contributions
 
 - (void)fetchContributionsForLogin:(NSString *)login {
     NSString *escaped = [[login stringByReplacingOccurrencesOfString:@"\\" withString:@""] stringByReplacingOccurrencesOfString:@"\"" withString:@""];
@@ -511,8 +505,6 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     self.reposLoaded = NO;
 }
 
-#pragma mark - Loading helpers
-
 - (NSDictionary *)dictionaryIn:(id)container forKey:(NSString *)key {
     id value = [container isKindOfClass:[NSDictionary class]] ? [container objectForKey:key] : nil;
     return [value isKindOfClass:[NSDictionary class]] ? value : nil;
@@ -663,8 +655,6 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     return [NSString stringWithFormat:@"%ld+", (long)loaded];
 }
 
-#pragma mark - Navigation
-
 - (void)pushUserListShowingFollowers:(BOOL)showingFollowers {
     NSString *login = [self profileLogin];
     if (login.length == 0) return;
@@ -691,8 +681,6 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     overviewVC.title = [repo objectForKey:@"name"];
     [self.navigationController pushViewController:overviewVC animated:YES];
 }
-
-#pragma mark - Sections
 
 - (void)refreshProfile {
     [self clearProfileReadme];
@@ -946,8 +934,6 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     return container;
 }
 
-#pragma mark - UITableViewDataSource
-
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     if (![self showsProfileContent]) return 0;
     NSInteger count = [self hasPinnedSection] ? 2 : 1;
@@ -1133,8 +1119,6 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
     GHApplyDisclosureIndicator(cell);
     return cell;
 }
-
-#pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.row == 0 && [self kindOfSection:indexPath.section] == GHProfileSectionReadme) [self attachReadmePreviewToCell:cell];

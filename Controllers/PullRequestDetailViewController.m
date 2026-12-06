@@ -20,7 +20,8 @@
 @property (nonatomic, strong) UIWebView *webView;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 
-@property (nonatomic, copy) NSString *lastLoadedHTML;
+@property (nonatomic, copy) NSString *lastLoadedBodyHTML;
+@property (nonatomic, assign) CGFloat viewportWidth;
 @property (nonatomic, assign) NSUInteger renderGeneration;
 @property (nonatomic, strong) UIRefreshControl *refreshControl;
 @property (nonatomic, assign) BOOL refetchPullRequest;
@@ -287,14 +288,14 @@
 }
 
 - (void)handleAppDidEnterBackground {
-    if (self.lastLoadedHTML.length == 0) return;
+    if (self.lastLoadedBodyHTML.length == 0) return;
     [self destroyWebView];
 }
 
 - (void)handleAppWillEnterForeground {
-    if (self.lastLoadedHTML.length == 0) return;
+    if (self.lastLoadedBodyHTML.length == 0) return;
     [self installWebView];
-    [self.webView loadHTMLString:self.lastLoadedHTML baseURL:[self contentBaseURL]];
+    [self loadRenderedBody];
 }
 
 - (void)dealloc {
@@ -434,7 +435,7 @@
                          subtitleHTML:[GHMarkdownRenderer escapeHTML:subtitle] trailingHTML:nil];
 }
 
-- (NSString *)buildHTMLWithTimeline:(NSArray *)timeline checkRuns:(NSDictionary *)checkRuns loadError:(NSString *)loadError {
+- (NSString *)buildBodyHTMLWithTimeline:(NSArray *)timeline checkRuns:(NSDictionary *)checkRuns loadError:(NSString *)loadError {
     GHTimelineRenderer *renderer = [[GHTimelineRenderer alloc] initWithOwnerLogin:self.ownerLogin repoName:self.repoName];
     renderer.isPullRequest = YES;
 
@@ -521,7 +522,31 @@
     }
     [html appendString:[renderer errorHTML:loadError]];
 
-    return [GHMarkdownRenderer htmlDocumentWrappingBody:html];
+    return html;
+}
+
+- (CGFloat)webViewViewportWidth {
+    if (UI_USER_INTERFACE_IDIOM() != UIUserInterfaceIdiomPad || !self.webView) return 0;
+    return floor(self.webView.bounds.size.width);
+}
+
+- (void)loadRenderedBody {
+    self.viewportWidth = 0;
+    NSString *html = [GHMarkdownRenderer htmlDocumentWrappingBody:self.lastLoadedBodyHTML
+                                                       pixelWidth:[self webViewViewportWidth]];
+    [self.webView loadHTMLString:html baseURL:[self contentBaseURL]];
+}
+
+- (void)updateViewportWidthIfNeeded {
+    CGFloat width = [self webViewViewportWidth];
+    if (width <= 0 || self.viewportWidth == width) return;
+    self.viewportWidth = width;
+    GHSetWebViewViewportWidth(self.webView, width);
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (self.viewportWidth > 0) [self updateViewportWidthIfNeeded];
 }
 
 - (void)renderWithTimeline:(NSArray *)timeline checkRuns:(NSDictionary *)checkRuns loadError:(NSString *)loadError {
@@ -530,11 +555,11 @@
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
-        NSString *html = [strongSelf buildHTMLWithTimeline:timeline checkRuns:checkRuns loadError:loadError];
+        NSString *bodyHTML = [strongSelf buildBodyHTMLWithTimeline:timeline checkRuns:checkRuns loadError:loadError];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (strongSelf.renderGeneration != generation) return;
-            strongSelf.lastLoadedHTML = html;
-            [strongSelf.webView loadHTMLString:html baseURL:[strongSelf contentBaseURL]];
+            strongSelf.lastLoadedBodyHTML = bodyHTML;
+            [strongSelf loadRenderedBody];
             [strongSelf.refreshControl endRefreshing];
         });
     });
@@ -602,9 +627,9 @@
     }];
 }
 
-#pragma mark - UIWebViewDelegate
-
 - (void)webViewDidFinishLoad:(UIWebView *)webView {
+    if (webView != self.webView) return;
+    [self updateViewportWidthIfNeeded];
     [self.spinner stopAnimating];
 }
 

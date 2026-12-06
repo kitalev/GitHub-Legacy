@@ -157,8 +157,6 @@ static const CGFloat kChoiceSubtitleFontSize = 15;
     *subtitle = GHEmojiForDisplay(*subtitle);
 }
 
-#pragma mark - UITableViewDataSource
-
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     return self.sections.count;
 }
@@ -214,8 +212,6 @@ static const CGFloat kChoiceSubtitleFontSize = 15;
     [spacer addSubview:line];
     return spacer;
 }
-
-#pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];

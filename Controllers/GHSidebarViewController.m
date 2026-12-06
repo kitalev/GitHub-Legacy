@@ -389,8 +389,6 @@ static const CGFloat kGHSidebarWidth = 320;
     return self.sectionControllers[self.selectedIndex];
 }
 
-#pragma mark - Sidebar visibility
-
 - (UIViewController *)splitController {
     return self.container ?: self.systemSplit;
 }
@@ -480,8 +478,6 @@ static const CGFloat kGHSidebarWidth = 320;
     }
 }
 
-#pragma mark - Section switcher
-
 - (NSString *)segmentTitleForIndex:(NSUInteger)index {
     UIViewController *root = [self rootOfSection:self.sectionControllers[index]];
     NSString *title = root.tabBarItem.title ?: root.title ?: @"";
@@ -558,8 +554,6 @@ static const CGFloat kGHSidebarWidth = 320;
     }
 }
 
-#pragma mark - UINavigationControllerDelegate
-
 - (void)navigationController:(UINavigationController *)navigationController
       willShowViewController:(UIViewController *)viewController
                     animated:(BOOL)animated {
@@ -568,8 +562,6 @@ static const CGFloat kGHSidebarWidth = 320;
     [self installToggleForSectionAtIndex:index];
     [self updateTitleViewForSectionAtIndex:index];
 }
-
-#pragma mark - UITableViewDataSource
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return self.sectionControllers.count;
@@ -623,13 +615,9 @@ static const CGFloat kGHSidebarWidth = 320;
     return cell;
 }
 
-#pragma mark - UITableViewDelegate
-
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [self selectIndex:indexPath.row];
 }
-
-#pragma mark - UISplitViewControllerDelegate
 
 - (BOOL)splitViewController:(UISplitViewController *)svc
    shouldHideViewController:(UIViewController *)vc

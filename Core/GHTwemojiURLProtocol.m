@@ -75,8 +75,6 @@ static NSString * const kGHTwemojiHandledKey = @"GHTwemojiHandled";
     self.connection = nil;
 }
 
-#pragma mark - NSURLConnection delegate
-
 - (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response {
     self.statusCode = [response isKindOfClass:[NSHTTPURLResponse class]]
         ? [(NSHTTPURLResponse *)response statusCode] : 200;

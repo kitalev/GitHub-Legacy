@@ -227,8 +227,6 @@ static UIImage *GHGoogleIcon(UIColor *color, CGFloat size) {
     return container;
 }
 
-#pragma mark - UITableViewDataSource
-
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     return 2;
 }
@@ -305,8 +303,6 @@ static UIImage *GHGoogleIcon(UIColor *color, CGFloat size) {
     GHApplyDisclosureIndicator(cell);
     return cell;
 }
-
-#pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];

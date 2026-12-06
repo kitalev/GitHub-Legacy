@@ -186,6 +186,9 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
 @property (nonatomic, assign) BOOL loadAttempted;
 @property (nonatomic, copy) NSString *errorMessage;
 @property (nonatomic, assign) NSUInteger loadGeneration;
+@property (nonatomic, assign) BOOL applicationActive;
+@property (nonatomic, assign) BOOL notificationsVisible;
+@property (nonatomic, assign) NSUInteger notificationPollGeneration;
 @end
 
 @implementation NotificationsViewController
@@ -195,10 +198,15 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
     if (self) {
         self.title = GHL(@"Уведомления");
         _notifications = [NSMutableArray array];
-        [[NSNotificationCenter defaultCenter] addObserver:self
-                                                  selector:@selector(handleAppWillEnterForeground)
-                                                      name:kGHAppWillEnterForegroundNotification
-                                                    object:nil];
+        UIApplication *app = [UIApplication sharedApplication];
+        _applicationActive = ![app respondsToSelector:@selector(applicationState)] || app.applicationState == UIApplicationStateActive;
+        NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+        [center addObserver:self selector:@selector(handleAppWillEnterForeground)
+                      name:kGHAppWillEnterForegroundNotification object:nil];
+        [center addObserver:self selector:@selector(handleAppDidBecomeActive)
+                      name:UIApplicationDidBecomeActiveNotification object:nil];
+        [center addObserver:self selector:@selector(handleAppWillResignActive)
+                      name:UIApplicationWillResignActiveNotification object:nil];
     }
     return self;
 }
@@ -247,8 +255,14 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    self.notificationsVisible = YES;
     [self updateHeader];
     [self reload];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    self.notificationsVisible = NO;
 }
 
 - (void)updateMarkAllReadButton {
@@ -282,11 +296,37 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
 }
 
 - (void)handleAppWillEnterForeground {
-    if (self.isViewLoaded && self.view.window) {
+    if (self.notificationsVisible) {
         [self reload];
     } else {
         [self refreshUnreadBadge];
     }
+}
+
+- (void)handleAppDidBecomeActive {
+    self.applicationActive = YES;
+    [self scheduleNotificationPoll];
+}
+
+- (void)handleAppWillResignActive {
+    self.applicationActive = NO;
+    self.notificationPollGeneration++;
+}
+
+- (void)scheduleNotificationPoll {
+    if (!self.applicationActive || ![GHAuthManager sharedManager].isAuthenticated) return;
+    NSUInteger generation = ++self.notificationPollGeneration;
+    NSTimeInterval interval = [GHAPIClient sharedClient].notificationPollInterval;
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(interval * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf.applicationActive || strongSelf.notificationPollGeneration != generation) return;
+        if (strongSelf.notificationsVisible && strongSelf.notifications.count < GHAPIListPageSize && !strongSelf.spinner.isAnimating) {
+            [strongSelf reload];
+        } else {
+            [strongSelf refreshUnreadBadge];
+        }
+    });
 }
 
 - (void)updateHeader {
@@ -355,6 +395,7 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
         [strongSelf.spinner stopAnimating];
         [strongSelf endRefreshing];
         strongSelf.loadAttempted = YES;
+        [strongSelf scheduleNotificationPoll];
 
         if (error || ![jsonObject isKindOfClass:[NSArray class]]) {
             strongSelf.errorMessage = [strongSelf messageForError:error];
@@ -375,6 +416,7 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
 }
 
 - (NSString *)messageForError:(NSError *)error {
+    if ([error.userInfo[@"GHRateLimited"] boolValue]) return error.localizedDescription;
     if (error.code == 401 || error.code == 403 || error.code == 404) {
         return GHL(@"Нет доступа к уведомлениям. Выйдите и войдите снова или добавьте токену право «notifications».");
     }
@@ -388,6 +430,7 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
     }
     __weak typeof(self) weakSelf = self;
     [[GHAPIClient sharedClient] notificationsShowingAll:NO page:1 completion:^(id jsonObject, NSError *error) {
+        [weakSelf scheduleNotificationPoll];
         if (error || ![jsonObject isKindOfClass:[NSArray class]]) return;
         NSUInteger count = [(NSArray *)jsonObject count];
         [weakSelf setBadgeCount:count more:(NSInteger)count >= GHAPIListPageSize];
@@ -428,8 +471,6 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
         [strongSelf reload];
     }];
 }
-
-#pragma mark - Opening
 
 - (void)markNotificationRead:(NSDictionary *)note atIndex:(NSUInteger)index {
     BOOL unread = [note[@"unread"] respondsToSelector:@selector(boolValue)] && [note[@"unread"] boolValue];
@@ -504,8 +545,6 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
     [[UIApplication sharedApplication] openURL:url];
 }
 
-#pragma mark - UITableViewDataSource
-
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (![GHAuthManager sharedManager].isAuthenticated) return 0;
     return MAX(self.notifications.count, 1);
@@ -522,7 +561,7 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
         UITableViewCell *cell = [tableView gh_dequeueCellWithIdentifier:kNotificationEmptyCellID forIndexPath:indexPath];
         cell.backgroundColor = GHCellBackgroundColor();
         BOOL done = self.loadAttempted && self.errorMessage.length == 0;
-        GHConfigureEmptyStateCell(cell, done ? [GHIconRenderer bellIconWithColor:GHEmptyStateIconColor() size:64] : nil, [self emptyText]);
+        GHConfigureEmptyStateCell(cell, done ? [GHIconRenderer bellIconWithColor:GHSecondaryTextColor() size:64] : nil, [self emptyText]);
         return cell;
     }
     GHNotificationCell *cell = [tableView gh_dequeueCellWithIdentifier:kNotificationCellID forIndexPath:indexPath];
@@ -530,8 +569,6 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
     [cell configureWithNotification:self.notifications[indexPath.row]];
     return cell;
 }
-
-#pragma mark - UITableViewDelegate
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (self.notifications.count == 0) return GHEmptyStateRowHeight(tableView);

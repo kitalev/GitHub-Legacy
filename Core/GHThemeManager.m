@@ -5,6 +5,7 @@
 #import "GHIconRenderer.h"
 #import "GHLocalization.h"
 #import "AppDelegate.h"
+#import "SettingsViewController.h"
 
 NSString * const kGHThemeDidChangeNotification = @"GHThemeDidChangeNotification";
 static NSString * const kDarkModeDefaultsKey = @"GHDarkModeEnabled";
@@ -12,7 +13,6 @@ static NSString * const kInterfaceStyleDefaultsKey = @"GHInterfaceStyle";
 static UIImage *GHNavigationBarGradient(BOOL dark);
 static UIImage *GHFlatNavigationBarImage(BOOL dark);
 static UIImage *GHGlossyBackButtonImage(BOOL dark, BOOL pressed, UIBarMetrics metrics);
-static UIImage *GHFlatBackButtonImage(BOOL dark, UIBarMetrics metrics);
 
 @interface UIWindow (GHThemeCompat)
 - (void)setOverrideUserInterfaceStyle:(NSInteger)style;
@@ -195,18 +195,104 @@ static void GHPrepareFlatNavigationTitle(UINavigationItem *item, BOOL create) {
 @end
 
 @interface GHFlatNavigationController : UINavigationController
+- (void)refreshBackButtons;
+@end
+
+@interface GHFlatBackButton : UIButton
+@end
+
+@implementation GHFlatBackButton
 @end
 
 @implementation GHFlatNavigationController
 
+- (void)prepareBackButtonForItem:(UINavigationItem *)item previousItem:(UINavigationItem *)previousItem {
+    UIBarButtonItem *leftItem = item.leftBarButtonItem;
+    GHFlatBackButton *button = [leftItem.customView isKindOfClass:[GHFlatBackButton class]] ? (GHFlatBackButton *)leftItem.customView : nil;
+    if (!previousItem) {
+        if (button) item.leftBarButtonItem = nil;
+        return;
+    }
+    if (leftItem && !button) return;
+
+    NSString *title = previousItem.backBarButtonItem ? previousItem.backBarButtonItem.title : previousItem.title;
+    if (title == nil) title = GHL(@"Назад");
+    UIColor *color = GHFlatTabColor(YES);
+    CGSize chevronSize = CGSizeMake(10, 18);
+    UIImage *chevron = [GHIconRenderer disclosureChevronWithColor:color size:chevronSize];
+    UIGraphicsBeginImageContextWithOptions(chevronSize, NO, 0);
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    CGContextTranslateCTM(context, chevronSize.width, 0);
+    CGContextScaleCTM(context, -1, 1);
+    [chevron drawInRect:(CGRect){CGPointZero, chevronSize}];
+    UIImage *backImage = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    if (!button) {
+        button = [[GHFlatBackButton alloc] initWithFrame:CGRectZero];
+        button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        button.contentVerticalAlignment = UIControlContentVerticalAlignmentCenter;
+        button.contentEdgeInsets = UIEdgeInsetsMake(0, 0, 0, 9);
+        button.titleEdgeInsets = UIEdgeInsetsMake(0, 5, 0, -5);
+        button.titleLabel.font = [UIFont systemFontOfSize:17];
+        button.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        [button addTarget:self action:@selector(popFromBackButton) forControlEvents:UIControlEventTouchUpInside];
+    }
+    [button setImage:backImage forState:UIControlStateNormal];
+    [button setTitle:title forState:UIControlStateNormal];
+    [button setTitleColor:color forState:UIControlStateNormal];
+    [button setTitleColor:[color colorWithAlphaComponent:0.5] forState:UIControlStateHighlighted];
+    button.accessibilityLabel = title.length > 0 ? title : GHL(@"Назад");
+    CGFloat width = ceil([title sizeWithFont:button.titleLabel.font].width) + 24;
+    button.frame = CGRectMake(0, 0, MAX(36, MIN(width, 124)), 32);
+    if (!leftItem) item.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:button];
+}
+
+- (void)popFromBackButton {
+    [self popViewControllerAnimated:YES];
+}
+
+- (void)refreshBackButtons {
+    UINavigationItem *previous = nil;
+    for (UIViewController *controller in self.viewControllers) {
+        [self prepareBackButtonForItem:controller.navigationItem previousItem:previous];
+        previous = controller.navigationItem;
+    }
+}
+
 - (void)pushViewController:(UIViewController *)controller animated:(BOOL)animated {
     GHPrepareFlatNavigationTitle(controller.navigationItem, YES);
+    [self prepareBackButtonForItem:controller.navigationItem previousItem:self.topViewController.navigationItem];
+    if ([[UIDevice currentDevice].systemVersion integerValue] == 3 && [controller isKindOfClass:[SettingsViewController class]]) {
+        animated = NO;
+    }
     [super pushViewController:controller animated:animated];
 }
 
 - (void)setViewControllers:(NSArray *)controllers animated:(BOOL)animated {
-    for (UIViewController *controller in controllers) GHPrepareFlatNavigationTitle(controller.navigationItem, YES);
+    UINavigationItem *previous = nil;
+    for (UIViewController *controller in controllers) {
+        GHPrepareFlatNavigationTitle(controller.navigationItem, YES);
+        [self prepareBackButtonForItem:controller.navigationItem previousItem:previous];
+        previous = controller.navigationItem;
+    }
     [super setViewControllers:controllers animated:animated];
+}
+
+@end
+
+@interface GHLegacyPadNavigationController : UINavigationController
+@end
+
+@implementation GHLegacyPadNavigationController
+
+- (void)pushViewController:(UIViewController *)controller animated:(BOOL)animated {
+    UINavigationItem *previous = self.topViewController.navigationItem;
+    if (previous && !previous.backBarButtonItem && previous.title.length > 0) {
+        previous.backBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:previous.title
+                                                                    style:UIBarButtonItemStylePlain target:nil action:NULL];
+    }
+    GHStyleNavigationTextBarButton(previous.backBarButtonItem);
+    [super pushViewController:controller animated:animated];
 }
 
 @end
@@ -258,12 +344,19 @@ UINavigationController *GHMakeNavigationController(UIViewController *root) {
             }
         });
     }
-    if (!GHUsesLegacyLook() && ![UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)] &&
-        [UINavigationController instancesRespondToSelector:@selector(initWithNavigationBarClass:toolbarClass:)]) {
-        UINavigationController *navigation = [[GHFlatNavigationController alloc] initWithNavigationBarClass:[GHThemedNavigationBar class]
-                                                                                               toolbarClass:nil];
-        [navigation setViewControllers:@[root] animated:NO];
-        return navigation;
+    if (!GHUsesLegacyLook() && ![UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)]) {
+        if ([UINavigationController instancesRespondToSelector:@selector(initWithNavigationBarClass:toolbarClass:)]) {
+            UINavigationController *navigation = [[GHFlatNavigationController alloc] initWithNavigationBarClass:[GHThemedNavigationBar class]
+                                                                                                   toolbarClass:nil];
+            [navigation setViewControllers:@[root] animated:NO];
+            return navigation;
+        }
+        GHPrepareFlatNavigationTitle(root.navigationItem, YES);
+        return [[GHFlatNavigationController alloc] initWithRootViewController:root];
+    }
+    if (GHUsesLegacyLook() && UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad &&
+        ![UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)]) {
+        return [[GHLegacyPadNavigationController alloc] initWithRootViewController:root];
     }
     return [[UINavigationController alloc] initWithRootViewController:root];
 }
@@ -339,8 +432,7 @@ UINavigationController *GHMakeNavigationController(UIViewController *root) {
             UIGraphicsEndImageContext();
         }
         for (NSUInteger m = UIBarMetricsDefault; m <= UIBarMetricsLandscapePhone; m++) {
-            UIImage *image = customGloss ? GHGlossyBackButtonImage(self.darkModeEnabled, NO, (UIBarMetrics)m)
-                : (customFlat ? GHFlatBackButtonImage(self.darkModeEnabled, (UIBarMetrics)m) : nil);
+            UIImage *image = customGloss ? GHGlossyBackButtonImage(self.darkModeEnabled, NO, (UIBarMetrics)m) : nil;
             UIImage *pressed = customGloss ? GHGlossyBackButtonImage(self.darkModeEnabled, YES, (UIBarMetrics)m) : image;
             [appearance setBackButtonBackgroundImage:image forState:UIControlStateNormal barMetrics:(UIBarMetrics)m];
             [appearance setBackButtonBackgroundImage:pressed forState:UIControlStateHighlighted barMetrics:(UIBarMetrics)m];
@@ -353,7 +445,7 @@ UINavigationController *GHMakeNavigationController(UIViewController *root) {
                                           UITextAttributeFont: [UIFont systemFontOfSize:16],
                                      UITextAttributeTextShadowColor: [UIColor clearColor]};
             [appearance setTitleTextAttributes:attrs forState:UIControlStateNormal];
-        } else if (customGloss) {
+        } else if (customGloss || legacyPad) {
             GHStyleNavigationTextBarButton(appearance);
         } else if (supportsBarTintColor) {
             NSDictionary *attrs = @{GHForegroundColorAttributeName(): barButtonTint ?: GHReactionAccentColor()};
@@ -404,22 +496,13 @@ UINavigationController *GHMakeNavigationController(UIViewController *root) {
             [bar setBackgroundImage:navBackground forBarMetrics:UIBarMetricsDefault];
             if (customFlat) [bar setBackgroundImage:navBackground forBarMetrics:UIBarMetricsLandscapePhone];
         }
+        if ([nav isKindOfClass:[GHFlatNavigationController class]]) {
+            [(GHFlatNavigationController *)nav refreshBackButtons];
+        }
         if (customFlat && barButtonAppearanceAvailable) {
             NSDictionary *buttonAttrs = @{UITextAttributeTextColor: GHFlatTabColor(YES),
                                           UITextAttributeFont: [UIFont systemFontOfSize:16],
                                           UITextAttributeTextShadowColor: [UIColor clearColor]};
-            UIBarButtonItem *backItem = bar.backItem.backBarButtonItem;
-            if (!backItem && bar.backItem) {
-                backItem = [[UIBarButtonItem alloc] initWithTitle:bar.backItem.title style:UIBarButtonItemStylePlain target:nil action:NULL];
-                bar.backItem.backBarButtonItem = backItem;
-            }
-            for (NSUInteger metrics = UIBarMetricsDefault; metrics <= UIBarMetricsLandscapePhone; metrics++) {
-                UIImage *image = GHFlatBackButtonImage(self.darkModeEnabled, (UIBarMetrics)metrics);
-                [backItem setBackButtonBackgroundImage:image forState:UIControlStateNormal barMetrics:(UIBarMetrics)metrics];
-                [backItem setBackButtonBackgroundImage:image forState:UIControlStateHighlighted barMetrics:(UIBarMetrics)metrics];
-            }
-            [backItem setTitleTextAttributes:buttonAttrs forState:UIControlStateNormal];
-            [backItem setTitleTextAttributes:buttonAttrs forState:UIControlStateHighlighted];
             for (UIBarButtonItem *item in nav.topViewController.navigationItem.rightBarButtonItems) {
                 if (item.customView) continue;
                 [item setTitleTextAttributes:buttonAttrs forState:UIControlStateNormal];
@@ -430,6 +513,7 @@ UINavigationController *GHMakeNavigationController(UIViewController *root) {
         }
         if (GHUsesLegacyLook()) {
             for (UIViewController *controller in nav.viewControllers) {
+                if (legacyPad) GHStyleNavigationTextBarButton(controller.navigationItem.backBarButtonItem);
                 for (UIBarButtonItem *item in controller.navigationItem.leftBarButtonItems) if (!item.customView) GHStyleNavigationTextBarButton(item);
                 for (UIBarButtonItem *item in controller.navigationItem.rightBarButtonItems) if (!item.customView) GHStyleNavigationTextBarButton(item);
             }
@@ -876,6 +960,19 @@ static UIImage *GHSegmentDividerImage(void) {
     return image;
 }
 
+UIFont *GHFlatSegmentFont(void) {
+    return [UIFont fontWithName:@"HelveticaNeue" size:13] ?: [UIFont systemFontOfSize:13];
+}
+
+UIColor *GHFlatSegmentTintColor(void) {
+    return GHFlatTabColor(YES);
+}
+
+UIColor *GHFlatSegmentSelectionColor(void) {
+    return [GHThemeManager sharedManager].darkModeEnabled
+        ? [UIColor colorWithRed:0.20 green:0.38 blue:0.57 alpha:1] : GHFlatSegmentTintColor();
+}
+
 void GHStyleSegmentedControl(UISegmentedControl *control) {
     if (control == nil) return;
     BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
@@ -886,12 +983,12 @@ void GHStyleSegmentedControl(UISegmentedControl *control) {
     }
     control.segmentedControlStyle = UISegmentedControlStylePlain;
     if (!GHUsesLegacyLook() && ![UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)]) {
-        UIColor *accent = GHFlatTabColor(YES);
+        UIColor *accent = GHFlatSegmentTintColor();
         control.layer.cornerRadius = 6;
         control.layer.borderWidth = 1;
         control.layer.borderColor = accent.CGColor;
         control.clipsToBounds = YES;
-        UIColor *selectedFill = dark ? [UIColor colorWithRed:0.20 green:0.38 blue:0.57 alpha:1] : GHFlatTabColor(YES);
+        UIColor *selectedFill = GHFlatSegmentSelectionColor();
         NSMutableArray *images = [NSMutableArray array];
         NSArray *fills = @[[UIColor clearColor], selectedFill, accent];
         for (NSUInteger i = 0; i < fills.count; i++) {
@@ -914,7 +1011,7 @@ void GHStyleSegmentedControl(UISegmentedControl *control) {
                 }
             }
         }
-        UIFont *font = [UIFont systemFontOfSize:14];
+        UIFont *font = GHFlatSegmentFont();
         [control setTitleTextAttributes:@{UITextAttributeFont: font, UITextAttributeTextColor: accent,
                                           UITextAttributeTextShadowColor: [UIColor clearColor]}
                                forState:UIControlStateNormal];
@@ -1208,8 +1305,6 @@ UIView *GHSignInPlaceholderView(NSString *message, CGFloat width, id target, SEL
 }
 
 
-#pragma mark - iOS 3-6 chrome
-
 BOOL GHUsesLegacyLook(void) {
     switch ([GHThemeManager sharedManager].interfaceStyle) {
         case GHInterfaceStyleSkeuomorphic: return YES;
@@ -1299,27 +1394,6 @@ static UIImage *GHGlossyBackButtonImage(BOOL dark, BOOL pressed, UIBarMetrics me
     UIGraphicsEndImageContext();
     images[dark][pressed][compact] = image;
     return image;
-}
-
-static UIImage *GHFlatBackButtonImage(BOOL dark, UIBarMetrics metrics) {
-    static UIImage *images[2][2];
-    BOOL compact = metrics == UIBarMetricsLandscapePhone;
-    if (!images[dark][compact]) {
-        CGFloat height = compact ? 24 : 30;
-        UIGraphicsBeginImageContextWithOptions(CGSizeMake(32, height), NO, 0);
-        UIBezierPath *path = [UIBezierPath bezierPath];
-        [path moveToPoint:CGPointMake(13, height / 2 - 7)];
-        [path addLineToPoint:CGPointMake(6, height / 2)];
-        [path addLineToPoint:CGPointMake(13, height / 2 + 7)];
-        path.lineWidth = 2.5;
-        path.lineCapStyle = kCGLineCapRound;
-        path.lineJoinStyle = kCGLineJoinRound;
-        [GHFlatTabColor(YES) setStroke];
-        [path stroke];
-        images[dark][compact] = [UIGraphicsGetImageFromCurrentImageContext() stretchableImageWithLeftCapWidth:16 topCapHeight:0];
-        UIGraphicsEndImageContext();
-    }
-    return images[dark][compact];
 }
 
 static UIImage *GHFlatNavigationBarImage(BOOL dark) {

@@ -52,7 +52,8 @@ static const CGFloat kGHSwitchCellGap = 4.0;
 @implementation GHSwitchDescriptionCell
 
 + (UIFont *)titleFont {
-    return GHUsesLegacyLook() ? [UIFont boldSystemFontOfSize:17] : [UIFont systemFontOfSize:17];
+    BOOL legacySystem = kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iOS_7_0;
+    return legacySystem && GHUsesLegacyLook() ? [UIFont boldSystemFontOfSize:17] : [UIFont systemFontOfSize:17];
 }
 
 + (UIFont *)descriptionFont {
@@ -185,8 +186,6 @@ static const NSInteger kStyleAlertTag = 3;
     if (self.tableView.window) [self.tableView layoutIfNeeded];
 }
 
-#pragma mark - Аккаунт
-
 - (void)refreshAccountRow {
     if (![GHAuthManager sharedManager].isAuthenticated) {
         self.loggedInUsername = nil;
@@ -236,8 +235,6 @@ static const NSInteger kStyleAlertTag = 3;
     [self.navigationController pushViewController:signInVC animated:YES];
 }
 
-#pragma mark - UIAlertViewDelegate
-
 - (void)alertView:(UIAlertView *)alertView didDismissWithButtonIndex:(NSInteger)buttonIndex {
     if (alertView.tag == kStyleAlertTag) {
         if (buttonIndex == alertView.cancelButtonIndex) return;
@@ -258,8 +255,6 @@ static const NSInteger kStyleAlertTag = 3;
         return;
     }
 }
-
-#pragma mark - Об экране
 
 - (NSString *)appDisplayName {
     return @"GitHub Legacy";
@@ -321,8 +316,6 @@ static const NSInteger kStyleAlertTag = 3;
         [alert show];
     }
 }
-
-#pragma mark - UITableViewDataSource
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     return kSettingsSectionCount;
@@ -549,8 +542,6 @@ static const NSInteger kStyleAlertTag = 3;
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
     return cell;
 }
-
-#pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];

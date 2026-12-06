@@ -69,8 +69,6 @@ static NSString *GHPlainTextFromMarkdown(NSString *markdown) {
     return GHEmojiForDisplay([text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]);
 }
 
-#pragma mark - GHPlaceholderTextView
-
 @interface GHPlaceholderTextView : UITextView
 @property (nonatomic, strong) UILabel *placeholderLabel;
 - (void)updatePlaceholder;
@@ -120,8 +118,6 @@ static NSString *GHPlainTextFromMarkdown(NSString *markdown) {
 }
 
 @end
-
-#pragma mark - GHIssueOptionsViewController
 
 @interface GHIssueOptionsViewController : UITableViewController
 @property (nonatomic, copy) NSArray *options;
@@ -207,8 +203,6 @@ static NSString *GHPlainTextFromMarkdown(NSString *markdown) {
 
 @end
 
-#pragma mark - GHIssueAttachmentPreview
-
 @interface GHIssueAttachmentPreview : NSObject
 @property (nonatomic, copy) NSString *marker;
 @property (nonatomic, strong) UIView *view;
@@ -254,8 +248,6 @@ static UIImage *GHNewIssueRemoveBadge(void) {
     return badge;
 }
 
-#pragma mark - GHIssueFieldRow
-
 @interface GHIssueFieldRow : NSObject
 @property (nonatomic, strong) GHIssueFormField *field;
 @property (nonatomic, strong) id value;
@@ -298,8 +290,6 @@ static UIImage *GHNewIssueRemoveBadge(void) {
 }
 
 @end
-
-#pragma mark - NewIssueViewController
 
 @interface NewIssueViewController () <UITextFieldDelegate, UITextViewDelegate, UIActionSheetDelegate,
                                       UIImagePickerControllerDelegate, UINavigationControllerDelegate,
@@ -513,8 +503,6 @@ static UIImage *GHNewIssueRemoveBadge(void) {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
-#pragma mark - Building
-
 - (UIView *)makeCard {
     UIView *card = [[UIView alloc] init];
     card.layer.cornerRadius = 8.0;
@@ -643,8 +631,6 @@ static UIImage *GHNewIssueRemoveBadge(void) {
     row.dropdownLabel.text = selected.count > 0 ? GHEmojiForDisplay([selected componentsJoinedByString:@", "]) : GHL(@"Выберите…");
     row.dropdownLabel.textColor = selected.count > 0 ? GHPrimaryTextColor() : GHSecondaryTextColor();
 }
-
-#pragma mark - Theme & layout
 
 - (void)applyTheme {
     BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
@@ -787,8 +773,6 @@ static UIImage *GHNewIssueRemoveBadge(void) {
     return y + 20;
 }
 
-#pragma mark - Editing
-
 - (GHIssueFieldRow *)rowContainingView:(UIView *)view {
     for (GHIssueFieldRow *row in self.rows) {
         if ([view isDescendantOfView:row.card] || (row.attachButton && view == row.attachButton)) return row;
@@ -832,8 +816,6 @@ static UIImage *GHNewIssueRemoveBadge(void) {
     };
     [self.navigationController pushViewController:optionsVC animated:YES];
 }
-
-#pragma mark - Attachments
 
 - (void)attachTapped:(UIButton *)button {
     [self dismissKeyboard];
@@ -1447,8 +1429,6 @@ static UIImage *GHNewIssueRemoveBadge(void) {
     self.scrollView.contentInset = insets;
     self.scrollView.scrollIndicatorInsets = insets;
 }
-
-#pragma mark - Submitting
 
 - (void)setSubmitting:(BOOL)submitting {
     _submitting = submitting;

@@ -294,8 +294,6 @@ static const NSUInteger kFeedPageSize = 10;
     }];
 }
 
-#pragma mark - Release feed paging
-
 - (NSString *)pushDateOfRepo:(NSDictionary *)repo {
     return [self safeStringForKey:@"pushed_at" inDict:repo] ?: @"";
 }
@@ -437,8 +435,6 @@ static const NSUInteger kFeedPageSize = 10;
     if (months < 12) return [NSString stringWithFormat:GHL(@"%ldмес"), (long)months];
     return [NSString stringWithFormat:GHL(@"%ldг"), (long)years];
 }
-
-#pragma mark - UITableViewDataSource
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     return 2;
@@ -588,8 +584,6 @@ static const NSUInteger kFeedPageSize = 10;
     return cell;
 }
 
-#pragma mark - UITableViewDelegate
-
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section == kExploreSectionTrending) return self.trendingRepos.count > 0 ? 50 : 60;
 
@@ -663,8 +657,6 @@ static const NSUInteger kFeedPageSize = 10;
     }
     [self.navigationController pushViewController:detailVC animated:YES];
 }
-
-#pragma mark - Вход
 
 - (void)openSettingsFromPlaceholder {
     SettingsViewController *settingsVC = [[SettingsViewController alloc] init];

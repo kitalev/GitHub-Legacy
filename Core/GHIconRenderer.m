@@ -1508,8 +1508,6 @@ static void GHRGBComponents(UIColor *color, CGFloat *rgb) {
     return result;
 }
 
-#pragma mark - Cache
-
 + (NSString *)cacheKeyForColor:(UIColor *)color {
     if (color == nil) return @"nil";
     CGColorRef cgColor = color.CGColor;

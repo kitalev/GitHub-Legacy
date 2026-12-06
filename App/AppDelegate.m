@@ -24,6 +24,10 @@ NSString * const kGHAppDidEnterBackgroundNotification = @"GHAppDidEnterBackgroun
 NSString * const kGHAppWillEnterForegroundNotification = @"GHAppWillEnterForegroundNotification";
 NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
 
+static BOOL GHShouldDeferExternalNavigation(void) {
+    return [[[UIDevice currentDevice] systemVersion] integerValue] == 8;
+}
+
 @interface AppDelegate () <UITabBarControllerDelegate>
 
 @property (nonatomic, strong) UITabBarItem *exploreTabItem;
@@ -35,6 +39,8 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
 @property (nonatomic, strong) GHSidebarViewController *sidebarViewController;
 @property (nonatomic, strong) UINavigationController *exploreNavigationController;
 @property (nonatomic, strong) UINavigationController *profileNavigationController;
+@property (nonatomic, strong) NSMutableArray *pendingGitHubURLs;
+@property (nonatomic, assign) BOOL pendingGitHubURLScheduled;
 @end
 
 @implementation AppDelegate
@@ -59,7 +65,9 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
 
     NSURL *launchURL = [launchOptions objectForKey:UIApplicationLaunchOptionsURLKey];
     if (!launchURL.isFileURL) [self removeReceivedFiles];
-    if (launchURL != nil) {
+    if (launchURL && !launchURL.isFileURL && GHShouldDeferExternalNavigation()) {
+        [self routeAppURL:launchURL];
+    } else if (launchURL) {
         __weak typeof(self) weakSelf = self;
         dispatch_async(dispatch_get_main_queue(), ^{
             [weakSelf routeAppURL:launchURL];
@@ -168,6 +176,57 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
     NSURL *githubURL = [GHURLRouter gitHubURLFromAppURL:url];
     if (githubURL == nil) return;
 
+    if (GHShouldDeferExternalNavigation()) {
+        if (!self.pendingGitHubURLs) self.pendingGitHubURLs = [NSMutableArray array];
+        if (![self.pendingGitHubURLs containsObject:githubURL]) [self.pendingGitHubURLs addObject:githubURL];
+        [self schedulePendingGitHubURL];
+    } else {
+        [self routeGitHubURL:githubURL selectTabFirst:NO];
+    }
+}
+
+- (void)schedulePendingGitHubURL {
+    if (self.pendingGitHubURLScheduled || self.pendingGitHubURLs.count == 0) return;
+    if ([UIApplication sharedApplication].applicationState != UIApplicationStateActive) return;
+
+    self.pendingGitHubURLScheduled = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self.pendingGitHubURLScheduled = NO;
+        [self openPendingGitHubURL];
+    });
+}
+
+- (void)openPendingGitHubURL {
+    if ([UIApplication sharedApplication].applicationState != UIApplicationStateActive) return;
+    NSURL *url = self.pendingGitHubURLs.firstObject;
+    if (!url) return;
+
+    // UIKit 8 can still be completing a push or an interactive back gesture when a link arrives.
+    id<UIViewControllerTransitionCoordinator> transition = [self currentNavigationController].transitionCoordinator
+        ?: self.exploreNavigationController.transitionCoordinator ?: self.profileNavigationController.transitionCoordinator;
+    if (transition) {
+        self.pendingGitHubURLScheduled = YES;
+        __block BOOL resumed = NO;
+        void (^resume)(void) = ^{
+            if (resumed) return;
+            resumed = YES;
+            self.pendingGitHubURLScheduled = NO;
+            [self schedulePendingGitHubURL];
+        };
+        if (![transition animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+            resume();
+        }]) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC), dispatch_get_main_queue(), resume);
+        }
+        return;
+    }
+
+    [self.pendingGitHubURLs removeObjectAtIndex:0];
+    [self routeGitHubURL:url selectTabFirst:YES];
+    [self schedulePendingGitHubURL];
+}
+
+- (void)routeGitHubURL:(NSURL *)githubURL selectTabFirst:(BOOL)selectTabFirst {
     NSString *login = nil;
     if ([GHURLRouter userProfileInfoFromURL:githubURL login:&login]) {
         NSString *currentLogin = [GHAuthManager sharedManager].currentUserLogin;
@@ -182,8 +241,12 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
     UINavigationController *exploreNav = self.exploreNavigationController;
     UIViewController *target = exploreNav.viewControllers.firstObject ?: exploreNav;
 
+    UINavigationController *previous = [self currentNavigationController];
+    if (selectTabFirst) [self selectNavigationController:exploreNav];
     if ([GHURLRouter routeGitHubURL:githubURL fromViewController:target]) {
-        [self selectNavigationController:exploreNav];
+        if (!selectTabFirst) [self selectNavigationController:exploreNav];
+    } else if (selectTabFirst) {
+        [self selectNavigationController:previous];
     }
 }
 
@@ -214,6 +277,12 @@ NSString * const kGHOpenReadmeStateKey = @"GHOpenReadmeState";
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [[GHAppUpdater sharedUpdater] checkAutomatically];
     });
+
+    if (self.pendingGitHubURLs.count > 0) {
+        self.pendingRestoreState = nil;
+        [self schedulePendingGitHubURL];
+        return;
+    }
     if (self.pendingRestoreState == nil) return;
 
     NSDictionary *state = self.pendingRestoreState;

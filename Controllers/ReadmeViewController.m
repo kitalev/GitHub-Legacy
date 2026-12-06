@@ -235,8 +235,6 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
     self.webView = nil;
 }
 
-#pragma mark - UIScrollViewDelegate
-
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {
     [self.legacyRefreshControl gh_scrollViewDidScroll];
 }
@@ -244,10 +242,6 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
 - (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {
     [self.legacyRefreshControl gh_scrollViewDidEndDragging];
 }
-
-#pragma mark - Тема
-
-#pragma mark - Find in page
 
 - (void)viewWillLayoutSubviews {
     [super viewWillLayoutSubviews];
@@ -275,21 +269,7 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
     if (width <= 0 || fabs(width - self.viewportWidth) < 0.5) return;
     self.viewportWidth = width;
 
-    NSString *js = [NSString stringWithFormat:
-        @"(function(){var m=document.querySelector('meta[name=viewport]');"
-         "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}"
-         "m.setAttribute('content','width=%.0f, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');"
-         "document.body.style.display='none';document.body.offsetHeight;document.body.style.display='';})();",
-        width];
-    [self.webView stringByEvaluatingJavaScriptFromString:js];
-    UIScrollView *scrollView = self.webView.scrollView;
-    if ([scrollView respondsToSelector:@selector(setZoomScale:)] && scrollView.zoomScale != 1.0) {
-        scrollView.zoomScale = 1.0;
-    }
-    CGFloat maxOffsetX = MAX(0.0, scrollView.contentSize.width - scrollView.bounds.size.width);
-    if (scrollView.contentOffset.x > maxOffsetX) {
-        scrollView.contentOffset = CGPointMake(maxOffsetX, scrollView.contentOffset.y);
-    }
+    GHSetWebViewViewportWidth(self.webView, width);
 }
 
 - (void)buildFindBar {
@@ -434,8 +414,6 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
     [self.webView stringByEvaluatingJavaScriptFromString:js];
 }
 
-#pragma mark - Язык
-
 - (void)handleLanguageDidChange {
     self.findField.placeholder = GHL(@"Найти в тексте");
 
@@ -485,8 +463,6 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
     escaped = [escaped stringByReplacingOccurrencesOfString:@"\r" withString:@"\\r"];
     return escaped;
 }
-
-#pragma mark - Фон/жизненный цикл
 
 - (void)handleAppDidEnterBackground {
     if (self.html.length == 0) return;
@@ -573,8 +549,6 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
-#pragma mark - UIWebViewDelegate
-
 - (void)webViewDidFinishLoad:(UIWebView *)webView {
     [self.spinner stopAnimating];
 
@@ -614,7 +588,7 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
 
     UIScrollView *scrollView = self.webView.scrollView;
     CGFloat maxOffsetY = MAX(0.0, scrollView.contentSize.height - scrollView.bounds.size.height);
-    CGPoint target = CGPointMake(offset.x, MIN(offset.y, maxOffsetY));
+    CGPoint target = CGPointMake(-scrollView.contentInset.left, MIN(offset.y, maxOffsetY));
     [scrollView setContentOffset:target animated:NO];
 
     BOOL reachedTarget = (fabs(scrollView.contentOffset.y - offset.y) < 1.0);
@@ -816,8 +790,6 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
 
     return YES;
 }
-
-#pragma mark - Ссылки на другой markdown/текстовый файл этого же репозитория
 
 + (BOOL)repoTextFileInfoFromURL:(NSURL *)url
                        ownerLogin:(NSString **)ownerLogin

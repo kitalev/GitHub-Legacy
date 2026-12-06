@@ -336,8 +336,6 @@ static UIImage *GHProfileLockIcon(UIColor *color, CGFloat size) {
     [self.tableView reloadData];
 }
 
-#pragma mark - UITableViewDataSource
-
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return MAX(self.repos.count, 1);
 }
@@ -362,8 +360,6 @@ static UIImage *GHProfileLockIcon(UIColor *color, CGFloat size) {
     [cell configureWithRepo:repo showFullName:showFull];
     return cell;
 }
-
-#pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
     if (self.repos.count > 0) GHStyleLegacyRepositoryRow(cell);

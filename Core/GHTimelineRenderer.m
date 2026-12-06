@@ -17,8 +17,6 @@
     return self;
 }
 
-#pragma mark - Helpers
-
 - (NSString *)stringIn:(NSDictionary *)dict forKey:(NSString *)key {
     id value = [dict isKindOfClass:[NSDictionary class]] ? [dict objectForKey:key] : nil;
     return [value isKindOfClass:[NSString class]] ? value : nil;
@@ -73,8 +71,6 @@
     return nil;
 }
 
-#pragma mark - CSS
-
 - (NSString *)styleCSS {
     BOOL dark = [self isDark];
     NSString *secondary = dark ? @"#9198a1" : @"#59636e";
@@ -124,8 +120,6 @@
     [css appendString:@"</style>"];
     return css;
 }
-
-#pragma mark - Header
 
 - (NSString *)repoLineHTMLWithNumber:(NSNumber *)number {
     if (self.ownerLogin.length == 0 || self.repoName.length == 0) return @"";
@@ -192,8 +186,6 @@
     if (branch.length == 0) return @"";
     return [NSString stringWithFormat:@"<span class=\"gh-branch\">%@</span>", [self escape:branch]];
 }
-
-#pragma mark - Blocks
 
 - (NSString *)postHTMLWithUser:(NSDictionary *)user
                      createdAt:(NSString *)createdAt
@@ -271,8 +263,6 @@
     return [NSString stringWithFormat:@"<span class=\"gh-add\">+%ld</span> <span class=\"gh-del\">−%ld</span>",
             (long)additions, (long)deletions];
 }
-
-#pragma mark - Timeline
 
 - (NSString *)timelineItemHTML:(NSDictionary *)item {
     if (![item isKindOfClass:[NSDictionary class]]) return @"";

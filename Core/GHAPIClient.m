@@ -43,6 +43,10 @@ static GHStatusCompletionBlock GHStatusCompletionOnMain(GHStatusCompletionBlock 
     };
 }
 
+@interface GHAPIClient ()
+@property (atomic, assign) NSTimeInterval serverNotificationPollInterval;
+@end
+
 @implementation GHAPIClient
 
 + (instancetype)sharedClient {
@@ -61,8 +65,6 @@ static GHStatusCompletionBlock GHStatusCompletionOnMain(GHStatusCompletionBlock 
 - (void)getJSONFromPath:(NSString *)path accept:(NSString *)accept completion:(GHJSONCompletionBlock)completion {
     [self getJSONFromPath:path accept:accept revalidate:YES completion:GHJSONCompletionOnMain(completion)];
 }
-
-#pragma mark - Conditional requests (ETag)
 
 static NSString *GHAPICacheDirectory(void) {
     static NSString *directory = nil;
@@ -135,6 +137,7 @@ static NSError *GHAPIRateLimitError(NSHTTPURLResponse *response, BOOL signedIn) 
     [request setValue:@"GitHubLegacy-iOS6" forHTTPHeaderField:@"User-Agent"];
     [request setTimeoutInterval:15.0];
     request.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    BOOL fetchingNotifications = [path hasPrefix:@"/notifications?"];
 
     NSString *token = [GHAuthManager sharedManager].accessToken;
     if (token.length > 0) {
@@ -144,13 +147,18 @@ static NSError *GHAPIRateLimitError(NSHTTPURLResponse *response, BOOL signedIn) 
     NSString *cacheBase = GHAPICacheBasePath(urlString, accept, token);
     NSString *bodyPath = [cacheBase stringByAppendingPathExtension:@"json"];
     NSString *etagPath = [cacheBase stringByAppendingPathExtension:@"etag"];
-    if (revalidate) {
+    NSString *modifiedPath = fetchingNotifications ? [cacheBase stringByAppendingPathExtension:@"modified"] : nil;
+    if (revalidate && [[NSFileManager defaultManager] fileExistsAtPath:bodyPath]) {
         NSString *etag = [NSString stringWithContentsOfFile:etagPath encoding:NSUTF8StringEncoding error:NULL];
-        if (etag.length > 0 && [[NSFileManager defaultManager] fileExistsAtPath:bodyPath]) {
+        NSString *modified = modifiedPath ? [NSString stringWithContentsOfFile:modifiedPath encoding:NSUTF8StringEncoding error:NULL] : nil;
+        if (modified.length > 0) {
+            [request setValue:modified forHTTPHeaderField:@"If-Modified-Since"];
+        } else if (etag.length > 0) {
             [request setValue:etag forHTTPHeaderField:@"If-None-Match"];
         }
     }
-    BOOL conditional = ([request valueForHTTPHeaderField:@"If-None-Match"] != nil);
+    BOOL conditional = [request valueForHTTPHeaderField:@"If-None-Match"] != nil ||
+        [request valueForHTTPHeaderField:@"If-Modified-Since"] != nil;
 
     if (conditional && token.length == 0) {
         NSDate *saved = [[NSFileManager defaultManager] attributesOfItemAtPath:bodyPath error:NULL][NSFileModificationDate];
@@ -179,6 +187,17 @@ static NSError *GHAPIRateLimitError(NSHTTPURLResponse *response, BOOL signedIn) 
         }
 
         NSHTTPURLResponse *httpResponse = (NSHTTPURLResponse *)response;
+        NSString *lastModified = nil;
+        if (fetchingNotifications) {
+            NSDictionary *headers = httpResponse.allHeaderFields;
+            for (NSString *name in headers) {
+                if ([name caseInsensitiveCompare:@"X-Poll-Interval"] == NSOrderedSame) {
+                    self.serverNotificationPollInterval = [[headers[name] description] doubleValue];
+                } else if ([name caseInsensitiveCompare:@"Last-Modified"] == NSOrderedSame) {
+                    lastModified = [headers[name] description];
+                }
+            }
+        }
         if (httpResponse.statusCode == 304 || (conditional && httpResponse.statusCode == 200 && data.length == 0)) {
             NSData *cached = [NSData dataWithContentsOfFile:bodyPath];
             if (cached.length == 0) {
@@ -195,17 +214,21 @@ static NSError *GHAPIRateLimitError(NSHTTPURLResponse *response, BOOL signedIn) 
         if (httpResponse.statusCode == 200 && data.length > 0) {
             NSString *etag = [httpResponse.allHeaderFields[@"Etag"] description];
             if (etag.length == 0) etag = [httpResponse.allHeaderFields[@"ETag"] description];
-            if (etag.length > 0) {
+            if (etag.length > 0 || lastModified.length > 0) {
                 [[NSFileManager defaultManager] removeItemAtPath:etagPath error:NULL];
+                if (modifiedPath) [[NSFileManager defaultManager] removeItemAtPath:modifiedPath error:NULL];
                 if ([data writeToFile:bodyPath atomically:YES]) {
-                    [etag writeToFile:etagPath atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+                    if (etag.length > 0) [etag writeToFile:etagPath atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+                    if (lastModified.length > 0) {
+                        [lastModified writeToFile:modifiedPath atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+                    }
                 }
             }
         }
 
         if (GHAPIIsRateLimited(httpResponse)) {
             // Out of requests: an older saved answer is better than an error.
-            NSData *cached = [NSData dataWithContentsOfFile:bodyPath];
+            NSData *cached = fetchingNotifications ? nil : [NSData dataWithContentsOfFile:bodyPath];
             id staleObject = cached.length > 0 ? [GHJSONSerialization JSONObjectWithData:cached options:0 error:nil] : nil;
             if (mainCompletion) mainCompletion(staleObject, staleObject ? nil : GHAPIRateLimitError(httpResponse, token.length > 0));
             return;
@@ -447,8 +470,12 @@ static NSString *GHEscapedComparisonRef(NSString *ref) {
     [self getJSONFromPath:@"/emojis" completion:completion];
 }
 
+- (NSTimeInterval)notificationPollInterval {
+    return MAX(60.0, self.serverNotificationPollInterval);
+}
+
 - (void)notificationsShowingAll:(BOOL)all page:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
-    NSString *path = [NSString stringWithFormat:@"/notifications?all=%@", all ? @"true" : @"false"];
+    NSString *path = [NSString stringWithFormat:@"/notifications?all=%@&participating=false", all ? @"true" : @"false"];
     [self getListFromPath:path page:page completion:completion];
 }
 
@@ -578,8 +605,6 @@ static NSString *GHEscapedComparisonRef(NSString *ref) {
         if (mainCompletion) mainCompletion(jsonObject, jsonError);
     }];
 }
-
-#pragma mark - Paged lists
 
 const NSInteger GHAPIListPageSize = 50;
 

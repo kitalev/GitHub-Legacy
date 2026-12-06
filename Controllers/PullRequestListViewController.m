@@ -191,8 +191,6 @@ static NSString * const kPullRequestCellID = @"PullRequestCell";
     [self segmentChanged];
 }
 
-#pragma mark - UISearchBarDelegate
-
 - (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText {
     self.searchQuery = searchText;
 
@@ -417,8 +415,6 @@ static const NSInteger kPullRequestsDisplayBatchSize = 25;
     return [NSString stringWithFormat:@"%ldy", (long)years];
 }
 
-#pragma mark - UITableViewDataSource
-
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return MAX([self visiblePullRequests].count, (NSUInteger)1);
 }
@@ -469,8 +465,6 @@ static const NSInteger kPullRequestsDisplayBatchSize = 25;
     NSDictionary *pr = pullRequests[indexPath.row];
     return [GHPullRequestCell heightForPullRequest:pr width:tableView.bounds.size.width];
 }
-
-#pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];

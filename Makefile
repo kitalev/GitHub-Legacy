@@ -1,4 +1,5 @@
 export THEOS_DEVICE_IP =
+THEOS_PACKAGE_DIR_NAME ?= .theos/packages
 ifeq ($(THEOS_PACKAGE_SCHEME),rootless)
 ARCHS = arm64
 GitHubLegacySafariRedirect_ARCHS = arm64 arm64e
@@ -39,7 +40,7 @@ include $(THEOS)/makefiles/common.mk
 APPLICATION_NAME = GitHubLegacy
 
 GitHubLegacy_FILES = Core/GHLegacyRuntime.m Core/GHLegacyDyldGlue.m Core/GHLegacyAssociation.m Core/GHLegacyiOS3.m Core/GHLegacyRegex.m Core/GHLegacyBezierPath.m \
-	main.m AppDelegate.m Core/GHLegacyStart.m \
+	App/main.m App/AppDelegate.m Core/GHLegacyStart.m \
 	Core/GHTrendingClient.m \
 	Controllers/ExploreViewController.m \
 	Controllers/NotificationsViewController.m \
@@ -112,7 +113,7 @@ GitHubLegacy_FILES = Core/GHLegacyRuntime.m Core/GHLegacyDyldGlue.m Core/GHLegac
 	Controllers/GistViewControllers.m
 
 GitHubLegacy_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore
-GitHubLegacy_CFLAGS = -fobjc-arc -fobjc-runtime=ios-5.0 -Iinclude -IControllers -ICells -ICore $(LEGACY_ARCH_CFLAGS) $(APP_IOS3_TARGET) $(APP_IOS3_CFLAGS) $(ASSOCIATION_CFLAGS)
+GitHubLegacy_CFLAGS = -fobjc-arc -fobjc-runtime=ios-5.0 -Iinclude -IApp -IControllers -ICells -ICore $(LEGACY_ARCH_CFLAGS) $(APP_IOS3_TARGET) $(APP_IOS3_CFLAGS) $(ASSOCIATION_CFLAGS)
 GitHubLegacy_LDFLAGS = $(LEGACY_ARCH_LDFLAGS) $(APP_IOS3_LDTARGET)
 Core/GHARCLite.m_CFLAGS = -fno-objc-arc
 Core/GHLegacyPolyfills.m_CFLAGS = -fno-objc-arc
@@ -122,7 +123,7 @@ Core/GHLegacyRegex.m_CFLAGS = -fno-objc-arc
 Core/GHLegacyBezierPath.m_CFLAGS = -fno-objc-arc
 Core/GHLegacyAssociation.m_CFLAGS = -fno-objc-arc
 ifneq ($(PACKAGE_FORMAT),ipa)
-GitHubLegacy_CODESIGN_FLAGS = -Sentitlements.plist
+GitHubLegacy_CODESIGN_FLAGS = -SApp/entitlements.plist
 endif
 
 include $(THEOS_MAKE_PATH)/application.mk
@@ -162,7 +163,8 @@ endif
 
 IPA_APP = .theos/ipa/Payload/$(APPLICATION_NAME).app
 IPA_BUNDLE_ID = com.githublegacy.ipa
-IPA_OUTPUT_DIR ?= $(CURDIR)
+IPA_OUTPUT_DIR ?= $(THEOS_PACKAGE_DIR)
+IPA_FILENAME = $(APPLICATION_NAME)_$(THEOS_PACKAGE_BASE_VERSION).ipa
 
 .PHONY: ipa
 ipa: stage
@@ -170,15 +172,10 @@ ipa: stage
 	@cp -a "$(STAGED_APP)" .theos/ipa/Payload/
 # Separate bundle ID: installd refuses an IPA that shares its ID with the deb's
 # /Applications copy ("system app upgrade is missing upgrade entitlement").
-	@$(PACKAGE_PLIST) modern "$(STAGED_INFO)" "$(IPA_APP)/Info.plist" --bundle-id "$(IPA_BUNDLE_ID)"
+	@$(PACKAGE_PLIST) legacy "$(STAGED_INFO)" "$(IPA_APP)/Info.plist" --bundle-id "$(IPA_BUNDLE_ID)"
 	@rm -f "$(IPA_APP)/Info-Modern.plist"
 	@$(TARGET_CODESIGN) -S "$(IPA_APP)/$(APPLICATION_NAME)"
 	@mkdir -p "$(IPA_OUTPUT_DIR)"
-	@rm -f "$(IPA_OUTPUT_DIR)/$(APPLICATION_NAME).ipa" "$(IPA_OUTPUT_DIR)/$(APPLICATION_NAME)-iOS3-6.ipa"
-	@cd .theos/ipa && zip -qr9 -X "$(abspath $(IPA_OUTPUT_DIR))/$(APPLICATION_NAME).ipa" Payload -x "*.DS_Store" "*__MACOSX*" "*/Icon.png" "*/Icon@2x.png" "*/Icon-72*.png"
-	@echo "[*] iOS 7+: $(IPA_OUTPUT_DIR)/$(APPLICATION_NAME).ipa"
-ifneq ($(filter armv6 armv7,$(ARCHS)),)
-	@$(PACKAGE_PLIST) legacy "$(CURDIR)/Resources/Info.plist" "$(IPA_APP)/Info.plist" --bundle-id "$(IPA_BUNDLE_ID)"
-	@cd .theos/ipa && zip -qr9 -X "$(abspath $(IPA_OUTPUT_DIR))/$(APPLICATION_NAME)-iOS3-6.ipa" Payload -x "*.DS_Store" "*__MACOSX*" "*/Icon-60*.png" "*/Icon-76*.png"
-	@echo "[*] iOS 3-6: $(IPA_OUTPUT_DIR)/$(APPLICATION_NAME)-iOS3-6.ipa"
-endif
+	@rm -f "$(IPA_OUTPUT_DIR)/$(IPA_FILENAME)"
+	@cd .theos/ipa && zip -qr9 -X "$(abspath $(IPA_OUTPUT_DIR))/$(IPA_FILENAME)" Payload -x "*.DS_Store" "*__MACOSX*" "*/Icon-60*.png" "*/Icon-76*.png"
+	@echo "[*] $(IPA_OUTPUT_DIR)/$(IPA_FILENAME)"

@@ -199,8 +199,6 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
     [self setNeedsLayout];
 }
 
-#pragma mark - Data
-
 - (NSString *)stringForKey:(NSString *)key {
     id value = [self.userInfo objectForKey:key];
     if (![value isKindOfClass:[NSString class]]) return nil;
@@ -509,8 +507,6 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
     }];
 }
 
-#pragma mark - Theme
-
 - (void)applyTheme {
     BOOL card = GHProfileUsesCard();
     self.profileCard.hidden = !card;
@@ -539,8 +535,6 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
         GHStyleLegacyCard(self.statusView);
     }
 }
-
-#pragma mark - Layout
 
 - (CGFloat)heightForWidth:(CGFloat)width {
     return [self layoutForWidth:width apply:NO];
@@ -637,8 +631,6 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
     y += 20;
     return y;
 }
-
-#pragma mark - Actions
 
 - (void)infoRowTapped:(GHProfileInfoRow *)row {
     if (row.url && self.onLinkTapped) self.onLinkTapped(row.url);

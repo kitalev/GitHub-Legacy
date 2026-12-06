@@ -135,8 +135,6 @@ static NSString * const kUserCellID = @"UserCell";
     [self loadPage:1 completion:completion];
 }
 
-#pragma mark - UITableViewDataSource
-
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return MAX(self.users.count, 1);
 }
@@ -169,8 +167,6 @@ static NSString * const kUserCellID = @"UserCell";
 
     return cell;
 }
-
-#pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
     if (self.users.count > 0) GHStyleLegacyListRow(cell);

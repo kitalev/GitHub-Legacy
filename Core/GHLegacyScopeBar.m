@@ -76,10 +76,10 @@ static void GHFillVerticalGradient(CGContextRef context, CGRect rect, UIColor *t
     if (count == 0 || control.size.width <= 0) return;
 
     if (!GHUsesLegacyLook()) {
-        UIFont *font = [UIFont systemFontOfSize:12];
-        UIColor *accent = self.dark ? GHAccentColor() : [UIColor colorWithRed:0.10 green:0.36 blue:0.77 alpha:1];
-        UIColor *selectedFill = self.dark ? [UIColor colorWithRed:0.14 green:0.34 blue:0.63 alpha:1] : accent;
-        UIBezierPath *shape = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(control, 0.5, 0.5) cornerRadius:7];
+        UIFont *font = GHFlatSegmentFont();
+        UIColor *accent = GHFlatSegmentTintColor();
+        UIColor *selectedFill = GHFlatSegmentSelectionColor();
+        UIBezierPath *shape = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(control, 0.5, 0.5) cornerRadius:6];
         CGContextSaveGState(context);
         [shape addClip];
         for (NSUInteger i = 0; i < count; i++) {

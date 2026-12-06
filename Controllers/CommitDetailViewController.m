@@ -24,6 +24,7 @@
 @property (nonatomic, copy) NSString *lastLoadedHTML;
 @property (nonatomic, strong) NSDictionary *lastCommitJSON;
 @property (nonatomic, assign) NSUInteger renderGeneration;
+@property (nonatomic, assign) CGFloat viewportWidth;
 
 @property (nonatomic, strong) UIView *stickyHeaderView;
 @property (nonatomic, weak) CAGradientLayer *stickyHeaderGradient;
@@ -150,11 +151,12 @@
 
 - (void)renderCommitJSON:(NSDictionary *)commitJSON {
     NSUInteger generation = ++self.renderGeneration;
+    CGFloat width = UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad ? floor(self.webView.bounds.size.width) : 0;
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
-        NSString *html = [strongSelf htmlForCommit:commitJSON];
+        NSString *html = [strongSelf htmlForCommit:commitJSON viewportWidth:width];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (strongSelf.renderGeneration != generation) return;
             strongSelf.lastLoadedHTML = html;
@@ -189,8 +191,6 @@
 
     [self installStickyHeaderIfNeeded];
 }
-
-#pragma mark - Sticky file header (iOS 5 fallback for position:sticky)
 
 - (BOOL)gh_needsNativeStickyHeader {
     return !GHPullToRefreshAvailable();
@@ -572,8 +572,6 @@
     self.gh_suppressStickyHeaderUpdates = NO;
 }
 
-#pragma mark - UIScrollViewDelegate
-
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {
     [self updateStickyHeader];
     [self.legacyRefreshControl gh_scrollViewDidScroll];
@@ -647,11 +645,25 @@
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
-#pragma mark - UIWebViewDelegate
-
 - (void)webViewDidFinishLoad:(UIWebView *)webView {
-
+    if (webView != self.webView) return;
+    self.viewportWidth = 0;
+    [self updateViewportWidthIfNeeded];
     [self performSelector:@selector(refreshFileSectionMetrics) withObject:nil afterDelay:0.1];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [self updateViewportWidthIfNeeded];
+}
+
+- (void)updateViewportWidthIfNeeded {
+    if (UI_USER_INTERFACE_IDIOM() != UIUserInterfaceIdiomPad || !self.webView || self.webView.loading) return;
+    CGFloat width = floor(self.webView.bounds.size.width);
+    if (width <= 0 || self.viewportWidth == width) return;
+    self.viewportWidth = width;
+    GHSetWebViewViewportWidth(self.webView, width);
+    [self refreshFileSectionMetrics];
 }
 
 - (BOOL)webView:(UIWebView *)webView
@@ -971,7 +983,7 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
     return [NSString stringWithFormat:@"<div class=\"detail-row person\">%@</div>", inner];
 }
 
-- (NSString *)htmlForCommit:(NSDictionary *)commitJSON {
+- (NSString *)htmlForCommit:(NSDictionary *)commitJSON viewportWidth:(CGFloat)width {
     NSDictionary *commitData = [self safeDictForKey:@"commit" inDict:commitJSON];
     NSDictionary *authorData = [self safeDictForKey:@"author" inDict:commitData];
     NSDictionary *committerData = [self safeDictForKey:@"committer" inDict:commitData];
@@ -1219,6 +1231,8 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
         ".show-more{padding:10px 12px;text-align:center;color:#0366d6;font-size:13px;font-weight:bold;background:#f6f8fa;border-top:1px solid #eee;border-bottom:1px solid #ddd;cursor:pointer;}"
         ".show-more:active{background:#eaeef1;}";
 
+    if (width > 0) css = [css stringByAppendingString:@"html,body{overflow-x:hidden;}"];
+
     if ([self gh_needsNativeStickyHeader]) {
         css = [css stringByReplacingOccurrencesOfString:
             @"html,body{-webkit-text-size-adjust:100%;-webkit-overflow-scrolling:touch;}"
@@ -1395,10 +1409,11 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
 
     return [NSString stringWithFormat:
         @"<!DOCTYPE html><html><head>"
-        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\"/>"
+        "<meta name=\"viewport\" content=\"width=%@, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\"/>"
         "<style>%@</style>"
         "<script>%@</script>"
         "</head><body>%@</body></html>",
+        width > 0 ? [NSString stringWithFormat:@"%.0f", width] : @"device-width",
         css, [[js stringByAppendingString:[GHMarkdownRenderer legacyOverflowScrollScript]] stringByAppendingString:[GHMarkdownRenderer legacyEmojiScript]], body];
 }
 

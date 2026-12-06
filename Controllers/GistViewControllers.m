@@ -31,8 +31,6 @@ static NSString *GHGistTitle(NSDictionary *gist) {
     return GHGistString(first[@"filename"]) ?: @"Gist";
 }
 
-#pragma mark - List
-
 @interface GistListViewController ()
 @property (nonatomic, strong) NSArray *gists;
 @property (nonatomic, assign) BOOL loaded;
@@ -158,8 +156,6 @@ static NSString *GHGistTitle(NSDictionary *gist) {
 }
 
 @end
-
-#pragma mark - Files
 
 @implementation GistFilesViewController
 

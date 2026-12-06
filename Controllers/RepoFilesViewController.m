@@ -78,8 +78,6 @@ static NSString * const kFileCellID = @"RepoFileCell";
     [self.tableView reloadData];
 }
 
-#pragma mark - Загрузка
-
 - (void)loadContents {
     [self.spinner startAnimating];
 
@@ -141,8 +139,6 @@ static NSString * const kFileCellID = @"RepoFileCell";
 - (void)endRefreshing {
     if (GHPullToRefreshAvailable()) { [self.refreshControl endRefreshing]; } else { [self.gh_legacyRefreshControl endRefreshing]; }
 }
-
-#pragma mark - Открытие файла
 
 + (NSSet *)imageExtensions {
     static NSSet *extensions;
@@ -353,8 +349,6 @@ static NSString * const kFileCellID = @"RepoFileCell";
 
     [self pushViewerWithHTML:[GHMarkdownRenderer htmlDocumentWrappingBody:body] baseURL:nil title:name];
 }
-
-#pragma mark - Просмотр обычного (не-markdown) текстового файла
 
 static const NSInteger kCodeChunkSize = 300;
 
@@ -594,8 +588,6 @@ static const NSInteger kCodeChunkSize = 300;
     return GHL(@"строк");
 }
 
-#pragma mark - Подсветка синтаксиса
-
 + (NSString *)syntaxHighlightedHTMLForCode:(NSString *)text {
     if (text.length == 0) return @"";
 
@@ -727,8 +719,6 @@ static const NSInteger kCodeChunkSize = 300;
     return output;
 }
 
-#pragma mark - UITableViewDataSource
-
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return self.entries.count;
 }
@@ -759,8 +749,6 @@ static const NSInteger kCodeChunkSize = 300;
 
     return cell;
 }
-
-#pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
     if (self.entries.count > 0) GHStyleLegacyListRow(cell);

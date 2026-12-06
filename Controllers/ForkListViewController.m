@@ -309,8 +309,6 @@ static const NSInteger kSortActionSheetTag = 2;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
-#pragma mark - Заголовок с фильтрами
-
 - (UIView *)buildHeaderView {
     UIView *headerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 52)];
     headerView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
@@ -410,8 +408,6 @@ static const NSInteger kSortActionSheetTag = 2;
     UIWindow *keyWindow = [UIApplication sharedApplication].keyWindow;
     return keyWindow ?: self.view.window ?: self.navigationController.view ?: self.view;
 }
-
-#pragma mark - UIActionSheetDelegate
 
 - (void)actionSheet:(UIActionSheet *)actionSheet didDismissWithButtonIndex:(NSInteger)buttonIndex {
     if (actionSheet == self.presentedActionSheet) self.presentedActionSheet = nil;
@@ -551,8 +547,6 @@ static const NSInteger kSortActionSheetTag = 2;
     [self fetchForksBatchWithAccumulator:[NSMutableArray array] isInitialLoad:NO];
 }
 
-#pragma mark - UITableViewDataSource
-
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (self.forks.count > 0) return self.forks.count;
 
@@ -587,8 +581,6 @@ static const NSInteger kSortActionSheetTag = 2;
               parentFullName:[NSString stringWithFormat:@"%@/%@", self.ownerLogin ?: @"", self.repoName ?: @""]];
     return cell;
 }
-
-#pragma mark - UITableViewDelegate
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (self.forks.count == 0) {

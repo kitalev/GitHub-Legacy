@@ -47,8 +47,6 @@ void GHLegacyPerformUIKitDrawing(void (^block)(void)) {
     [runner release];
 }
 
-#pragma mark - Blocks runtime (libclosure ABI)
-
 enum {
     GHBlockDeallocating = 0x0001,
     GHBlockRefcountMask = 0xfffe,
@@ -260,8 +258,6 @@ static void GHInstallBlockClasses(void) {
                                            (IMP)GHMallocBlockRetainCount);
 }
 
-#pragma mark - GCD replacement
-
 struct GHLegacyQueue {
     int kind;
 };
@@ -393,8 +389,6 @@ static void GHLegacyDispatchOnce(long *predicate, void (^block)(void)) {
     pthread_mutex_unlock(&gGHOnceLock);
 }
 
-#pragma mark - Self-rebinding of missing weak imports
-
 static const uintptr_t kGHUIBackgroundTaskInvalid = 0;
 
 typedef struct {
@@ -414,7 +408,6 @@ static BOOL GHSystemClassLacksAPI(const GHRebindEntry *entry, Class cls) {
 
 static GHRebindEntry *gGHRebindEntries;
 static size_t gGHRebindCount;
-static unsigned gGHReboundSlots;
 
 static BOOL GHSymbolNeedsReplacement(GHRebindEntry *entry) {
     static const char kClassPrefix[] = "_OBJC_CLASS_$_";
@@ -479,7 +472,6 @@ static void GHApplyBind(const GHImageLayout *layout, BOOL lazy, uint8_t type, ui
     if (!GHSymbolNeedsReplacement(entry)) return;
     uintptr_t *slot = (uintptr_t *)(layout->segmentStarts[segment] + layout->slide + (uintptr_t)offset);
     *slot = (uintptr_t)entry->replacement + (uintptr_t)addend;
-    gGHReboundSlots++;
 }
 
 static void GHWalkBindOpcodes(const GHImageLayout *layout, const uint8_t *p, const uint8_t *end, BOOL lazy) {
@@ -560,7 +552,6 @@ static void GHRebindClassicSlot(uintptr_t *slot, const struct nlist *symbols, ui
     GHRebindEntry *entry = GHRebindEntryForSymbol(strings + symbols[symbolIndex].n_un.n_strx);
     if (entry == NULL || !GHSymbolNeedsReplacement(entry)) return;
     *slot = (uintptr_t)entry->replacement;
-    gGHReboundSlots++;
 }
 
 static void GHRebindClassicImage(const struct mach_header *header, intptr_t slide, const uint8_t *linkeditBase) {
@@ -665,24 +656,6 @@ static void GHRebindMainImage(void) {
     }
 }
 
-#pragma mark - Installation
-
-static void GHLegacyUncaughtException(NSException *exception) {
-    NSMutableString *report = [NSMutableString stringWithFormat:@"%@: %@\n", [exception name], [exception reason]];
-    for (NSNumber *address in [exception callStackReturnAddresses]) {
-        [report appendFormat:@"0x%lx\n", (unsigned long)[address unsignedLongValue]];
-    }
-    NSLog(@"GHLegacyRuntime: uncaught %@", report);
-    NSString *directory = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Logs"];
-    [[NSFileManager defaultManager] createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:NULL];
-    [report writeToFile:[directory stringByAppendingPathComponent:@"GitHubLegacy-exception.txt"]
-             atomically:YES
-               encoding:NSUTF8StringEncoding
-                  error:NULL];
-}
-
-#pragma mark - Main-thread release for view controllers and web views
-
 static IMP gGHViewControllerRelease = NULL;
 static IMP gGHWebViewRelease = NULL;
 
@@ -759,8 +732,6 @@ void GHLegacyRuntimeInstall(void) {
     gGHRebindCount = 0;
 
     GHLegacyInstallMethodPolyfills();
-    NSSetUncaughtExceptionHandler(GHLegacyUncaughtException);
-    NSLog(@"GHLegacyRuntime: iOS 3 mode, %u imports redirected", gGHReboundSlots);
     [pool drain];
 }
 

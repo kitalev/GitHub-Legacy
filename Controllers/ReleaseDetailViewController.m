@@ -541,8 +541,6 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
     self.downloadItems = items;
 }
 
-#pragma mark - Release notes (changelog) webview
-
 - (void)loadReleaseNotesHTML {
     self.notesPreviewBodyHTML = nil;
     id bodyValue = self.releaseInfo[@"body"];
@@ -630,8 +628,6 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
     }
     return nil;
 }
-
-#pragma mark - Реакции
 
 - (long long)releaseID {
     id releaseIDValue = self.releaseInfo[@"id"];
@@ -849,8 +845,6 @@ static const CGFloat kReactionsRowHeight = 46.0;
     [loginAlert show];
 }
 
-#pragma mark - Попап выбора реакции
-
 - (void)presentReactionPickerFromButton:(UIButton *)button {
     UIView *host = self.navigationController.view ?: self.view;
     [self.reactionOverlay removeFromSuperview];
@@ -936,8 +930,6 @@ static const CGFloat kReactionsRowHeight = 46.0;
     if (index < 0 || index >= (NSInteger)contents.count) return;
     [self requestReactionForContent:contents[index]];
 }
-
-#pragma mark - Отправка реакции
 
 - (void)requestReactionForContent:(NSString *)content {
     if (![GHAuthManager sharedManager].isAuthenticated) {
@@ -1034,8 +1026,6 @@ static const CGFloat kReactionsRowHeight = 46.0;
                      completion:nil];
 }
 
-#pragma mark - UIWebViewDelegate
-
 - (BOOL)webView:(UIWebView *)webView
     shouldStartLoadWithRequest:(NSURLRequest *)request
                 navigationType:(UIWebViewNavigationType)navigationType {
@@ -1079,8 +1069,6 @@ static const CGFloat kReactionsRowHeight = 46.0;
 
     [self.tableView reloadData];
 }
-
-#pragma mark - Helpers (новый дизайн)
 
 static const CGFloat kReleaseSectionHeaderHeight = 56.0;
 static const CGFloat kReleaseContributorRowHeight = 64.0;
@@ -1257,8 +1245,6 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
     imageView.contentMode = UIViewContentModeScaleAspectFill;
 }
 
-#pragma mark - Sections
-
 - (void)rebuildSections {
     NSMutableArray *kinds = [NSMutableArray arrayWithObjects:@(GHReleaseSectionKindHeader), @(GHReleaseSectionKindNotes), nil];
     if (self.contributors.count > 0) [kinds addObject:@(GHReleaseSectionKindContributors)];
@@ -1329,8 +1315,6 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
     return !self.contributorsExpanded && (NSInteger)self.contributors.count > kReleaseContributorsPreviewCount;
 }
 
-#pragma mark - Latest release badge
-
 - (void)checkLatestRelease {
     self.isLatestRelease = NO;
     if (GHReleaseFlag(self.releaseInfo, @"draft") || GHReleaseFlag(self.releaseInfo, @"prerelease")) return;
@@ -1361,8 +1345,6 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
     if (GHReleaseFlag(self.releaseInfo, @"prerelease")) return GHReleaseBadgePreReleaseColor();
     return GHReleaseBadgeLatestColor();
 }
-
-#pragma mark - Header layout
 
 - (void)openReleaseRepository {
     [RepoOverviewViewController pushRepoOverviewForOwnerLogin:self.ownerLogin
@@ -1514,8 +1496,6 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
 
     return y;
 }
-
-#pragma mark - UITableViewDataSource
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     return self.sectionKinds.count;
@@ -1845,8 +1825,6 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
     [self.tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
 }
 
-#pragma mark - UITableViewDelegate
-
 - (CGFloat)notesContentHeight {
     if (self.notesHTMLReady) return self.notesWebViewHeight;
 
@@ -1912,8 +1890,6 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
         [self startDownloadForItemAtIndex:indexPath.row];
     }
 }
-
-#pragma mark - Скачивание файлов
 
 - (void)assetMoreButtonTapped:(UIButton *)sender {
     UIView *view = sender;
@@ -2014,8 +1990,6 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
         }
     }];
 }
-
-#pragma mark - UIAlertViewDelegate
 
 - (void)alertView:(UIAlertView *)alertView didDismissWithButtonIndex:(NSInteger)buttonIndex {
     if (alertView.tag == kLoginRequiredAlertTag) {

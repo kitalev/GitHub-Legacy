@@ -2,11 +2,11 @@
 
 # GitHub Legacy
 
-![Platform](https://img.shields.io/badge/platform-iOS%204%2B-lightgrey)
+![Platform](https://img.shields.io/badge/platform-iOS%203%2B-lightgrey)
 ![Arch](https://img.shields.io/badge/arch-armv6%20%7C%20armv7%20%7C%20arm64-lightgrey)
 ![Language](https://img.shields.io/badge/language-Objective--C-blue)
 ![Build](https://img.shields.io/badge/build-Theos-orange)
-[![Release](https://img.shields.io/badge/release-v2.0-blue)](https://github.com/kitalev/GitHub-Legacy/releases/latest)
+[![Release](https://img.shields.io/github/v/release/kitalev/GitHub-Legacy)](https://github.com/kitalev/GitHub-Legacy/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Telegram](https://img.shields.io/badge/Telegram-kitalev-26A5E4?logo=telegram&logoColor=white)](https://t.me/kitalev)
 
@@ -33,15 +33,15 @@ A lightweight native GitHub client for iOS 3.0 and newer: repositories, READMEs,
 
 | Architecture | iOS | Devices |
 |---|---|---|
-| `armv6` (32-bit) | 4.0–4.2.1 | iPhone 3G · iPod touch 2nd gen |
-| `armv7` (32-bit) | 4.0–10.x | iPhone 3GS, 4, 4S, 5, 5c · iPod touch 3rd, 4th and 5th gen · iPad 1, 2, 3, 4, iPad mini |
+| `armv6` (32-bit) | 3.0–4.2.1 | iPhone 3G · iPod touch 2nd gen |
+| `armv7` (32-bit) | 3.0–10.x | iPhone 3GS, 4, 4S, 5, 5c · iPod touch 3rd, 4th and 5th gen · iPad 1, 2, 3, 4, iPad mini |
 | `arm64` (64-bit) | 7.0 and newer | iPhone 5s and every later iPhone · iPod touch 6th and 7th gen · iPad Air and later, iPad mini 2 and later, every iPad Pro |
 
 Which package to install:
 
 | Package | Jailbreak type | Typical iOS | Contains |
 |---|---|---|---|
-| `GitHubLegacy_*_rootful_iOS4-14.deb` | rootful (Cydia, unc0ver, checkra1n, Taurine, palera1n rootful) | 4.0–14.x (up to iPhone 12), also rootful 15–16 on A8–A11 | `armv6` + `armv7` + `arm64`, Safari tweak also `arm64e` |
+| `GitHubLegacy_*_rootful_iOS3-14.deb` | rootful (Cydia, unc0ver, checkra1n, Taurine, palera1n rootful) | 3.0–14.x (up to iPhone 12), also rootful 15–16 on A8–A11 | `armv6` + `armv7` + `arm64`, Safari tweak also `arm64e` |
 | `GitHubLegacy_*_rootless_iOS15+.deb` | rootless (Dopamine, palera1n rootless) | 15.0 and newer | `arm64`, Safari tweak also `arm64e` |
 | `GitHubLegacy_*.ipa` | none (TrollStore, AltStore, Sideloadly, Plume Impactor) | any supported version | `armv6` + `armv7` + `arm64`, no Safari tweak |
 
@@ -69,8 +69,8 @@ Then search for **GitHub Legacy** and install it. Updates arrive through the pac
 Or via terminal:
 
 ```bash
-dpkg -i GitHubLegacy_2.0_rootful_iOS4-14.deb    # rootful
-dpkg -i GitHubLegacy_2.0_rootless_iOS15+.deb    # rootless
+dpkg -i GitHubLegacy_2.1_rootful_iOS3-14.deb    # rootful
+dpkg -i GitHubLegacy_2.1_rootless_iOS15+.deb    # rootless
 ```
 
 ### From the latest release (.ipa)
@@ -101,20 +101,20 @@ You'll also need:
 ```bash
 # rootful .deb (iphoneos-arm: armv6 + armv7 + arm64)
 make clean
-make package FINALPACKAGE=1
+make package FINALPACKAGE=1 PACKAGE_VERSION=2.1-26
 
 # rootless .deb (iphoneos-arm64, installs under /var/jb)
 make clean
-make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+make package FINALPACKAGE=1 PACKAGE_VERSION=2.1-26 THEOS_PACKAGE_SCHEME=rootless
 
 # .ipa (regular app, sideloadable)
 make clean
 make ipa FINALPACKAGE=1 PACKAGE_FORMAT=ipa
 ```
 
-Built `.deb` packages land in `packages/`.
+The `.deb` and `.ipa` builds land in `.theos/packages/`.
 The rootful `.deb` selects its Home Screen icon during installation.
-The IPA build writes `GitHubLegacy-iOS3-6.ipa` with the glossy icon and `GitHubLegacy.ipa` with the flat icon for iOS 7 and newer. Both use the same bundle ID for in-place updates.
+The IPA build writes `GitHubLegacy_2.1.ipa` with the glossy icon for all supported iOS versions.
 
 ## Uninstall
 

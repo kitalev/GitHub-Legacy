@@ -173,8 +173,6 @@ static NSString *GHAttachmentServerMessage(NSData *data) {
     self.completionBlock = nil;
 }
 
-#pragma mark - Stages
-
 - (NSURL *)issueFormURL {
     NSString *path = [NSString stringWithFormat:@"/%@/%@/issues/new", self.owner, self.repo];
     return [[NSURL URLWithString:path relativeToURL:[GHWebSession baseURL]] absoluteURL];
@@ -346,8 +344,6 @@ static NSString *GHAttachmentServerMessage(NSData *data) {
     self.connection = nil;
     if (completion) completion(url, error);
 }
-
-#pragma mark - NSURLConnectionDataDelegate
 
 - (void)connection:(NSURLConnection *)connection
    didSendBodyData:(NSInteger)bytesWritten

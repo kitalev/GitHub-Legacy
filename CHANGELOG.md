@@ -2,6 +2,15 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 2.1
+
+- Added support for iOS 3, a sidebar on iPad, and a choice of minimalist and skeuomorphic styles.
+- Added a GitHub notifications inbox, GitHub Actions runs, and the ability to comment on, close, and reopen issues and pull requests.
+- Profiles now show contribution graphs, profile READMEs and gists. Starred repositories can be searched, and weekly Trending is available offline.
+- Added release comparisons, download history, and in-app update checks.
+- Improved signed-out browsing through caching and fixed GitHub link redirection from Safari on iOS 8.
+- Fixed the width of commits, pull requests, and repository README previews in the iPad detail pane.
+
 ## 1.1
 
 First tagged release. GitHub Legacy is a native GitHub client for iOS 5–10, built for devices the official app no longer supports.
@@ -15,7 +24,7 @@ First tagged release. GitHub Legacy is a native GitHub client for iOS 5–10, bu
 ### Opening github.com links from outside the app
 - A companion Safari tweak redirects github.com links straight into GitHub Legacy, with an on/off switch in Settings.
 - Works across iOS 5–10, including iOS 9 and later, without crashing Safari.
-- Only real link taps redirect — typing a URL by hand in the address bar (e.g. to reach `google.com` or browse a specific repo in Safari) is left alone.
+- On iOS 8, pressing Go or selecting a GitHub address in Safari opens it in GitHub Legacy when redirection is enabled.
 - A `githublegacy://` URL scheme lets other apps deep-link straight into a user, repo, issue, pull request, commit, or release.
 
 ### Functionality

@@ -182,6 +182,24 @@ CGRect GHKeyboardEndFrame(NSDictionary *userInfo) {
     return CGRectMake(center.x - bounds.size.width / 2, center.y - bounds.size.height / 2, bounds.size.width, bounds.size.height);
 }
 
+void GHSetWebViewViewportWidth(UIWebView *webView, CGFloat width) {
+    NSString *js = [NSString stringWithFormat:
+        @"(function(w){var m=document.querySelector('meta[name=viewport]');"
+         "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}"
+         "m.setAttribute('content','width='+w+', initial-scale=1.0, maximum-scale=1.0, user-scalable=no');"
+         "document.documentElement.style.maxWidth=w+'px';"
+         "document.documentElement.style.overflowX='hidden';"
+         "document.body.style.display='none';document.body.offsetHeight;document.body.style.display='';})(%.0f);",
+        width];
+    [webView stringByEvaluatingJavaScriptFromString:js];
+    UIScrollView *scrollView = [webView respondsToSelector:@selector(scrollView)] ? webView.scrollView : nil;
+    if (!scrollView) return;
+    if ([scrollView respondsToSelector:@selector(setZoomScale:)] && scrollView.zoomScale != 1.0) scrollView.zoomScale = 1.0;
+    CGFloat left = -scrollView.contentInset.left;
+    CGPoint offset = scrollView.contentOffset;
+    if (offset.x != left) scrollView.contentOffset = CGPointMake(left, offset.y);
+}
+
 NSString *GHForegroundColorAttributeName(void) {
     static NSString *name = nil;
     static dispatch_once_t onceToken;
@@ -192,8 +210,6 @@ NSString *GHForegroundColorAttributeName(void) {
 }
 
 #pragma clang diagnostic pop
-
-#pragma mark - Emoji
 
 static NSDictionary *GHSoftBankEmojiTable(void) {
     static NSDictionary *table = nil;
@@ -431,8 +447,6 @@ NSString *GHEmojiForDisplay(NSString *emoji) {
     return stripped;
 }
 
-#pragma mark - UITableView cell registration
-
 static const void *kGHRegisteredCellClassesKey = &kGHRegisteredCellClassesKey;
 
 @implementation UITableView (GHCompat)
@@ -475,8 +489,6 @@ static const void *kGHRegisteredCellClassesKey = &kGHRegisteredCellClassesKey;
 
 @end
 
-#pragma mark - UIButton attributed titles
-
 @implementation UIButton (GHCompat)
 
 - (void)gh_setAttributedTitle:(NSAttributedString *)title forState:(UIControlState)state {
@@ -498,8 +510,6 @@ static const void *kGHRegisteredCellClassesKey = &kGHRegisteredCellClassesKey;
 }
 
 @end
-
-#pragma mark - Legacy pull-to-refresh storage
 
 static const void *kGHLegacyRefreshControlKey = &kGHLegacyRefreshControlKey;
 

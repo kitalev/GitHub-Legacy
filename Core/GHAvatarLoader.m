@@ -187,8 +187,6 @@ static CGFloat const kGHAvatarDiameter = 30.0;
     });
 }
 
-#pragma mark - Disk cache
-
 - (NSString *)diskPathForURLString:(NSString *)urlString {
     return [[self.diskDirectory stringByAppendingPathComponent:GHDiskCacheKey(urlString)]
             stringByAppendingPathExtension:@"png"];

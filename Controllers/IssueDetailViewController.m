@@ -374,8 +374,6 @@
     }];
 }
 
-#pragma mark - UIWebViewDelegate
-
 - (void)webViewDidFinishLoad:(UIWebView *)webView {
     [self.spinner stopAnimating];
 }

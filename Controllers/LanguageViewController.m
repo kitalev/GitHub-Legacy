@@ -33,8 +33,6 @@ static NSString * const kLanguageCellID = @"LanguageCell";
     [self.tableView reloadData];
 }
 
-#pragma mark - UITableViewDataSource
-
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return 2;
 }
@@ -56,8 +54,6 @@ static NSString * const kLanguageCellID = @"LanguageCell";
 
     return cell;
 }
-
-#pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     NSString *code = (indexPath.row == 0) ? @"ru" : @"en";

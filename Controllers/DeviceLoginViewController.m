@@ -287,8 +287,6 @@ static UILabel *GHDeviceLoginMakeLabel(UIFont *font, NSTextAlignment alignment) 
     self.countdownTimer = nil;
 }
 
-#pragma mark - Layout
-
 - (CGFloat)contentWidth {
     return MIN(self.view.bounds.size.width - 30, 460);
 }
@@ -393,8 +391,6 @@ static UILabel *GHDeviceLoginMakeLabel(UIFont *font, NSTextAlignment alignment) 
     self.scrollView.contentSize = CGSizeMake(self.view.bounds.size.width, y);
 }
 
-#pragma mark - Client ID step
-
 - (void)setFlowViewsHidden:(BOOL)hidden {
     self.headerIconView.hidden = hidden;
     self.headerTitleLabel.hidden = hidden;
@@ -443,8 +439,6 @@ static UILabel *GHDeviceLoginMakeLabel(UIFont *font, NSTextAlignment alignment) 
     [self clientIDContinueTapped];
     return YES;
 }
-
-#pragma mark - Device flow
 
 - (void)setStatus:(NSString *)status isError:(BOOL)isError {
     self.statusIsError = isError;

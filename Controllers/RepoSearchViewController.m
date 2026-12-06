@@ -93,8 +93,6 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
     [alert show];
 }
 
-#pragma mark - UIAlertViewDelegate
-
 - (void)alertView:(UIAlertView *)alertView didDismissWithButtonIndex:(NSInteger)buttonIndex {
     if (alertView.tag == kClearHistoryAlertTag) {
         if (alertView.cancelButtonIndex != buttonIndex) {
@@ -280,8 +278,6 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
     [self.navigationController pushViewController:settingsVC animated:YES];
 }
 
-#pragma mark - UISearchBarDelegate
-
 - (void)dismissSearchKeyboard {
     [self.searchBar resignFirstResponder];
 }
@@ -455,8 +451,6 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
     if (outOwner) *outOwner = parts[0];
     if (outRepo) *outRepo = parts[1];
 }
-
-#pragma mark - UITableViewDataSource
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     return [self isShowingHistory] ? 2 : 1;
@@ -669,8 +663,6 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
 
     [tableView deleteRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationAutomatic];
 }
-
-#pragma mark - UITableViewDelegate
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
