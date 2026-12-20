@@ -257,7 +257,7 @@ static void GHResetNestedScroll(void) {
 }
 
 static void GHSendEvent(UIWindow *window, SEL selector, UIEvent *event) {
-    if (event.type != UIEventTypeTouches) {
+    if ([event respondsToSelector:@selector(type)] && event.type != UIEventTypeTouches) {
         ((void (*)(id, SEL, UIEvent *))originalSendEvent)(window, selector, event);
         return;
     }
