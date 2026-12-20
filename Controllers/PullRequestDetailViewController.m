@@ -176,11 +176,8 @@
 
 - (void)destroyWebView {
     if (self.webView == nil) return;
-    self.webView.delegate = nil;
-    [self.webView stopLoading];
-    [self.webView loadHTMLString:@"" baseURL:nil];
     [self.refreshControl removeFromSuperview];
-    [self.webView removeFromSuperview];
+    GHDisposeWebView(self.webView);
     self.webView = nil;
 }
 
@@ -300,8 +297,7 @@
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-    _webView.delegate = nil;
-    [_webView stopLoading];
+    GHDisposeWebView(_webView);
 }
 
 - (NSString *)pluralForCount:(NSInteger)count ruOne:(NSString *)ruOne ruFew:(NSString *)ruFew ruMany:(NSString *)ruMany
@@ -714,7 +710,9 @@
     if (self.isMovingFromParentViewController) {
         self.webView.delegate = nil;
         [self.webView stopLoading];
-        [self.webView loadHTMLString:@"" baseURL:nil];
+        if (kCFCoreFoundationVersionNumber >= kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+            [self.webView loadHTMLString:@"" baseURL:nil];
+        }
     }
 }
 

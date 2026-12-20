@@ -242,10 +242,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 
     self.readmeWebViewUnloadedForBackground = YES;
 
-    self.readmeWebView.delegate = nil;
-    [self.readmeWebView stopLoading];
-    [self.readmeWebView loadHTMLString:@"" baseURL:nil];
-    [self.readmeWebView removeFromSuperview];
+    GHDisposeWebView(self.readmeWebView);
     self.readmeWebView = nil;
 }
 
@@ -274,8 +271,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-    _readmeWebView.delegate = nil;
-    [_readmeWebView stopLoading];
+    GHDisposeWebView(_readmeWebView);
 }
 
 - (void)handleLanguageDidChange {
@@ -552,9 +548,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 
 - (void)loadInlineReadme {
     if (self.readmeWebView) {
-        self.readmeWebView.delegate = nil;
-        [self.readmeWebView stopLoading];
-        [self.readmeWebView removeFromSuperview];
+        GHDisposeWebView(self.readmeWebView);
         self.readmeWebView = nil;
     }
 

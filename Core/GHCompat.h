@@ -30,6 +30,7 @@ FOUNDATION_EXTERN CGRect GHKeyboardEndFrame(NSDictionary *userInfo);
 FOUNDATION_EXTERN void GHCopyText(NSString *text);
 FOUNDATION_EXTERN NSString *GHPastedText(void);
 FOUNDATION_EXTERN void GHSetWebViewViewportWidth(UIWebView *webView, CGFloat width);
+FOUNDATION_EXTERN void GHDisposeWebView(UIWebView *webView);
 
 @interface UITableView (GHCompat)
 - (void)gh_registerCellClass:(Class)cellClass forCellReuseIdentifier:(NSString *)identifier;

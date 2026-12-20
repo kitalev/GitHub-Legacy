@@ -341,10 +341,7 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
     if (!self.notesWebView || self.notesPreviewBodyHTML.length == 0) return;
     self.notesWebViewUnloadedForBackground = YES;
 
-    self.notesWebView.delegate = nil;
-    [self.notesWebView stopLoading];
-    [self.notesWebView loadHTMLString:@"" baseURL:nil];
-    [self.notesWebView removeFromSuperview];
+    GHDisposeWebView(self.notesWebView);
     self.notesWebView = nil;
 }
 
@@ -402,9 +399,7 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
                                                                                 style:UIBarButtonItemStylePlain
                                                                                target:nil
                                                                                action:nil];
-    self.notesWebView.delegate = nil;
-    [self.notesWebView stopLoading];
-    [self.notesWebView removeFromSuperview];
+    GHDisposeWebView(self.notesWebView);
     self.notesWebView = nil;
     self.notesHTMLReady = NO;
     self.notesFullHTML = nil;
@@ -438,9 +433,7 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
         }
 
         strongSelf.releaseInfo = jsonObject;
-        strongSelf.notesWebView.delegate = nil;
-        [strongSelf.notesWebView stopLoading];
-        [strongSelf.notesWebView removeFromSuperview];
+        GHDisposeWebView(strongSelf.notesWebView);
         strongSelf.notesWebView = nil;
         strongSelf.notesHTMLReady = NO;
         strongSelf.notesFullHTML = nil;
@@ -457,7 +450,7 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-    self.notesWebView.delegate = nil;
+    GHDisposeWebView(_notesWebView);
 }
 
 - (void)applyTheme {

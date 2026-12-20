@@ -224,14 +224,11 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
 - (void)destroyWebView {
     if (self.webView == nil) return;
 
-    self.webView.delegate = nil;
     self.webView.scrollView.delegate = nil;
-    [self.webView stopLoading];
     self.webViewDidFinishLoading = NO;
-    [self.webView loadHTMLString:@"" baseURL:nil];
     [self.legacyRefreshControl removeFromSuperview];
     self.legacyRefreshControl = nil;
-    [self.webView removeFromSuperview];
+    GHDisposeWebView(self.webView);
     self.webView = nil;
 }
 
@@ -541,15 +538,16 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
         self.webView.scrollView.delegate = nil;
         [self.webView stopLoading];
         self.webViewDidFinishLoading = NO;
-        [self.webView loadHTMLString:@"" baseURL:nil];
+        if (kCFCoreFoundationVersionNumber >= kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+            [self.webView loadHTMLString:@"" baseURL:nil];
+        }
     }
 }
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-    _webView.delegate = nil;
     if (_webView.scrollView.delegate == self) _webView.scrollView.delegate = nil;
-    [_webView stopLoading];
+    GHDisposeWebView(_webView);
 }
 
 - (void)webViewDidFinishLoad:(UIWebView *)webView {

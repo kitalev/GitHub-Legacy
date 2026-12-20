@@ -595,13 +595,10 @@
                                              selector:@selector(gh_syncStickyDomIndex)
                                                object:nil];
     self.webView.scrollView.delegate = nil;
-    self.webView.delegate = nil;
-    [self.webView stopLoading];
-    [self.webView loadHTMLString:@"" baseURL:nil];
     [self.refreshControl removeFromSuperview];
     [self.legacyRefreshControl removeFromSuperview];
     self.legacyRefreshControl = nil;
-    [self.webView removeFromSuperview];
+    GHDisposeWebView(self.webView);
     self.webView = nil;
 
     [self.stickyHeaderView removeFromSuperview];
@@ -643,9 +640,8 @@
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-    _webView.delegate = nil;
     if (_webView.scrollView.delegate == self) _webView.scrollView.delegate = nil;
-    [_webView stopLoading];
+    GHDisposeWebView(_webView);
 }
 
 - (void)webViewDidFinishLoad:(UIWebView *)webView {

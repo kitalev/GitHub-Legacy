@@ -154,7 +154,7 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
 }
 
 - (void)dealloc {
-    self.readmePreview.delegate = nil;
+    GHDisposeWebView(_readmePreview);
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
@@ -699,10 +699,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 }
 
 - (void)unloadReadmePreview {
-    self.readmePreview.delegate = nil;
-    [self.readmePreview stopLoading];
-    [self.readmePreview loadHTMLString:@"" baseURL:nil];
-    [self.readmePreview removeFromSuperview];
+    GHDisposeWebView(self.readmePreview);
     self.readmePreview = nil;
     self.readmePreviewWidth = 0;
 }

@@ -268,6 +268,22 @@ void GHSetWebViewViewportWidth(UIWebView *webView, CGFloat width) {
     if (offset.x != left) scrollView.contentOffset = CGPointMake(left, offset.y);
 }
 
+void GHDisposeWebView(UIWebView *webView) {
+    if (webView == nil) return;
+    webView.delegate = nil;
+    [webView stopLoading];
+    [webView removeFromSuperview];
+    if (kCFCoreFoundationVersionNumber >= kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+        [webView loadHTMLString:@"" baseURL:nil];
+    } else {
+        // On iPhone OS 2, WebThread can still execute queued invocations referencing the web view.
+        // Avoid queuing loadHTMLString:@"" and keep the instance alive briefly so WebThread drains.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            (void)webView;
+        });
+    }
+}
+
 NSString *GHForegroundColorAttributeName(void) {
     static NSString *name = nil;
     static dispatch_once_t onceToken;
