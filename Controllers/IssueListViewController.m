@@ -201,8 +201,10 @@ static const NSInteger kLabelSheetTag = 2;
     [self updateFilterChipAppearance];
 
     self.searchBar.barStyle = dark ? UIBarStyleBlack : UIBarStyleDefault;
-    self.searchBar.backgroundImage = [self solidColorImage:self.headerView.backgroundColor];
-    self.searchBar.tintColor = GHTintColor();
+    if ([self.searchBar respondsToSelector:@selector(setBackgroundImage:)]) {
+        self.searchBar.backgroundImage = [self solidColorImage:self.headerView.backgroundColor];
+    }
+    self.searchBar.tintColor = GHUsesLegacyLook() ? (dark ? [UIColor colorWithWhite:0.20 alpha:1.0] : [UIColor colorWithRed:0.45 green:0.53 blue:0.65 alpha:1.0]) : GHTintColor();
 
     [self.tableView reloadData];
 }
@@ -244,9 +246,10 @@ static const NSInteger kLabelSheetTag = 2;
 - (void)updateFilterChipAppearance {
     GHStyleSegmentedControl(self.stateControl);
     GHStyleSegmentedControl(self.filterSegment);
+    CGFloat pad = GHUsesLegacyLook() ? 8.0 : 10.0;
     CGFloat width = self.headerView.bounds.size.width;
-    self.stateControl.frame = CGRectMake(10, 10, width - 20 - 58, 32);
-    self.filterSegment.frame = CGRectMake(width - 10 - 50, 10, 50, 32);
+    self.stateControl.frame = CGRectMake(pad, 10, width - pad * 2.0 - 58, 32);
+    self.filterSegment.frame = CGRectMake(width - pad - 50, 10, 50, 32);
     self.filterButton.frame = self.filterSegment.frame;
     [self filterTouchEnded];
 }
@@ -803,7 +806,7 @@ static const NSInteger kIssuesDisplayBatchSize = 25;
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
     NSMutableArray *issues = [self visibleIssues];
-    if (issues.count > 0) GHStyleLegacyListRow(cell);
+    if (issues.count > 0) GHStyleLegacyRepositoryRow(cell);
     if ([self isFiltering]) return;
     if (issues.count == 0 || indexPath.row != (NSInteger)issues.count - 1) return;
     [self loadMoreIfNeededForState:[self isOpenTabSelected] ? @"open" : @"closed"];

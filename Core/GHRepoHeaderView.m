@@ -155,8 +155,8 @@ static UIColor *GHRepoStarYellow(void) {
         _starButton.layer.cornerRadius = 8;
         _starButton.layer.masksToBounds = YES;
         _starButton.layer.borderWidth = 1;
-        _starButton.imageEdgeInsets = UIEdgeInsetsMake(0, 0, 0, 8);
-        _starButton.titleEdgeInsets = UIEdgeInsetsMake(0, 8, 0, 0);
+        _starButton.imageEdgeInsets = UIEdgeInsetsMake(0, -4, 0, 4);
+        _starButton.titleEdgeInsets = UIEdgeInsetsMake(0, 4, 0, -4);
         [_starButton addTarget:self action:@selector(starButtonTapped) forControlEvents:UIControlEventTouchUpInside];
         [self addSubview:_starButton];
 
@@ -274,11 +274,14 @@ static UIColor *GHRepoStarYellow(void) {
         self.starButton.layer.borderWidth = 0;
         if (self.starState == GHRepoStarStateError) [self.starButton setTitleColor:titleColor forState:UIControlStateNormal];
     }
+    [self.starButton setNeedsLayout];
 }
 
 - (void)applyTheme {
     if (self.repoCard) GHStyleLegacyIdentityCard(self.repoCard, self.identityPlate);
-    self.ownerAvatarView.backgroundColor = GHSeparatorColor();
+    self.ownerAvatarView.backgroundColor = (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0)
+        ? [UIColor clearColor]
+        : GHSeparatorColor();
     self.ownerLabel.textColor = GHSecondaryTextColor();
     self.nameLabel.textColor = GHPrimaryTextColor();
     self.descriptionLabel.textColor = GHSecondaryTextColor();

@@ -120,7 +120,7 @@
     self.webView.dataDetectorTypes = UIDataDetectorTypeNone;
 
     self.webView.opaque = NO;
-    self.webView.backgroundColor = GHWebViewBackgroundColor();
+    self.webView.backgroundColor = GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHWebViewBackgroundColor();
 
     self.webView.scalesPageToFit = NO;
     [self.view addSubview:self.webView];
@@ -311,9 +311,11 @@
     }
 
     NSMutableString *html = [NSMutableString stringWithString:[renderer styleCSS]];
+    if (GHUsesLegacyLook()) [html appendString:@"<div class=\"gh-header-card\">"];
     [html appendString:[renderer repoLineHTMLWithNumber:[self safeNumberForKey:@"number" inDict:self.issue]]];
     [html appendString:[renderer titleHTML:[self safeStringForKey:@"title" inDict:self.issue]]];
     [html appendString:[renderer stateRowHTMLWithLabel:stateLabel color:stateColor extraHTML:[renderer labelsHTML:self.issue[@"labels"]]]];
+    if (GHUsesLegacyLook()) [html appendString:@"</div>"];
     [html appendString:[renderer postHTMLWithUser:[self safeDictForKey:@"user" inDict:self.issue]
                                          createdAt:[self safeStringForKey:@"created_at" inDict:self.issue]
                                        association:[self safeStringForKey:@"author_association" inDict:self.issue]

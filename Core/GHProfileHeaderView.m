@@ -73,10 +73,38 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
 
 @end
 
+static UIImage *GHProfileRoundedAvatarImage(UIImage *source, CGFloat size, CGFloat radius, BOOL border) {
+    if (!source || size <= 0) return source;
+    CGRect rect = CGRectMake(0, 0, size, size);
+    UIGraphicsBeginImageContextWithOptions(rect.size, NO, 0.0);
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    UIBezierPath *clipPath = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:radius];
+    CGContextSaveGState(context);
+    [clipPath addClip];
+    CGSize srcSize = source.size;
+    if (srcSize.width > 0 && srcSize.height > 0) {
+        CGFloat scale = MAX(size / srcSize.width, size / srcSize.height);
+        CGSize drawSize = CGSizeMake(srcSize.width * scale, srcSize.height * scale);
+        CGRect drawRect = CGRectMake((size - drawSize.width) / 2.0, (size - drawSize.height) / 2.0, drawSize.width, drawSize.height);
+        [source drawInRect:drawRect];
+    }
+    CGContextRestoreGState(context);
+    if (border) {
+        [[UIColor colorWithWhite:0 alpha:0.24] setStroke];
+        UIBezierPath *strokePath = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(rect, 0.5, 0.5) cornerRadius:MAX(radius - 0.5, 0)];
+        strokePath.lineWidth = 1.0;
+        [strokePath stroke];
+    }
+    UIImage *rounded = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return rounded ?: source;
+}
+
 @interface GHProfileHeaderView ()
 @property (nonatomic, strong) UIView *profileCard;
 @property (nonatomic, strong) CAGradientLayer *identityPlate;
 @property (nonatomic, strong) UIImageView *avatarView;
+@property (nonatomic, strong) UIImage *rawAvatarImage;
 @property (nonatomic, strong) UILabel *nameLabel;
 @property (nonatomic, strong) UILabel *loginLabel;
 @property (nonatomic, strong) UILabel *bioLabel;
@@ -483,6 +511,17 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
     row.textLabel.textColor = card && isLink ? GHLegacyAccentColor() : GHPrimaryTextColor();
 }
 
+- (void)refreshAvatarImage {
+    if (!self.rawAvatarImage) return;
+    if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+        BOOL card = GHProfileUsesCard();
+        CGFloat radius = card ? 10.0 : (kGHProfileAvatarSize / 2.0);
+        self.avatarView.image = GHProfileRoundedAvatarImage(self.rawAvatarImage, kGHProfileAvatarSize, radius, card);
+    } else {
+        self.avatarView.image = self.rawAvatarImage;
+    }
+}
+
 - (void)loadAvatarIfNeeded {
     NSString *avatar = [self stringForKey:@"avatar_url"];
     if (avatar.length == 0 || [avatar isEqualToString:self.requestedAvatarURL]) return;
@@ -502,19 +541,22 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
         GHDecodeImageDataAsync(data, ^(UIImage *image) {
             __strong typeof(weakSelf) innerSelf = weakSelf;
             if (image == nil || ![innerSelf.requestedAvatarURL isEqualToString:avatar]) return;
-            innerSelf.avatarView.image = image;
+            innerSelf.rawAvatarImage = image;
+            [innerSelf refreshAvatarImage];
         });
     }];
 }
 
 - (void)applyTheme {
     BOOL card = GHProfileUsesCard();
+    BOOL preIOS3 = kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0;
     self.profileCard.hidden = !card;
     if (card) GHStyleLegacyIdentityCard(self.profileCard, self.identityPlate);
     self.avatarView.layer.cornerRadius = card ? 10 : kGHProfileAvatarSize / 2;
-    self.avatarView.layer.borderWidth = card ? 1 : 0;
+    self.avatarView.layer.borderWidth = (card && !preIOS3) ? 1 : 0;
     self.avatarView.layer.borderColor = [UIColor colorWithWhite:0 alpha:0.24].CGColor;
-    self.avatarView.backgroundColor = GHSeparatorColor();
+    self.avatarView.backgroundColor = preIOS3 ? [UIColor clearColor] : GHSeparatorColor();
+    [self refreshAvatarImage];
     self.nameLabel.textColor = GHPrimaryTextColor();
     self.loginLabel.textColor = GHSecondaryTextColor();
     self.bioLabel.textColor = GHPrimaryTextColor();

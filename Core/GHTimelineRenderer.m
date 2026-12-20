@@ -73,6 +73,66 @@
 
 - (NSString *)styleCSS {
     BOOL dark = [self isDark];
+    if (GHUsesLegacyLook()) {
+        NSString *pageBg = dark ? @"#131313" : @"#cfd5df";
+        NSString *stripe = dark ? @"#1b1b1b" : @"#c5ccd7";
+        NSString *cardBg = dark ? @"#242424" : @"#ffffff";
+        NSString *cardBorder = dark ? @"#0d0d0d" : @"#9fa9b8";
+        NSString *headTop = dark ? @"#3c3c3c" : @"#ffffff";
+        NSString *headBottom = dark ? @"#262626" : @"#dee4ed";
+        NSString *divider = dark ? @"#151515" : @"#c6ceda";
+        NSString *text = dark ? @"#ededed" : @"#1f242c";
+        NSString *secondary = dark ? @"#a6adb8" : @"#4d5768";
+        NSString *engraved = dark ? @"0 -1px 0 rgba(0,0,0,0.75)" : @"0 1px 0 rgba(255,255,255,0.88)";
+        NSString *link = dark ? @"#6fa8ff" : @"#2c4e82";
+        NSString *badgeBg = dark ? @"rgba(255,255,255,0.12)" : @"rgba(60,76,102,0.10)";
+        NSString *branchBg = dark ? @"rgba(76,142,245,0.22)" : @"rgba(44,78,130,0.10)";
+        NSString *addition = dark ? @"#46cf60" : @"#1d7b38";
+        NSString *deletion = dark ? @"#ff665c" : @"#c2252c";
+        NSString *shadow = dark ? @"0 1px 2px rgba(0,0,0,0.55)" : @"0 1px 0 rgba(255,255,255,0.75)";
+
+        NSMutableString *css = [NSMutableString stringWithString:@"<style>"];
+        [css appendFormat:@"body{margin:0;padding:10px 8px 16px;color:%@;background-color:%@;background-image:-webkit-gradient(linear,left top,right top,color-stop(0,%@),color-stop(0.25,%@),color-stop(0.25,%@),color-stop(1,%@));-webkit-background-size:4px 1px;background-size:4px 1px;}", text, pageBg, stripe, stripe, pageBg, pageBg];
+        [css appendFormat:@".gh-header-card{background:%@;background:-webkit-gradient(linear,left top,left bottom,from(%@),to(%@));border:1px solid %@;-webkit-border-radius:9px;border-radius:9px;padding:12px 12px 11px;margin:0 0 10px;-webkit-box-shadow:%@;}", cardBg, headTop, headBottom, cardBorder, shadow];
+        [css appendFormat:@".gh-repo-line{font-size:13px;font-weight:bold;color:%@;text-shadow:%@;margin:0 0 6px;}", secondary, engraved];
+        [css appendString:@".gh-repo-avatar{display:inline-block;-webkit-background-size:20px 20px;background-size:20px 20px;background-color:rgba(128,128,128,0.2);width:20px;height:20px;-webkit-border-radius:4px;border-radius:4px;vertical-align:middle;margin-right:7px;border:1px solid rgba(0,0,0,0.22);}"];
+        [css appendFormat:@".gh-title{font-size:20px;line-height:1.25;font-weight:bold;color:%@;text-shadow:%@;margin:0 0 10px;border-bottom:none;padding-bottom:0;}", text, engraved];
+        [css appendString:@".gh-state-row{margin:0 0 2px;line-height:1.9;}"];
+        [css appendString:@".gh-state{display:inline-block;color:#fff;font-size:12px;font-weight:bold;padding:2px 10px;-webkit-border-radius:12px;border-radius:12px;line-height:1.5;vertical-align:middle;border:1px solid rgba(0,0,0,0.28);text-shadow:0 -1px 0 rgba(0,0,0,0.35);-webkit-box-shadow:inset 0 1px 0 rgba(255,255,255,0.38),0 1px 0 rgba(255,255,255,0.45);}"];
+        [css appendString:@".gh-state-row .issue-label{font-size:12px;vertical-align:middle;}"];
+        [css appendFormat:@".gh-branch{display:inline-block;font-family:Menlo,Courier,monospace;font-size:12px;color:%@;background:%@;border:1px solid rgba(0,0,0,0.16);-webkit-border-radius:5px;border-radius:5px;padding:2px 7px;margin-left:5px;vertical-align:middle;line-height:1.4;word-break:break-all;}", link, branchBg];
+        [css appendFormat:@".gh-post{background:%@;border:1px solid %@;-webkit-border-radius:9px;border-radius:9px;margin:0 0 10px;overflow:hidden;-webkit-box-shadow:%@;}", cardBg, cardBorder, shadow];
+        [css appendFormat:@".gh-post-head{display:table;width:100%%;box-sizing:border-box;padding:8px 10px;border-bottom:1px solid %@;background:%@;background:-webkit-gradient(linear,left top,left bottom,from(%@),to(%@));}", divider, headBottom, headTop, headBottom];
+        [css appendString:@".gh-post-avatar{display:table-cell;width:40px;vertical-align:middle;}"];
+        [css appendString:@".gh-post-avatar .gh-avatar-img{-webkit-background-size:32px 32px;background-size:32px 32px;background-color:rgba(128,128,128,0.2);width:32px;height:32px;-webkit-border-radius:5px;border-radius:5px;display:block;border:1px solid rgba(0,0,0,0.22);}"];
+        [css appendString:@".gh-post-meta{display:table-cell;vertical-align:middle;}"];
+        [css appendFormat:@".gh-post-author{font-weight:bold;font-size:14px;color:%@;text-shadow:%@;}", text, engraved];
+        [css appendFormat:@".gh-post-time{color:%@;font-size:13px;text-shadow:%@;}", secondary, engraved];
+        [css appendFormat:@".gh-badge{display:inline-block;font-size:11px;font-weight:bold;color:%@;background:%@;border:1px solid rgba(0,0,0,0.12);-webkit-border-radius:8px;border-radius:8px;padding:1px 7px;margin-top:2px;}", secondary, badgeBg];
+        [css appendString:@".gh-post-body{padding:10px 12px 12px;font-size:15px;line-height:1.45;}"];
+        [css appendString:@".gh-post-body p:first-child{margin-top:0;}.gh-post-body p:last-child{margin-bottom:0;}"];
+        [css appendFormat:@".gh-empty{color:%@;font-style:italic;}", secondary];
+        [css appendString:@".gh-event{margin:2px 2px 8px;padding:6px 6px;display:table;width:100%%;box-sizing:border-box;}"];
+        [css appendString:@".gh-event-icon,.gh-row-icon{display:table-cell;width:32px;vertical-align:middle;}"];
+        [css appendFormat:@".gh-event-icon span,.gh-row-icon span{display:block;width:24px;height:24px;-webkit-border-radius:12px;border-radius:12px;text-align:center;line-height:24px;font-size:12px;font-weight:bold;color:%@;background:%@;border:1px solid rgba(0,0,0,0.18);-webkit-box-shadow:inset 0 1px 0 rgba(255,255,255,0.35),0 1px 0 rgba(255,255,255,0.5);}", secondary, badgeBg];
+        [css appendFormat:@".gh-event-text{display:table-cell;vertical-align:middle;font-size:13px;color:%@;text-shadow:%@;}", secondary, engraved];
+        [css appendFormat:@".gh-event-text .gh-actor{font-weight:bold;color:%@;}", text];
+        [css appendFormat:@".gh-event-text a,.gh-row-text a{color:%@;text-decoration:none;font-weight:bold;}", link];
+        [css appendString:@".gh-event-text .issue-label{margin:0 2px;}"];
+        [css appendFormat:@".gh-event-time{color:%@;}", secondary];
+        [css appendString:@".gh-commit{font-family:Menlo,Courier,monospace;font-size:12px;}"];
+        [css appendFormat:@".gh-review-body{background:%@;border:1px solid %@;-webkit-border-radius:7px;border-radius:7px;margin:0 0 10px 32px;padding:8px 10px;font-size:14px;}", cardBg, cardBorder];
+        [css appendFormat:@".gh-section{margin:12px 2px 6px;font-size:15px;font-weight:bold;color:%@;text-shadow:%@;}", secondary, engraved];
+        [css appendFormat:@".gh-row{background:%@;border:1px solid %@;-webkit-border-radius:9px;border-radius:9px;margin:0 0 8px;padding:10px 12px;display:table;width:100%%;box-sizing:border-box;-webkit-box-shadow:%@;}", cardBg, cardBorder, shadow];
+        [css appendString:@".gh-row-text{display:table-cell;vertical-align:middle;font-size:15px;}"];
+        [css appendFormat:@".gh-row-sub{display:block;color:%@;font-size:13px;margin-top:2px;}", secondary];
+        [css appendFormat:@".gh-row-trailing{display:table-cell;vertical-align:middle;text-align:right;white-space:nowrap;font-size:14px;color:%@;padding-left:8px;}", secondary];
+        [css appendFormat:@".gh-add{color:%@;}.gh-del{color:%@;}", addition, deletion];
+        [css appendFormat:@".gh-error{color:%@;font-size:14px;background:%@;border:1px solid %@;-webkit-border-radius:9px;border-radius:9px;padding:10px 12px;margin:0 0 10px;}", deletion, cardBg, cardBorder];
+        [css appendString:@"</style>"];
+        return css;
+    }
+
     NSString *secondary = dark ? @"#9198a1" : @"#59636e";
     NSString *border = dark ? @"#30363d" : @"#d1d9e0";
     NSString *badgeBackground = dark ? @"rgba(255,255,255,0.10)" : @"rgba(0,0,0,0.06)";

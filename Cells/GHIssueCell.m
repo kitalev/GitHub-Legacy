@@ -134,8 +134,12 @@ static NSString *GHTitleText(NSDictionary *issue) {
     return title;
 }
 
+static UIFont *GHTitleFont(void) {
+    return GHUsesLegacyLook() ? [UIFont boldSystemFontOfSize:15] : [UIFont systemFontOfSize:kTitleFontSize];
+}
+
 static CGFloat GHTitleHeight(NSString *text, CGFloat width) {
-    UIFont *font = [UIFont systemFontOfSize:kTitleFontSize];
+    UIFont *font = GHTitleFont();
     CGSize size = GHCachedTextSize(text, font, CGSizeMake(width, CGFLOAT_MAX), NSLineBreakByWordWrapping);
     return MIN(ceil(size.height), ceil(font.lineHeight * kTitleMaxLines));
 }
@@ -192,11 +196,14 @@ static CGFloat GHFlowHeight(NSArray *sizes, CGFloat maxWidth) {
 }
 
 + (CGFloat)heightForIssue:(NSDictionary *)issue width:(CGFloat)width {
-    CGFloat height = kVerticalMargin;
-    height += MAX(GHTitleHeight(GHTitleText(issue), [self titleWidthForWidth:width]), kIconSize);
-    CGFloat badgesHeight = GHFlowHeight([self badgeSizesForIssue:issue], [self badgesWidthForWidth:width]);
+    BOOL legacy = GHUsesLegacyLook();
+    CGFloat contentWidth = legacy ? (width - 28.0) : width;
+    CGFloat vPad = legacy ? 11.0 : kVerticalMargin;
+    CGFloat height = vPad;
+    height += MAX(GHTitleHeight(GHTitleText(issue), [self titleWidthForWidth:contentWidth]), kIconSize);
+    CGFloat badgesHeight = GHFlowHeight([self badgeSizesForIssue:issue], [self badgesWidthForWidth:contentWidth]);
     if (badgesHeight > 0) height += kBadgesTopGap + badgesHeight;
-    height += kVerticalMargin;
+    height += vPad;
     return ceil(height);
 }
 
@@ -228,16 +235,18 @@ static CGFloat GHFlowHeight(NSArray *sizes, CGFloat maxWidth) {
 }
 
 - (void)configureWithIssue:(NSDictionary *)issue {
+    BOOL legacy = GHUsesLegacyLook();
     self.stateIconView.image = GHStateIconForIssue(issue);
 
     NSString *titleText = GHTitleText(issue);
+    self.titleLabel.font = GHTitleFont();
     self.titleLabel.text = titleText;
     self.titleLabel.textColor = GHPrimaryTextColor();
     if ([self.titleLabel respondsToSelector:@selector(setAttributedText:)]) {
         NSRange hashRange = [titleText rangeOfString:@" #" options:NSBackwardsSearch];
         NSMutableAttributedString *attributed = [[NSMutableAttributedString alloc] initWithString:titleText];
         [attributed addAttribute:GHForegroundColorAttributeName() value:GHPrimaryTextColor() range:NSMakeRange(0, titleText.length)];
-        [attributed addAttribute:GHFontAttributeName() value:[UIFont systemFontOfSize:kTitleFontSize] range:NSMakeRange(0, titleText.length)];
+        [attributed addAttribute:GHFontAttributeName() value:GHTitleFont() range:NSMakeRange(0, titleText.length)];
         if (hashRange.location != NSNotFound && issue[@"number"]) {
             [attributed addAttribute:GHForegroundColorAttributeName()
                                value:GHSecondaryTextColor()
@@ -248,6 +257,13 @@ static CGFloat GHFlowHeight(NSArray *sizes, CGFloat maxWidth) {
 
     self.timeLabel.text = GHRelativeDateString(GHSafeString(issue, @"created_at"));
     self.timeLabel.textColor = GHSecondaryTextColor();
+    self.timeLabel.font = legacy ? [UIFont boldSystemFontOfSize:12] : [UIFont systemFontOfSize:14];
+    if (legacy) {
+        GHApplyDisclosureIndicator(self);
+    } else {
+        self.accessoryView = nil;
+        self.accessoryType = UITableViewCellAccessoryNone;
+    }
 
     NSUInteger badgeIndex = 0;
     for (NSDictionary *label in GHValidLabels(issue)) {
@@ -291,17 +307,19 @@ static CGFloat GHFlowHeight(NSArray *sizes, CGFloat maxWidth) {
 - (void)layoutSubviews {
     [super layoutSubviews];
 
+    BOOL legacy = GHUsesLegacyLook();
+    CGFloat vPad = legacy ? 11.0 : kVerticalMargin;
     CGFloat width = self.contentView.bounds.size.width;
     CGFloat textX = kMargin + kIconSize + kIconGap;
     CGFloat titleWidth = [[self class] titleWidthForWidth:width];
     CGFloat titleHeight = GHTitleHeight(self.titleLabel.text ?: @" ", titleWidth);
     CGFloat lineHeight = self.titleLabel.font.lineHeight;
 
-    self.stateIconView.frame = CGRectMake(kMargin, kVerticalMargin + floor((lineHeight - kIconSize) / 2.0), kIconSize, kIconSize);
-    self.titleLabel.frame = CGRectMake(textX, kVerticalMargin, titleWidth, titleHeight);
-    self.timeLabel.frame = CGRectMake(width - kMargin - kTimeWidth, kVerticalMargin, kTimeWidth, ceil(lineHeight));
+    self.stateIconView.frame = CGRectMake(kMargin, vPad + floor((lineHeight - kIconSize) / 2.0), kIconSize, kIconSize);
+    self.titleLabel.frame = CGRectMake(textX, vPad, titleWidth, titleHeight);
+    self.timeLabel.frame = CGRectMake(width - (legacy ? 8.0 : kMargin) - kTimeWidth, vPad, kTimeWidth, ceil(lineHeight));
 
-    CGFloat badgesY = kVerticalMargin + MAX(titleHeight, kIconSize) + kBadgesTopGap;
+    CGFloat badgesY = vPad + MAX(titleHeight, kIconSize) + kBadgesTopGap;
     CGFloat maxWidth = [[self class] badgesWidthForWidth:width];
     CGFloat x = 0, y = 0, rowHeight = 0;
     for (UIImageView *badgeView in self.badgeImageViews) {
