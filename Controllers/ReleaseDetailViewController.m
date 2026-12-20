@@ -273,13 +273,13 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
     [super viewDidLoad];
 
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
-    self.tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 1, 24)];
     self.reactionCounts = [NSMutableDictionary dictionary];
     self.myReactionIDs = [NSMutableDictionary dictionary];
     self.actionSheetItemIndex = -1;
     [self buildDownloadItems];
     [self buildContributors];
     [self rebuildSections];
+    self.tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 1, 24)];
     [self loadReleaseNotesHTML];
     [self loadReactions];
     [self checkLatestRelease];

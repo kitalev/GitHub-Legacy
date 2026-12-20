@@ -810,7 +810,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self || preview != self.readmePreview || ![self showsProfileContent]) return;
         [GHLegacySVGURLProtocol updateBitmapOverlaysInWebView:preview];
-        CGFloat height = [[preview stringByEvaluatingJavaScriptFromString:@"(function(){var r=document.getElementById('readme-root');if(!r)return 0;var a=r.querySelector('a.show-more');return Math.max(r.offsetHeight,a?a.offsetTop+a.offsetHeight+12:0);})()"] floatValue];
+        CGFloat height = [[preview stringByEvaluatingJavaScriptFromString:@"(function(){var r=document.getElementById('readme-root');if(!r)return 0;var a=r.querySelector('a.show-more');var b=document.body?document.body.scrollHeight:0;return Math.max(b,r.scrollHeight+28,r.offsetHeight+28,a?a.offsetTop+a.offsetHeight+24:0);})()"] floatValue];
         height = ceil(height);
         if (height <= 0) return;
         UITableViewCell *cell = (UITableViewCell *)preview.superview.superview;
@@ -828,7 +828,11 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 }
 
 - (void)webViewDidFinishLoad:(UIWebView *)webView {
-    if (webView == self.readmePreview) [self updateReadmePreviewHeight];
+    if (webView == self.readmePreview) {
+        [self updateReadmePreviewHeight];
+        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(updateReadmePreviewHeight) object:nil];
+        [self performSelector:@selector(updateReadmePreviewHeight) withObject:nil afterDelay:0.3];
+    }
 }
 
 - (BOOL)webView:(UIWebView *)webView shouldStartLoadWithRequest:(NSURLRequest *)request

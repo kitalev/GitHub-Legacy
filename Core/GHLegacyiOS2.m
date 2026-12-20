@@ -248,7 +248,6 @@ static GHNestedScrollState gGHNestedScroll;
 static void GHResetNestedScroll(void) {
     if (gGHNestedScroll.disabledScrolls) {
         if (gGHNestedScroll.outer) gGHNestedScroll.outer.scrollEnabled = gGHNestedScroll.outerWasEnabled;
-        if (gGHNestedScroll.inner) gGHNestedScroll.inner.scrollEnabled = gGHNestedScroll.innerWasEnabled;
     }
     [gGHNestedScroll.inner release];
     [gGHNestedScroll.outer release];
@@ -327,9 +326,7 @@ static void GHSendEvent(UIWindow *window, SEL selector, UIEvent *event) {
                 if (fabs(dx) > fabs(dy)) {
                     gGHNestedScroll.state = 2;
                     gGHNestedScroll.outerWasEnabled = gGHNestedScroll.outer.scrollEnabled;
-                    gGHNestedScroll.innerWasEnabled = gGHNestedScroll.inner.scrollEnabled;
                     gGHNestedScroll.outer.scrollEnabled = NO;
-                    gGHNestedScroll.inner.scrollEnabled = NO;
                     gGHNestedScroll.disabledScrolls = YES;
                     if (gGHNestedScroll.control) {
                         [gGHNestedScroll.control cancelTrackingWithEvent:event];

@@ -49,6 +49,10 @@ static const NSInteger kLabelSheetTag = 2;
 @property (nonatomic, strong) UISegmentedControl *stateControl;
 @property (nonatomic, assign) BOOL showingClosed;
 @property (nonatomic, strong) UISearchBar *searchBar;
+@property (nonatomic, strong) UIButton *searchButton;
+@property (nonatomic, strong) UIView *searchRow;
+@property (nonatomic, strong) UIButton *closeSearchButton;
+@property (nonatomic, assign) BOOL searchVisible;
 @property (nonatomic, copy) NSString *searchQuery;
 @property (nonatomic, strong) NSMutableArray *searchResults;
 @property (nonatomic, assign) BOOL searchAttempted;
@@ -134,26 +138,41 @@ static const NSInteger kLabelSheetTag = 2;
     [self.filterButton addTarget:self action:@selector(filterTouchEnded) forControlEvents:UIControlEventTouchUpOutside | UIControlEventTouchCancel | UIControlEventTouchDragExit];
     [self.filterButton addTarget:self action:@selector(filterTapped) forControlEvents:UIControlEventTouchUpInside];
 
-    self.searchBar = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 52, self.view.bounds.size.width, 44)];
+    self.searchBar = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 44)];
     self.searchBar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     self.searchBar.placeholder = GHL(@"Поиск по задачам");
     self.searchBar.delegate = self;
 
-    UIView *headerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 96)];
+    self.closeSearchButton = GHMakeButton(GHButtonStyleSecondary);
+    self.closeSearchButton.titleLabel.font = [UIFont boldSystemFontOfSize:13];
+    self.closeSearchButton.contentEdgeInsets = UIEdgeInsetsMake(0, 8, 0, 8);
+    [self.closeSearchButton addTarget:self action:@selector(closeIssueSearch) forControlEvents:UIControlEventTouchUpInside];
+
+    self.searchRow = [[UIView alloc] initWithFrame:CGRectMake(0, 52, self.view.bounds.size.width, 44)];
+    self.searchRow.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    self.searchRow.hidden = YES;
+    [self.searchRow addSubview:self.searchBar];
+    [self.searchRow addSubview:self.closeSearchButton];
+
+    UIView *headerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 52)];
     headerView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     headerView.backgroundColor = GHBackgroundColor();
     [headerView addSubview:self.stateControl];
     [headerView addSubview:self.filterSegment];
     [headerView addSubview:self.filterButton];
-    [headerView addSubview:self.searchBar];
+    [headerView addSubview:self.searchRow];
     self.tableView.tableHeaderView = headerView;
 
     self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleGray];
     self.spinner.hidesWhenStopped = YES;
+    self.searchButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    [self.searchButton addTarget:self action:@selector(searchButtonTapped) forControlEvents:UIControlEventTouchUpInside];
+    self.searchButton.accessibilityLabel = GHL(@"Поиск");
     self.createIssueItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd
                                                                        target:self
                                                                        action:@selector(newIssueTapped)];
     self.navigationItem.rightBarButtonItems = @[self.createIssueItem,
+                                                [[UIBarButtonItem alloc] initWithCustomView:self.searchButton],
                                                 [[UIBarButtonItem alloc] initWithCustomView:self.spinner]];
 
     if (GHPullToRefreshAvailable()) {
@@ -206,6 +225,12 @@ static const NSInteger kLabelSheetTag = 2;
     }
     self.searchBar.tintColor = GHUsesLegacyLook() ? (dark ? [UIColor colorWithWhite:0.20 alpha:1.0] : [UIColor colorWithRed:0.45 green:0.53 blue:0.65 alpha:1.0]) : GHTintColor();
 
+    BOOL legacy = GHUsesLegacyLook();
+    UIColor *searchIconColor = legacy ? [UIColor whiteColor] : (GHTintColor() ?: GHReactionAccentColor());
+    GHStyleBarIconButton(self.searchButton, [GHIconRenderer searchIconWithColor:searchIconColor size:legacy ? 19 : 22]);
+    self.searchRow.backgroundColor = self.headerView.backgroundColor;
+    [self layoutSearchRow];
+
     [self.tableView reloadData];
 }
 
@@ -243,9 +268,52 @@ static const NSInteger kLabelSheetTag = 2;
     [self.stateControl setTitle:GHL(@"Закрытые") forSegmentAtIndex:1];
 }
 
+- (void)layoutSearchRow {
+    if (!self.searchRow) return;
+    CGFloat width = self.headerView.bounds.size.width;
+    GHStyleButton(self.closeSearchButton, GHButtonStyleSecondary);
+    [self.closeSearchButton setTitle:GHL(@"Закрыть") forState:UIControlStateNormal];
+    CGFloat buttonWidth = MAX(44, ceil([self.closeSearchButton sizeThatFits:CGSizeMake(width, 32)].width));
+    self.closeSearchButton.frame = CGRectMake(width - buttonWidth - 6, 6, buttonWidth, 32);
+    self.searchBar.frame = CGRectMake(0, 0, MAX(0, width - buttonWidth - 10), 44);
+    self.searchRow.hidden = !self.searchVisible;
+    CGFloat targetHeight = self.searchVisible ? 96.0 : 52.0;
+    if (fabs(self.headerView.frame.size.height - targetHeight) > 0.5) {
+        CGRect frame = self.headerView.frame;
+        frame.size.height = targetHeight;
+        self.headerView.frame = frame;
+        self.tableView.tableHeaderView = self.headerView;
+    }
+}
+
+- (void)searchButtonTapped {
+    if (self.searchVisible) {
+        [self closeIssueSearch];
+        return;
+    }
+    self.searchVisible = YES;
+    [self layoutSearchRow];
+    [self.tableView scrollRectToVisible:self.headerView.frame animated:NO];
+    [self.searchBar becomeFirstResponder];
+}
+
+- (void)closeIssueSearch {
+    self.searchVisible = NO;
+    [self searchBarCancelButtonClicked:self.searchBar];
+    [self layoutSearchRow];
+}
+
 - (void)updateFilterChipAppearance {
     GHStyleSegmentedControl(self.stateControl);
     GHStyleSegmentedControl(self.filterSegment);
+    if (![self.stateControl respondsToSelector:@selector(setBackgroundImage:forState:barMetrics:)]) {
+        BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+        UIColor *barTint = dark ? [UIColor colorWithWhite:0.22 alpha:1.0] : [UIColor colorWithRed:0.35 green:0.44 blue:0.57 alpha:1.0];
+        self.stateControl.segmentedControlStyle = UISegmentedControlStyleBar;
+        self.stateControl.tintColor = barTint;
+        self.filterSegment.segmentedControlStyle = UISegmentedControlStyleBar;
+        self.filterSegment.tintColor = barTint;
+    }
     CGFloat pad = GHUsesLegacyLook() ? 8.0 : 10.0;
     CGFloat width = self.headerView.bounds.size.width;
     self.stateControl.frame = CGRectMake(pad, 10, width - pad * 2.0 - 58, 32);

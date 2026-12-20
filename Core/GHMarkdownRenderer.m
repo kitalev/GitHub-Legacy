@@ -1241,7 +1241,7 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     if (isBadge) {
         return [NSString stringWithFormat:@"https://wsrv.nl/?h=40&we&_badge=1&url=%@", encodedTarget];
     }
-    return [NSString stringWithFormat:@"https://wsrv.nl/?w=640&we&url=%@", encodedTarget];
+    return [NSString stringWithFormat:@"https://wsrv.nl/?w=640&we&output=jpg&url=%@", encodedTarget];
 }
 
 + (NSString *)attribute:(NSString *)name inTag:(NSString *)tag {
