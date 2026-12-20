@@ -5,6 +5,9 @@
 UIDocumentInteractionController *GHOpenDownloadedFile(NSString *path, UIViewController *presenter);
 
 FOUNDATION_EXTERN BOOL GHPullToRefreshAvailable(void);
+FOUNDATION_EXTERN unsigned long long GHPhysicalMemoryMB(void);
+FOUNDATION_EXTERN BOOL GHIsLowMemoryDevice(void);
+FOUNDATION_EXTERN void GHClearTransientMemoryCaches(void);
 
 FOUNDATION_EXTERN NSDateFormatter *GHISODateFormatter(void);
 FOUNDATION_EXTERN NSDateFormatter *GHMediumShortDateFormatter(void);
@@ -24,6 +27,8 @@ FOUNDATION_EXTERN NSString *GHEmojiForDisplay(NSString *emoji);
 FOUNDATION_EXTERN NSString *GHSoftBankEmojiOrNil(NSString *emoji);
 
 FOUNDATION_EXTERN CGRect GHKeyboardEndFrame(NSDictionary *userInfo);
+FOUNDATION_EXTERN void GHCopyText(NSString *text);
+FOUNDATION_EXTERN NSString *GHPastedText(void);
 FOUNDATION_EXTERN void GHSetWebViewViewportWidth(UIWebView *webView, CGFloat width);
 
 @interface UITableView (GHCompat)

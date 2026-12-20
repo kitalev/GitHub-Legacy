@@ -38,7 +38,7 @@ void GHDiskCachePruneInBackground(NSString *directory, unsigned long long maxByt
         [pruned addObject:directory];
     }
 
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)), dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
         NSFileManager *fileManager = [NSFileManager defaultManager];
         NSArray *names = [fileManager contentsOfDirectoryAtPath:directory error:NULL];
         NSMutableArray *files = [NSMutableArray array];

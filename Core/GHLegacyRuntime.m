@@ -2,6 +2,7 @@
 #import <objc/runtime.h>
 #import <mach-o/dyld.h>
 #import <mach-o/loader.h>
+#import <mach-o/ldsyms.h>
 #import <mach-o/nlist.h>
 #import <mach-o/reloc.h>
 #import <mach/mach_time.h>
@@ -395,7 +396,7 @@ typedef struct {
     const char *symbol;
     void *replacement;
     int resolved;
-    const char *probe;
+    const char *probe; // Only class entries carry a selector or "!".
 } GHRebindEntry;
 
 static BOOL GHSystemClassLacksAPI(const GHRebindEntry *entry, Class cls) {
@@ -413,9 +414,14 @@ static BOOL GHSymbolNeedsReplacement(GHRebindEntry *entry) {
     static const char kClassPrefix[] = "_OBJC_CLASS_$_";
     if (entry->resolved == 0) {
         BOOL replace;
-        if (strncmp(entry->symbol, kClassPrefix, sizeof(kClassPrefix) - 1) == 0) {
-            Class system = objc_lookUpClass(entry->symbol + sizeof(kClassPrefix) - 1);
+        // Avoid resolving strncmp through the iPhone OS 2 lazy binder during +load.
+        if (entry->probe != NULL) {
+            Class system = objc_getClass(entry->symbol + sizeof(kClassPrefix) - 1);
             replace = system == Nil || GHSystemClassLacksAPI(entry, system);
+        } else if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+            // None of the non-class imports in this table exist on iPhone OS 2.
+            // Looking up missing symbols during +load can crash its dyld.
+            replace = YES;
         } else {
             uintptr_t system = (uintptr_t)dlsym(RTLD_DEFAULT, entry->symbol + 1);
             replace = system < 0x1000;
@@ -606,9 +612,9 @@ static void GHRebindClassicImage(const struct mach_header *header, intptr_t slid
 #endif
 
 static void GHRebindMainImage(void) {
-    Dl_info info;
-    if (!dladdr((const void *)&GHRebindMainImage, &info) || info.dli_fbase == NULL) return;
-    const struct mach_header *header = (const struct mach_header *)info.dli_fbase;
+    // iPhone OS 2.1.1 crashes inside dladdr during +load. This code is
+    // linked into the executable, so its relocated header is already available.
+    const struct mach_header *header = (const struct mach_header *)&_mh_execute_header;
 
     GHImageLayout layout;
     memset(&layout, 0, sizeof(layout));
@@ -694,7 +700,8 @@ void GHLegacyRuntimeInstall(void) {
     GHInstallMainThreadRelease(objc_getClass("UIViewController"), (IMP)GHViewControllerRelease, &gGHViewControllerRelease);
     GHInstallMainThreadRelease(objc_getClass("UIWebView"), (IMP)GHWebViewRelease, &gGHWebViewRelease);
 
-    if (dlsym(RTLD_DEFAULT, "_Block_copy") != NULL) return;
+    if (kCFCoreFoundationVersionNumber >= kCFCoreFoundationVersionNumber_iPhoneOS_3_0 &&
+        dlsym(RTLD_DEFAULT, "_Block_copy") != NULL) return;
     gGHLegacyActive = YES;
 
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
@@ -741,7 +748,7 @@ void GHLegacyRuntimeInstall(void) {
 @implementation GHLegacyRuntimeLoader
 
 + (void)load {
-    GHLegacyRuntimeInstall();
+    if (kCFCoreFoundationVersionNumber >= kCFCoreFoundationVersionNumber_iPhoneOS_3_0) GHLegacyRuntimeInstall();
 }
 
 @end

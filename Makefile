@@ -24,14 +24,15 @@ fi)
 endif
 
 LEGACY_ARCH_TARGET = $(if $(filter arm64 arm64e,$(THEOS_CURRENT_ARCH)),-target $(THEOS_CURRENT_ARCH)-apple-ios5.0)
-LEGACY_ARCH_CFLAGS = $(LEGACY_ARCH_TARGET) $(if $(filter armv6,$(THEOS_CURRENT_ARCH)),-isysroot $(ARMV6_SDK) -marm)
+# iPhone OS 2 reserves r9 even though the 3.1 compiler target permits scratch use.
+LEGACY_ARCH_CFLAGS = $(LEGACY_ARCH_TARGET) $(if $(filter armv6,$(THEOS_CURRENT_ARCH)),-isysroot $(ARMV6_SDK) -marm -ffixed-r9)
 LEGACY_ARCH_LDFLAGS = $(LEGACY_ARCH_TARGET) $(if $(filter armv6,$(THEOS_CURRENT_ARCH)),-isysroot $(ARMV6_SDK) -F$(ARMV6_SDK)/VendorFrameworks)
-# iOS 3.0: its dyld only reads the classic (pre-LC_DYLD_INFO) link format, which ld selects
-# for a 3.0 deployment target. Compiling still targets 3.1, the first release clang emits
+# iPhone OS 2 and 3 need classic dyld binding. Link armv6 for 2.0 and armv7 for 3.0.
+# Compiling still targets 3.1, the first release clang emits
 # weak class references for; without them every class newer than the device stops the launch.
 # Fortify and stack-protector helpers are left out of the 32-bit slices.
 APP_IOS3_TARGET = $(if $(filter armv6 armv7,$(THEOS_CURRENT_ARCH)),-target $(THEOS_CURRENT_ARCH)-apple-ios3.1)
-APP_IOS3_LDTARGET = $(if $(filter armv6 armv7,$(THEOS_CURRENT_ARCH)),-target $(THEOS_CURRENT_ARCH)-apple-ios3.0)
+APP_IOS3_LDTARGET = $(if $(filter armv6 armv7,$(THEOS_CURRENT_ARCH)),-target $(THEOS_CURRENT_ARCH)-apple-ios$(if $(filter armv6,$(THEOS_CURRENT_ARCH)),2.0,3.0))
 APP_IOS3_CFLAGS = $(if $(filter armv6 armv7,$(THEOS_CURRENT_ARCH)),-D_FORTIFY_SOURCE=0 -fno-stack-protector)
 ASSOCIATION_CFLAGS = -include $(CURDIR)/Core/GHLegacyAssociation.h
 
@@ -39,7 +40,7 @@ include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME = GitHubLegacy
 
-GitHubLegacy_FILES = Core/GHLegacyRuntime.m Core/GHLegacyDyldGlue.m Core/GHLegacyAssociation.m Core/GHLegacyiOS3.m Core/GHLegacyRegex.m Core/GHLegacyBezierPath.m \
+GitHubLegacy_FILES = Core/GHLegacyRuntime.m Core/GHLegacyDyldGlue.m Core/GHLegacyAssociation.m Core/GHLegacyiOS3.m Core/GHLegacyiOS2.m Core/GHLegacyRegex.m Core/GHLegacyBezierPath.m \
 	App/main.m App/AppDelegate.m Core/GHLegacyStart.m \
 	Core/GHTrendingClient.m \
 	Controllers/ExploreViewController.m \
@@ -115,10 +116,15 @@ GitHubLegacy_FILES = Core/GHLegacyRuntime.m Core/GHLegacyDyldGlue.m Core/GHLegac
 GitHubLegacy_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore
 GitHubLegacy_CFLAGS = -fobjc-arc -fobjc-runtime=ios-5.0 -Iinclude -IApp -IControllers -ICells -ICore $(LEGACY_ARCH_CFLAGS) $(APP_IOS3_TARGET) $(APP_IOS3_CFLAGS) $(ASSOCIATION_CFLAGS)
 GitHubLegacy_LDFLAGS = $(LEGACY_ARCH_LDFLAGS) $(APP_IOS3_LDTARGET)
+# OS 2 exports SjLj unwinding and compiler helpers from libgcc_s, before libSystem.
+ifeq ($(THEOS_CURRENT_ARCH),armv6)
+GitHubLegacy_LDFLAGS += -lgcc_s.1
+endif
 Core/GHARCLite.m_CFLAGS = -fno-objc-arc
 Core/GHLegacyPolyfills.m_CFLAGS = -fno-objc-arc
 Core/GHLegacyRuntime.m_CFLAGS = -fno-objc-arc
 Core/GHLegacyiOS3.m_CFLAGS = -fno-objc-arc
+Core/GHLegacyiOS2.m_CFLAGS = -fno-objc-arc -Wno-deprecated-declarations
 Core/GHLegacyRegex.m_CFLAGS = -fno-objc-arc
 Core/GHLegacyBezierPath.m_CFLAGS = -fno-objc-arc
 Core/GHLegacyAssociation.m_CFLAGS = -fno-objc-arc
@@ -143,6 +149,10 @@ STAGED_INFO = $(STAGED_APP)/Info.plist
 PACKAGE_PLIST = python3 "$(CURDIR)/scripts/package-plist.py"
 
 after-stage::
+ifneq ($(filter armv6,$(ARCHS)),)
+	@python3 scripts/bind-armv6.py "$(STAGED_APP)/GitHubLegacy" $(if $(filter 1,$(IOS2_DIAGNOSTICS)),--diagnose)
+	@$(TARGET_CODESIGN) $(if $(GitHubLegacy_CODESIGN_FLAGS),$(GitHubLegacy_CODESIGN_FLAGS),-S) "$(STAGED_APP)/GitHubLegacy"
+endif
 ifeq ($(THEOS_PACKAGE_SCHEME),rootless)
 	@$(PACKAGE_PLIST) modern "$(STAGED_INFO)" "$(STAGED_INFO)" --version "$(THEOS_PACKAGE_BASE_VERSION)"
 else
@@ -157,7 +167,7 @@ ifeq ($(THEOS_PACKAGE_SCHEME),rootless)
 before-package:: $(THEOS_STAGING_DIR)/DEBIAN/control
 	@sed -i -e 's/firmware (>= [0-9.]*)/firmware (>= 15.0)/' \
 		-e 's|^Icon: file:///Applications/|Icon: file:///var/jb/Applications/|' \
-		-e 's/for iOS 4+ devices/for iOS 15+ rootless jailbreaks/' \
+		-e 's/for iOS 2.0+ devices/for iOS 15+ rootless jailbreaks/' \
 		"$(THEOS_STAGING_DIR)/DEBIAN/control"
 endif
 

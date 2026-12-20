@@ -4,6 +4,7 @@
 #import "GHLocalization.h"
 #import "GHCompat.h"
 #import "GHEmojiShortcodes.h"
+#import "GHIconRenderer.h"
 #import <QuartzCore/QuartzCore.h>
 
 static const CGFloat kMargin = 16;
@@ -22,27 +23,33 @@ static CGFloat GHCardRowGap(void) {
 }
 
 UIColor *GHColorForLanguage(NSString *language) {
-    NSDictionary *colors = @{
-        @"JavaScript": [UIColor colorWithRed:0.94 green:0.84 blue:0.20 alpha:1.0],
-        @"TypeScript": [UIColor colorWithRed:0.18 green:0.47 blue:0.78 alpha:1.0],
-        @"Python": [UIColor colorWithRed:0.22 green:0.45 blue:0.69 alpha:1.0],
-        @"Swift": [UIColor colorWithRed:0.96 green:0.42 blue:0.14 alpha:1.0],
-        @"Objective-C": [UIColor colorWithRed:0.26 green:0.53 blue:0.96 alpha:1.0],
-        @"Kotlin": [UIColor colorWithRed:0.65 green:0.48 blue:1.0 alpha:1.0],
-        @"Java": [UIColor colorWithRed:0.69 green:0.30 blue:0.15 alpha:1.0],
-        @"C++": [UIColor colorWithRed:0.96 green:0.42 blue:0.55 alpha:1.0],
-        @"C": [UIColor colorWithWhite:0.55 alpha:1.0],
-        @"Go": [UIColor colorWithRed:0.0 green:0.68 blue:0.94 alpha:1.0],
-        @"Ruby": [UIColor colorWithRed:0.70 green:0.11 blue:0.17 alpha:1.0],
-        @"PHP": [UIColor colorWithRed:0.31 green:0.36 blue:0.62 alpha:1.0],
-        @"C#": [UIColor colorWithRed:0.13 green:0.55 blue:0.13 alpha:1.0],
-        @"Rust": [UIColor colorWithRed:0.87 green:0.46 blue:0.32 alpha:1.0],
-        @"HTML": [UIColor colorWithRed:0.89 green:0.30 blue:0.15 alpha:1.0],
-        @"CSS": [UIColor colorWithRed:0.33 green:0.42 blue:0.94 alpha:1.0],
-        @"Shell": [UIColor colorWithRed:0.35 green:0.62 blue:0.35 alpha:1.0],
-        @"Dart": [UIColor colorWithRed:0.0 green:0.68 blue:0.94 alpha:1.0],
-    };
-    return colors[language] ?: [UIColor colorWithWhite:0.6 alpha:1.0];
+    static NSDictionary *colors = nil;
+    static UIColor *fallbackColor = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        colors = @{
+            @"JavaScript": [UIColor colorWithRed:0.94 green:0.84 blue:0.20 alpha:1.0],
+            @"TypeScript": [UIColor colorWithRed:0.18 green:0.47 blue:0.78 alpha:1.0],
+            @"Python": [UIColor colorWithRed:0.22 green:0.45 blue:0.69 alpha:1.0],
+            @"Swift": [UIColor colorWithRed:0.96 green:0.42 blue:0.14 alpha:1.0],
+            @"Objective-C": [UIColor colorWithRed:0.26 green:0.53 blue:0.96 alpha:1.0],
+            @"Kotlin": [UIColor colorWithRed:0.65 green:0.48 blue:1.0 alpha:1.0],
+            @"Java": [UIColor colorWithRed:0.69 green:0.30 blue:0.15 alpha:1.0],
+            @"C++": [UIColor colorWithRed:0.96 green:0.42 blue:0.55 alpha:1.0],
+            @"C": [UIColor colorWithWhite:0.55 alpha:1.0],
+            @"Go": [UIColor colorWithRed:0.0 green:0.68 blue:0.94 alpha:1.0],
+            @"Ruby": [UIColor colorWithRed:0.70 green:0.11 blue:0.17 alpha:1.0],
+            @"PHP": [UIColor colorWithRed:0.31 green:0.36 blue:0.62 alpha:1.0],
+            @"C#": [UIColor colorWithRed:0.13 green:0.55 blue:0.13 alpha:1.0],
+            @"Rust": [UIColor colorWithRed:0.87 green:0.46 blue:0.32 alpha:1.0],
+            @"HTML": [UIColor colorWithRed:0.89 green:0.30 blue:0.15 alpha:1.0],
+            @"CSS": [UIColor colorWithRed:0.33 green:0.42 blue:0.94 alpha:1.0],
+            @"Shell": [UIColor colorWithRed:0.35 green:0.62 blue:0.35 alpha:1.0],
+            @"Dart": [UIColor colorWithRed:0.0 green:0.68 blue:0.94 alpha:1.0],
+        };
+        fallbackColor = [UIColor colorWithWhite:0.6 alpha:1.0];
+    });
+    return (language ? colors[language] : nil) ?: fallbackColor;
 }
 
 @interface GHStarredRepoCell ()
@@ -52,7 +59,7 @@ UIColor *GHColorForLanguage(NSString *language) {
 @property (nonatomic, strong) UILabel *descriptionLabel;
 @property (nonatomic, strong) UILabel *starIconLabel;
 @property (nonatomic, strong) UILabel *starCountLabel;
-@property (nonatomic, strong) UIView *languageDotView;
+@property (nonatomic, strong) UIImageView *languageDotView;
 @property (nonatomic, strong) UILabel *languageLabel;
 @end
 
@@ -64,9 +71,7 @@ UIColor *GHColorForLanguage(NSString *language) {
         self.selectionStyle = UITableViewCellSelectionStyleBlue;
 
         self.ownerAvatarView = [[UIImageView alloc] init];
-        self.ownerAvatarView.layer.cornerRadius = kAvatarSize / 2.0;
-        self.ownerAvatarView.layer.masksToBounds = YES;
-        self.ownerAvatarView.contentMode = UIViewContentModeCenter;
+        self.ownerAvatarView.contentMode = UIViewContentModeScaleAspectFit;
         [self.contentView addSubview:self.ownerAvatarView];
 
         self.ownerLabel = [[UILabel alloc] init];
@@ -98,8 +103,7 @@ UIColor *GHColorForLanguage(NSString *language) {
         self.starCountLabel.backgroundColor = [UIColor clearColor];
         [self.contentView addSubview:self.starCountLabel];
 
-        self.languageDotView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
-        self.languageDotView.layer.cornerRadius = 5;
+        self.languageDotView = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
         [self.contentView addSubview:self.languageDotView];
 
         self.languageLabel = [[UILabel alloc] init];
@@ -161,7 +165,16 @@ static CGFloat GHStarredDescriptionHeight(NSString *description, UIFont *font, C
     self.languageLabel.hidden = language.length == 0;
     self.languageLabel.text = language ?: @"";
     self.languageLabel.textColor = GHSecondaryTextColor();
-    self.languageDotView.backgroundColor = GHColorForLanguage(language);
+    if (language.length > 0) {
+        UIColor *dotColor = GHColorForLanguage(language);
+        NSString *colorKey = [GHIconRenderer cacheKeyForColor:dotColor];
+        NSString *dotKey = colorKey ? [NSString stringWithFormat:@"lang-dot-10|%@", colorKey] : nil;
+        self.languageDotView.image = [GHIconRenderer cachedImageForKey:dotKey drawing:^UIImage *{
+            return [GHIconRenderer filledCircleWithColor:dotColor size:10.0];
+        }];
+    } else {
+        self.languageDotView.image = nil;
+    }
 
     GHApplyDisclosureIndicator(self);
 

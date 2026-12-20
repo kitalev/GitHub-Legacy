@@ -209,7 +209,7 @@
     header.backgroundColor = dark ? [UIColor colorWithWhite:0.11 alpha:1.0]
                                   : [UIColor colorWithRed:0.965 green:0.973 blue:0.980 alpha:1.0];
     if (GHUsesLegacyLook()) {
-        CAGradientLayer *plate = [CAGradientLayer layer];
+        CAGradientLayer *plate = GHCreateGradientLayer();
         plate.frame = header.bounds;
         self.stickyHeaderGradient = plate;
         UIColor *top = dark ? [UIColor colorWithWhite:0.30 alpha:1] : [UIColor colorWithWhite:1 alpha:1];
@@ -473,7 +473,7 @@
     CAGradientLayer *plate = self.stickyHeaderGradient;
     if (plate && !CGRectEqualToRect(plate.frame, self.stickyHeaderView.bounds)) {
         [CATransaction begin];
-        [CATransaction setDisableActions:YES];
+        [CATransaction setValue:[NSNumber numberWithBool:YES] forKey:kCATransactionDisableActions];
         plate.frame = self.stickyHeaderView.bounds;
         [CATransaction commit];
     }
@@ -643,6 +643,9 @@
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    _webView.delegate = nil;
+    if (_webView.scrollView.delegate == self) _webView.scrollView.delegate = nil;
+    [_webView stopLoading];
 }
 
 - (void)webViewDidFinishLoad:(UIWebView *)webView {
@@ -677,7 +680,7 @@
 
     if ([[request.URL scheme] isEqualToString:@"ghlegacy-copy"]) {
         NSString *sha = [self safeStringForKey:@"sha" inDict:self.lastCommitJSON];
-        if (sha.length > 0) [UIPasteboard generalPasteboard].string = sha;
+        if (sha.length > 0) GHCopyText(sha);
         return NO;
     }
 

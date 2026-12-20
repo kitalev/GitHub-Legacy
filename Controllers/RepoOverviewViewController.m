@@ -274,6 +274,8 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    _readmeWebView.delegate = nil;
+    [_readmeWebView stopLoading];
 }
 
 - (void)handleLanguageDidChange {

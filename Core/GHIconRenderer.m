@@ -1,7 +1,10 @@
 #import "GHIconRenderer.h"
 #import "GHThemeManager.h"
+#import "GHCompat.h"
 #import <math.h>
 #import <objc/runtime.h>
+
+static NSCache *gGHIconCache = nil;
 
 @implementation GHIconRenderer
 
@@ -14,7 +17,7 @@
 
     NSInteger teeth = 8;
     CGFloat power = 2.4;
-    NSInteger segments = 240;
+    NSInteger segments = 96;
 
     CGFloat baseRadius = size * 0.3855;
     CGFloat amplitude = size * 0.0483;
@@ -1523,19 +1526,22 @@ static void GHRGBComponents(UIColor *color, CGFloat *rgb) {
 + (UIImage *)cachedImageForKey:(NSString *)key drawing:(UIImage *(^)(void))drawing {
     if (key == nil) return drawing ? drawing() : nil;
 
-    static NSCache *cache = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        cache = [[NSCache alloc] init];
-        cache.countLimit = 600;
+        gGHIconCache = [[NSCache alloc] init];
+        gGHIconCache.countLimit = GHIsLowMemoryDevice() ? 150 : 600;
     });
 
-    UIImage *image = [cache objectForKey:key];
+    UIImage *image = [gGHIconCache objectForKey:key];
     if (image == nil && drawing) {
         image = drawing();
-        if (image) [cache setObject:image forKey:key];
+        if (image) [gGHIconCache setObject:image forKey:key];
     }
     return image;
+}
+
++ (void)clearCache {
+    [gGHIconCache removeAllObjects];
 }
 
 typedef UIImage *(*GHIconColorSizeIMP)(id, SEL, UIColor *, CGFloat);
@@ -1626,10 +1632,10 @@ static IMP GHIconCachingIMPForMethod(Method method) {
     return (IMP)GHCachedColorSizeIcon;
 }
 
-+ (void)load {
+void GHInstallIconCache(void) {
     CFMutableDictionaryRef originals = CFDictionaryCreateMutable(NULL, 0, NULL, NULL);
     unsigned int count = 0;
-    Method *methods = class_copyMethodList(object_getClass(self), &count);
+    Method *methods = class_copyMethodList(object_getClass([GHIconRenderer class]), &count);
     for (unsigned int i = 0; i < count; i++) {
         IMP replacement = GHIconCachingIMPForMethod(methods[i]);
         if (replacement == NULL) continue;
@@ -1638,6 +1644,10 @@ static IMP GHIconCachingIMPForMethod(Method method) {
     }
     free(methods);
     GHIconOriginalImplementations = originals;
+}
+
++ (void)load {
+    if (kCFCoreFoundationVersionNumber >= kCFCoreFoundationVersionNumber_iPhoneOS_3_0) GHInstallIconCache();
 }
 
 @end

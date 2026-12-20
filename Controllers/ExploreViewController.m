@@ -26,6 +26,27 @@ static const NSUInteger kMaxTrendingRepos = 3;
 static const NSInteger kExploreSectionTrending = 0;
 static const NSInteger kExploreSectionFeed = 1;
 
+@interface GHLegacyNotificationsBadge : UILabel
+@end
+
+@implementation GHLegacyNotificationsBadge
+- (void)drawRect:(CGRect)rect {
+    CGRect bounds = self.bounds;
+    CGFloat diameter = CGRectGetHeight(bounds);
+    CGFloat span = MAX(0, CGRectGetWidth(bounds) - diameter);
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    CGContextSaveGState(context);
+    CGContextSetFillColorWithColor(context, [UIColor colorWithRed:0.86 green:0.22 blue:0.20 alpha:1.0].CGColor);
+    CGContextFillEllipseInRect(context, CGRectMake(0, 0, diameter, diameter));
+    if (span > 0) {
+        CGContextFillRect(context, CGRectMake(diameter / 2, 0, span, diameter));
+        CGContextFillEllipseInRect(context, CGRectMake(span, 0, diameter, diameter));
+    }
+    CGContextRestoreGState(context);
+    [super drawRect:rect];
+}
+@end
+
 @interface ExploreViewController ()
 
 @property (nonatomic, strong) NSMutableArray *feedEntries;
@@ -83,12 +104,19 @@ static const NSUInteger kFeedPageSize = 10;
         [self.notificationsButton addTarget:self action:@selector(notificationsButtonTapped) forControlEvents:UIControlEventTouchUpInside];
         [container addSubview:self.notificationsButton];
 
-        self.notificationsBadge = [[UILabel alloc] init];
+        BOOL drawBadge = kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0;
+        self.notificationsBadge = drawBadge ? [[GHLegacyNotificationsBadge alloc] init] : [[UILabel alloc] init];
         self.notificationsBadge.font = [UIFont boldSystemFontOfSize:10];
         self.notificationsBadge.textColor = [UIColor whiteColor];
         self.notificationsBadge.textAlignment = NSTextAlignmentCenter;
-        self.notificationsBadge.backgroundColor = [UIColor colorWithRed:0.86 green:0.22 blue:0.20 alpha:1.0];
-        self.notificationsBadge.layer.cornerRadius = 8;
+        if (drawBadge) {
+            self.notificationsBadge.opaque = NO;
+            self.notificationsBadge.backgroundColor = [UIColor clearColor];
+            self.notificationsBadge.contentMode = UIViewContentModeRedraw;
+        } else {
+            self.notificationsBadge.backgroundColor = [UIColor colorWithRed:0.86 green:0.22 blue:0.20 alpha:1.0];
+            self.notificationsBadge.layer.cornerRadius = 8;
+        }
         self.notificationsBadge.clipsToBounds = YES;
         self.notificationsBadge.userInteractionEnabled = NO;
         self.notificationsBadge.hidden = YES;

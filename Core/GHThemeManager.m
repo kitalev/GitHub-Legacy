@@ -262,7 +262,7 @@ static void GHPrepareFlatNavigationTitle(UINavigationItem *item, BOOL create) {
 - (void)pushViewController:(UIViewController *)controller animated:(BOOL)animated {
     GHPrepareFlatNavigationTitle(controller.navigationItem, YES);
     [self prepareBackButtonForItem:controller.navigationItem previousItem:self.topViewController.navigationItem];
-    if ([[UIDevice currentDevice].systemVersion integerValue] == 3 && [controller isKindOfClass:[SettingsViewController class]]) {
+    if ([[UIDevice currentDevice].systemVersion integerValue] <= 3 && [controller isKindOfClass:[SettingsViewController class]]) {
         animated = NO;
     }
     [super pushViewController:controller animated:animated];
@@ -678,6 +678,10 @@ void GHApplyDisclosureIndicator(UITableViewCell *cell) {
                                                                 size:CGSizeMake(12, 20)];
     });
     cell.accessoryType = UITableViewCellAccessoryNone;
+    if ([cell.accessoryView isKindOfClass:[UIImageView class]] &&
+        ((UIImageView *)cell.accessoryView).image == chevronImage) {
+        return;
+    }
     cell.accessoryView = [[UIImageView alloc] initWithImage:chevronImage];
 }
 
@@ -1117,8 +1121,8 @@ void GHStyleSegmentedControl(UISegmentedControl *control) {
     [self addSubview:self.face];
 
     if (GHUsesLegacyLook()) {
-        self.trackGradient = [CAGradientLayer layer];
-        self.thumbGradient = [CAGradientLayer layer];
+        self.trackGradient = GHCreateGradientLayer();
+        self.thumbGradient = GHCreateGradientLayer();
         [self.track.layer insertSublayer:self.trackGradient atIndex:0];
         [self.thumb.layer addSublayer:self.thumbGradient];
         self.thumb.layer.masksToBounds = YES;
@@ -1175,7 +1179,7 @@ void GHStyleSegmentedControl(UISegmentedControl *control) {
         UIColor *bottom = on ? [UIColor colorWithRed:0.38 green:0.64 blue:0.88 alpha:1]
                              : [UIColor colorWithWhite:(dark ? 0.35 : 0.83) alpha:1];
         [CATransaction begin];
-        [CATransaction setDisableActions:YES];
+        [CATransaction setValue:[NSNumber numberWithBool:YES] forKey:kCATransactionDisableActions];
         self.trackGradient.frame = (CGRect){CGPointZero, trackFrame.size};
         self.thumbGradient.frame = (CGRect){CGPointZero, thumbFrame.size};
         self.trackGradient.colors = @[(__bridge id)top.CGColor, (__bridge id)bottom.CGColor];
@@ -1561,10 +1565,42 @@ void GHApplyEngravedText(UILabel *label, BOOL heading) {
     }
 }
 
+static UIImage *GHLegacyListRowPlateImage(BOOL dark, CGFloat height) {
+    NSInteger h = MAX(16, (NSInteger)ceil(height));
+    NSString *key = [NSString stringWithFormat:@"legacy-row-plate|%d|%ld", dark ? 1 : 0, (long)h];
+    return [GHIconRenderer cachedImageForKey:key drawing:^UIImage *{
+        UIColor *top = dark ? [UIColor colorWithWhite:0.25 alpha:1] : [UIColor whiteColor];
+        UIColor *bottom = dark ? [UIColor colorWithWhite:0.15 alpha:1]
+            : [UIColor colorWithRed:0.91 green:0.93 blue:0.96 alpha:1];
+        UIColor *border = dark ? [UIColor colorWithWhite:0.36 alpha:1]
+            : [UIColor colorWithRed:0.64 green:0.68 blue:0.73 alpha:1];
+
+        CGSize size = CGSizeMake(18.0, (CGFloat)h);
+        UIGraphicsBeginImageContextWithOptions(size, NO, 0.0);
+        CGContextRef context = UIGraphicsGetCurrentContext();
+        CGRect rect = CGRectMake(0.5, 0.5, size.width - 1.0, size.height - 1.0);
+        UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:6.5];
+
+        CGContextSaveGState(context);
+        [path addClip];
+        GHFillVerticalGradient(context, CGRectMake(0, 0, size.width, size.height), top, bottom);
+        CGContextRestoreGState(context);
+
+        path.lineWidth = 1.0;
+        [border setStroke];
+        [path stroke];
+
+        UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+        return [image stretchableImageWithLeftCapWidth:8 topCapHeight:0];
+    }];
+}
+
 @interface GHLegacyListRowBackground : UIView
-@property (nonatomic, strong) CAGradientLayer *plate;
+@property (nonatomic, strong) UIImageView *plateView;
 @property (nonatomic, assign) CGFloat verticalInset;
 @property (nonatomic, assign) NSInteger appliedTheme;
+@property (nonatomic, assign) NSInteger appliedHeight;
 @end
 
 @implementation GHLegacyListRowBackground
@@ -1574,22 +1610,27 @@ void GHApplyEngravedText(UILabel *label, BOOL heading) {
     if (self) {
         self.opaque = NO;
         self.backgroundColor = [UIColor clearColor];
-        self.plate = [CAGradientLayer layer];
-        [self.layer addSublayer:self.plate];
-        self.plate.cornerRadius = 7;
-        self.plate.masksToBounds = YES;
-        self.plate.borderWidth = 1;
-
+        self.plateView = [[UIImageView alloc] init];
+        self.plateView.userInteractionEnabled = NO;
+        [self addSubview:self.plateView];
     }
     return self;
 }
 
+- (void)updatePlateImageIfNeeded {
+    if (self.appliedTheme == 0) return;
+    CGFloat height = self.plateView.frame.size.height;
+    if (height <= 0) return;
+    NSInteger quantized = MAX(16, (NSInteger)ceil(height));
+    if (self.appliedHeight == quantized && self.plateView.image != nil) return;
+    self.appliedHeight = quantized;
+    self.plateView.image = GHLegacyListRowPlateImage(self.appliedTheme == 2, (CGFloat)quantized);
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    self.plate.frame = CGRectInset(self.bounds, 7, self.verticalInset);
-    [CATransaction commit];
+    self.plateView.frame = CGRectInset(self.bounds, 7, self.verticalInset);
+    [self updatePlateImageIfNeeded];
 }
 
 @end
@@ -1613,13 +1654,9 @@ static void GHStyleLegacyListRowWithInset(UITableViewCell *cell, CGFloat vertica
     NSInteger theme = dark ? 2 : 1;
     if (background.appliedTheme != theme) {
         background.appliedTheme = theme;
-        UIColor *top = dark ? [UIColor colorWithWhite:0.25 alpha:1] : [UIColor whiteColor];
-        UIColor *bottom = dark ? [UIColor colorWithWhite:0.15 alpha:1]
-            : [UIColor colorWithRed:0.91 green:0.93 blue:0.96 alpha:1];
-        UIColor *border = dark ? [UIColor colorWithWhite:0.36 alpha:1]
-            : [UIColor colorWithRed:0.64 green:0.68 blue:0.73 alpha:1];
-        background.plate.colors = @[(__bridge id)top.CGColor, (__bridge id)bottom.CGColor];
-        background.plate.borderColor = border.CGColor;
+        background.appliedHeight = 0;
+        background.plateView.image = nil;
+        [background updatePlateImageIfNeeded];
     }
     cell.backgroundColor = [UIColor clearColor];
     cell.contentView.backgroundColor = [UIColor clearColor];

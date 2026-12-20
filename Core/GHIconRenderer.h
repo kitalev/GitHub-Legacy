@@ -81,5 +81,6 @@
 
 + (NSString *)cacheKeyForColor:(UIColor *)color;
 + (UIImage *)cachedImageForKey:(NSString *)key drawing:(UIImage *(^)(void))drawing;
++ (void)clearCache;
 
 @end

@@ -3,6 +3,65 @@
 #import <QuartzCore/QuartzCore.h>
 #import "GHLegacyRuntime.h"
 #import "GHDiskCache.h"
+#import "GHCompat.h"
+
+static CGImageRef GHCreateCircularAvatarCGImageFromData(NSData *data, CGFloat diameter, CGFloat scale) {
+    NSUInteger length = data.length;
+    if (length < 8) return NULL;
+
+    const uint8_t *bytes = (const uint8_t *)data.bytes;
+    BOOL isPNG = (bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47);
+    BOOL isJPEG = (bytes[0] == 0xFF && bytes[1] == 0xD8);
+    if (!isPNG && !isJPEG) return NULL;
+
+    CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
+    if (provider == NULL) return NULL;
+
+    CGImageRef sourceImage = isPNG
+        ? CGImageCreateWithPNGDataProvider(provider, NULL, true, kCGRenderingIntentDefault)
+        : CGImageCreateWithJPEGDataProvider(provider, NULL, true, kCGRenderingIntentDefault);
+    CGDataProviderRelease(provider);
+    if (sourceImage == NULL) return NULL;
+
+    size_t sourceWidth = CGImageGetWidth(sourceImage);
+    size_t sourceHeight = CGImageGetHeight(sourceImage);
+    size_t pixelSize = (size_t)ceil(diameter * MAX(scale, 1.0));
+    if (sourceWidth == 0 || sourceHeight == 0 || pixelSize == 0) {
+        CGImageRelease(sourceImage);
+        return NULL;
+    }
+
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(NULL,
+                                                 pixelSize,
+                                                 pixelSize,
+                                                 8,
+                                                 pixelSize * 4,
+                                                 colorSpace,
+                                                 kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    CGColorSpaceRelease(colorSpace);
+    if (context == NULL) {
+        CGImageRelease(sourceImage);
+        return NULL;
+    }
+
+    CGRect rect = CGRectMake(0, 0, (CGFloat)pixelSize, (CGFloat)pixelSize);
+    CGContextAddEllipseInRect(context, rect);
+    CGContextClip(context);
+
+    CGFloat fitScale = MAX(rect.size.width / (CGFloat)sourceWidth, rect.size.height / (CGFloat)sourceHeight);
+    CGSize drawSize = CGSizeMake((CGFloat)sourceWidth * fitScale, (CGFloat)sourceHeight * fitScale);
+    CGRect drawRect = CGRectMake((rect.size.width - drawSize.width) / 2.0,
+                                 (rect.size.height - drawSize.height) / 2.0,
+                                 drawSize.width,
+                                 drawSize.height);
+    CGContextDrawImage(context, drawRect, sourceImage);
+    CGImageRelease(sourceImage);
+
+    CGImageRef result = CGBitmapContextCreateImage(context);
+    CGContextRelease(context);
+    return result;
+}
 
 static void * const kGHAvatarURLAssociationKey = (void *)&kGHAvatarURLAssociationKey;
 
@@ -31,15 +90,20 @@ static CGFloat const kGHAvatarDiameter = 30.0;
     self = [super init];
     if (self) {
         _imageCache = [[NSCache alloc] init];
-        _imageCache.countLimit = 300;
+        _imageCache.countLimit = GHIsLowMemoryDevice() ? 60 : 300;
         _pendingRequests = [NSMutableDictionary dictionary];
         _responseQueue = [[NSOperationQueue alloc] init];
         _responseQueue.maxConcurrentOperationCount = 1;
-        _renderScale = [UIScreen mainScreen].scale * 2.0;
+        CGFloat screenScale = [UIScreen mainScreen].scale;
+        _renderScale = (GHIsLowMemoryDevice() || screenScale <= 1.0) ? MAX(screenScale, 1.0) : (screenScale * 2.0);
         _diskDirectory = GHDiskCacheDirectory(@"Avatars");
         GHDiskCachePruneInBackground(_diskDirectory, 8 * 1024 * 1024);
     }
     return self;
+}
+
+- (void)clearMemoryCache {
+    [self.imageCache removeAllObjects];
 }
 
 - (UIImage *)circularAvatarFromImage:(UIImage *)sourceImage {
@@ -135,9 +199,11 @@ static CGFloat const kGHAvatarDiameter = 30.0;
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
 
-        UIImage *diskImage = [strongSelf diskCachedAvatarForURLString:urlString];
-        if (diskImage) {
-            [strongSelf finishLoadingURLString:urlString image:diskImage];
+        UIImage *fallbackDiskImage = nil;
+        CGImageRef diskCGImage = [strongSelf copyDiskCachedAvatarCGImageForURLString:urlString fallbackImage:&fallbackDiskImage];
+        if (diskCGImage != NULL || fallbackDiskImage != nil) {
+            [strongSelf finishLoadingURLString:urlString cgImage:diskCGImage fallbackImage:fallbackDiskImage];
+            if (diskCGImage != NULL) CGImageRelease(diskCGImage);
             return;
         }
 
@@ -148,19 +214,22 @@ static CGFloat const kGHAvatarDiameter = 30.0;
             __strong typeof(weakSelf) innerSelf = weakSelf;
             if (!innerSelf) return;
 
-            __block UIImage *circularImage = nil;
-            __block NSData *pngData = nil;
+            CGImageRef cgImage = NULL;
+            __block UIImage *fallbackImage = nil;
             if (!connectionError && data.length > 0) {
-                GHLegacyPerformUIKitDrawing(^{
-                    UIImage *rawImage = [UIImage imageWithData:data];
-                    if (rawImage) circularImage = [innerSelf circularAvatarFromImage:rawImage];
-                    if (circularImage) pngData = UIImagePNGRepresentation(circularImage);
-                });
+                cgImage = GHCreateCircularAvatarCGImageFromData(data, kGHAvatarDiameter, innerSelf.renderScale);
+                if (cgImage == NULL) {
+                    GHLegacyPerformUIKitDrawing(^{
+                        UIImage *rawImage = [UIImage imageWithData:data];
+                        if (rawImage) fallbackImage = [innerSelf circularAvatarFromImage:rawImage];
+                    });
+                }
+                if (cgImage != NULL || fallbackImage != nil) {
+                    [data writeToFile:[innerSelf diskPathForURLString:urlString] atomically:YES];
+                }
             }
-            if (pngData.length > 0) {
-                [pngData writeToFile:[innerSelf diskPathForURLString:urlString] atomically:YES];
-            }
-            [innerSelf finishLoadingURLString:urlString image:circularImage];
+            [innerSelf finishLoadingURLString:urlString cgImage:cgImage fallbackImage:fallbackImage];
+            if (cgImage != NULL) CGImageRelease(cgImage);
         }];
     }];
 }
@@ -178,8 +247,19 @@ static CGFloat const kGHAvatarDiameter = 30.0;
     return [NSURL URLWithString:sized] ?: url;
 }
 
-- (void)finishLoadingURLString:(NSString *)urlString image:(UIImage *)circularImage {
+- (void)finishLoadingURLString:(NSString *)urlString cgImage:(CGImageRef)cgImage fallbackImage:(UIImage *)fallbackImage {
+    if (cgImage != NULL) CGImageRetain(cgImage);
     dispatch_async(dispatch_get_main_queue(), ^{
+        UIImage *circularImage = fallbackImage;
+        if (cgImage != NULL) {
+            CGFloat scale = MAX((CGFloat)CGImageGetWidth(cgImage) / kGHAvatarDiameter, 1.0);
+            if ([UIImage respondsToSelector:@selector(imageWithCGImage:scale:orientation:)]) {
+                circularImage = [UIImage imageWithCGImage:cgImage scale:scale orientation:UIImageOrientationUp];
+            } else {
+                circularImage = [UIImage imageWithCGImage:cgImage];
+            }
+            CGImageRelease(cgImage);
+        }
         if (circularImage) [self.imageCache setObject:circularImage forKey:urlString];
         NSArray *pending = self.pendingRequests[urlString];
         [self.pendingRequests removeObjectForKey:urlString];
@@ -192,23 +272,29 @@ static CGFloat const kGHAvatarDiameter = 30.0;
             stringByAppendingPathExtension:@"png"];
 }
 
-- (UIImage *)diskCachedAvatarForURLString:(NSString *)urlString {
+- (CGImageRef)copyDiskCachedAvatarCGImageForURLString:(NSString *)urlString fallbackImage:(UIImage **)fallbackImage {
     NSString *path = [self diskPathForURLString:urlString];
     NSDate *created = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL][NSFileCreationDate];
-    if (created == nil || -[created timeIntervalSinceNow] > 7 * 24 * 3600) return nil;
+    if (created == nil || -[created timeIntervalSinceNow] > 7 * 24 * 3600) return NULL;
     NSData *data = [NSData dataWithContentsOfFile:path];
-    if (data.length == 0) return nil;
+    if (data.length == 0) return NULL;
+
+    CGImageRef cgImage = GHCreateCircularAvatarCGImageFromData(data, kGHAvatarDiameter, self.renderScale);
+    if (cgImage != NULL) {
+        GHDiskCacheTouch(path);
+        return cgImage;
+    }
 
     __block UIImage *image = nil;
     GHLegacyPerformUIKitDrawing(^{
         UIImage *decoded = [UIImage imageWithData:data];
-        CGImageRef cgImage = decoded.CGImage;
-        if (cgImage == NULL) return;
-        CGFloat scale = MAX((CGFloat)CGImageGetWidth(cgImage) / kGHAvatarDiameter, 1.0);
-        image = [UIImage imageWithCGImage:cgImage scale:scale orientation:UIImageOrientationUp];
+        if (decoded) image = [self circularAvatarFromImage:decoded];
     });
-    if (image) GHDiskCacheTouch(path);
-    return image;
+    if (image) {
+        GHDiskCacheTouch(path);
+        if (fallbackImage) *fallbackImage = image;
+    }
+    return NULL;
 }
 
 - (void)nudgeLayoutForImageView:(UIImageView *)imageView {

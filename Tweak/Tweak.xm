@@ -327,7 +327,7 @@ static BOOL GHCanRedirectSafari8Navigation(void) {
 
 - (void)_applicationOpenURL:(NSURL *)url payload:(id)payload {
     id source = [payload isKindOfClass:[NSDictionary class]]
-        ? [payload objectForKey:UIApplicationLaunchOptionsSourceApplicationKey] : nil;
+        ? [payload objectForKey:@"UIApplicationLaunchOptionsSourceApplicationKey"] : nil;
     // GitHub Legacy can send files and unsupported pages back to Safari.
     if (![source isEqual:@"com.githublegacy.app"] && ![source isEqual:@"com.githublegacy.ipa"] &&
         GHTryOpenGitHubURLOnSafari8(url)) {

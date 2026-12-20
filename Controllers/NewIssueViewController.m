@@ -1031,7 +1031,14 @@ static UIImage *GHNewIssueRemoveBadge(void) {
 }
 
 - (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingMediaWithInfo:(NSDictionary *)info {
-    UIImage *image = info[UIImagePickerControllerOriginalImage];
+    [self imagePickerController:picker attachPickedImage:info[@"UIImagePickerControllerOriginalImage"]];
+}
+
+- (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingImage:(UIImage *)image editingInfo:(NSDictionary *)editingInfo {
+    [self imagePickerController:picker attachPickedImage:image];
+}
+
+- (void)imagePickerController:(UIImagePickerController *)picker attachPickedImage:(UIImage *)image {
     [self dismissImagePicker:picker];
     GHIssueFieldRow *row = self.attachTargetRow;
     if (![image isKindOfClass:[UIImage class]] || row == nil) return;

@@ -157,7 +157,7 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
 
 - (void)actionSheet:(UIActionSheet *)actionSheet clickedButtonAtIndex:(NSInteger)buttonIndex {
     if (buttonIndex == actionSheet.cancelButtonIndex || self.rawText == nil) return;
-    [UIPasteboard generalPasteboard].string = self.rawText;
+    GHCopyText(self.rawText);
     UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Скопировано")
                                                     message:nil
                                                    delegate:nil
@@ -547,6 +547,9 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    _webView.delegate = nil;
+    if (_webView.scrollView.delegate == self) _webView.scrollView.delegate = nil;
+    [_webView stopLoading];
 }
 
 - (void)webViewDidFinishLoad:(UIWebView *)webView {

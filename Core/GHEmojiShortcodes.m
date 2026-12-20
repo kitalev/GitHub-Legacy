@@ -46,6 +46,12 @@ void GHEmojiShortcodesRefresh(void) {
     if (started) return;
     started = YES;
 
+    NSString *path = GHEmojiTablePath();
+    NSDate *modified = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL][NSFileModificationDate];
+    if (modified != nil && -[modified timeIntervalSinceNow] < 24 * 3600) {
+        return;
+    }
+
     [[GHAPIClient sharedClient] emojisWithCompletion:^(id jsonObject, NSError *error) {
         if (error || ![jsonObject isKindOfClass:[NSDictionary class]]) return;
         NSMutableDictionary *table = [NSMutableDictionary dictionary];

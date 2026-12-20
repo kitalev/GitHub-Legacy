@@ -300,6 +300,8 @@
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    _webView.delegate = nil;
+    [_webView stopLoading];
 }
 
 - (NSString *)pluralForCount:(NSInteger)count ruOne:(NSString *)ruOne ruFew:(NSString *)ruFew ruMany:(NSString *)ruMany

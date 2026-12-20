@@ -160,7 +160,7 @@ static CGFloat GHFlowHeight(NSArray *sizes, CGFloat maxWidth) {
 @property (nonatomic, strong) UIImageView *stateIconView;
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UILabel *timeLabel;
-@property (nonatomic, strong) NSArray *badgeImageViews;
+@property (nonatomic, strong) NSMutableArray *badgeImageViews;
 @end
 
 @implementation GHIssueCell
@@ -175,14 +175,18 @@ static CGFloat GHFlowHeight(NSArray *sizes, CGFloat maxWidth) {
 
 + (NSArray *)badgeSizesForIssue:(NSDictionary *)issue {
     NSMutableArray *sizes = [NSMutableArray array];
+    UIFont *labelFont = [UIFont boldSystemFontOfSize:kBadgePointSize];
     for (NSDictionary *label in GHValidLabels(issue)) {
-        UIImage *image = GHLabelBadgeImage(label);
-        [sizes addObject:[NSValue valueWithCGSize:image.size]];
+        CGSize textSize = [GHSafeString(label, @"name") sizeWithFont:labelFont];
+        [sizes addObject:[NSValue valueWithCGSize:CGSizeMake(textSize.width + 14.0, textSize.height + 6.0)]];
     }
     NSInteger comments = GHCommentCount(issue);
     if (comments > 0) {
-        UIImage *pill = GHCommentPillImage(comments, [UIColor grayColor], [UIColor lightGrayColor]);
-        [sizes addObject:[NSValue valueWithCGSize:pill.size]];
+        UIFont *pillFont = [UIFont systemFontOfSize:kBadgePointSize + 1];
+        NSString *text = [NSString stringWithFormat:@"%ld", (long)comments];
+        CGSize textSize = [text sizeWithFont:pillFont];
+        CGSize pillSize = CGSizeMake(ceil(8 + 13 + 5 + textSize.width + 9), ceil(MAX(textSize.height, 13) + 6));
+        [sizes addObject:[NSValue valueWithCGSize:pillSize]];
     }
     return sizes;
 }
@@ -218,7 +222,7 @@ static CGFloat GHFlowHeight(NSArray *sizes, CGFloat maxWidth) {
         _timeLabel.adjustsFontSizeToFitWidth = YES;
         [self.contentView addSubview:_timeLabel];
 
-        _badgeImageViews = @[];
+        _badgeImageViews = [NSMutableArray array];
     }
     return self;
 }
@@ -245,22 +249,41 @@ static CGFloat GHFlowHeight(NSArray *sizes, CGFloat maxWidth) {
     self.timeLabel.text = GHRelativeDateString(GHSafeString(issue, @"created_at"));
     self.timeLabel.textColor = GHSecondaryTextColor();
 
-    for (UIImageView *badgeView in self.badgeImageViews) [badgeView removeFromSuperview];
-    NSMutableArray *newBadgeViews = [NSMutableArray array];
+    NSUInteger badgeIndex = 0;
     for (NSDictionary *label in GHValidLabels(issue)) {
-        UIImageView *badgeView = [[UIImageView alloc] initWithImage:GHLabelBadgeImage(label)];
-        [self.contentView addSubview:badgeView];
-        [newBadgeViews addObject:badgeView];
+        UIImage *image = GHLabelBadgeImage(label);
+        UIImageView *badgeView;
+        if (badgeIndex < self.badgeImageViews.count) {
+            badgeView = self.badgeImageViews[badgeIndex];
+            badgeView.image = image;
+            badgeView.hidden = NO;
+        } else {
+            badgeView = [[UIImageView alloc] initWithImage:image];
+            [self.contentView addSubview:badgeView];
+            [self.badgeImageViews addObject:badgeView];
+        }
+        badgeIndex++;
     }
     NSInteger comments = GHCommentCount(issue);
     if (comments > 0) {
         BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
         UIColor *pillBackground = dark ? [UIColor colorWithWhite:1.0 alpha:0.10] : [UIColor colorWithWhite:0.0 alpha:0.06];
-        UIImageView *pillView = [[UIImageView alloc] initWithImage:GHCommentPillImage(comments, GHSecondaryTextColor(), pillBackground)];
-        [self.contentView addSubview:pillView];
-        [newBadgeViews addObject:pillView];
+        UIImage *pillImage = GHCommentPillImage(comments, GHSecondaryTextColor(), pillBackground);
+        UIImageView *pillView;
+        if (badgeIndex < self.badgeImageViews.count) {
+            pillView = self.badgeImageViews[badgeIndex];
+            pillView.image = pillImage;
+            pillView.hidden = NO;
+        } else {
+            pillView = [[UIImageView alloc] initWithImage:pillImage];
+            [self.contentView addSubview:pillView];
+            [self.badgeImageViews addObject:pillView];
+        }
+        badgeIndex++;
     }
-    self.badgeImageViews = newBadgeViews;
+    for (NSUInteger i = badgeIndex; i < self.badgeImageViews.count; i++) {
+        ((UIImageView *)self.badgeImageViews[i]).hidden = YES;
+    }
 
     [self setNeedsLayout];
 }
@@ -282,6 +305,7 @@ static CGFloat GHFlowHeight(NSArray *sizes, CGFloat maxWidth) {
     CGFloat maxWidth = [[self class] badgesWidthForWidth:width];
     CGFloat x = 0, y = 0, rowHeight = 0;
     for (UIImageView *badgeView in self.badgeImageViews) {
+        if (badgeView.hidden) continue;
         CGSize size = badgeView.image.size;
         if (x > 0 && x + size.width > maxWidth) {
             x = 0;

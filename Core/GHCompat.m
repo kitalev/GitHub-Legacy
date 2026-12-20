@@ -1,11 +1,65 @@
 
 #import "GHCompat.h"
+#import "GHAvatarLoader.h"
+#import "GHIconRenderer.h"
 #import "GHLegacyRefreshControl.h"
 #import "GHLegacyRuntime.h"
 #import "GHLocalization.h"
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #import <objc/runtime.h>
+#import <sys/sysctl.h>
+
+static NSCache *gGHTextSizeCache = nil;
+
+unsigned long long GHPhysicalMemoryMB(void) {
+    static unsigned long long memoryMB = 0;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        unsigned long long bytes = 0;
+        int mib[2] = { CTL_HW, HW_PHYSMEM };
+        uint32_t physMem32 = 0;
+        size_t size = sizeof(physMem32);
+        if (sysctl(mib, 2, &physMem32, &size, NULL, 0) == 0 && physMem32 > 0) {
+            bytes = physMem32;
+        }
+#ifdef HW_MEMSIZE
+        if (bytes == 0) {
+            int mib64[2] = { CTL_HW, HW_MEMSIZE };
+            uint64_t mem64 = 0;
+            size = sizeof(mem64);
+            if (sysctl(mib64, 2, &mem64, &size, NULL, 0) == 0 && mem64 > 0) {
+                bytes = mem64;
+            }
+        }
+#endif
+        if (bytes == 0) {
+            NSProcessInfo *processInfo = [NSProcessInfo processInfo];
+            if ([processInfo respondsToSelector:@selector(physicalMemory)]) {
+                bytes = processInfo.physicalMemory;
+            }
+        }
+        memoryMB = bytes / (1024ULL * 1024ULL);
+    });
+    return memoryMB;
+}
+
+BOOL GHIsLowMemoryDevice(void) {
+    static BOOL lowMemory = NO;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        unsigned long long memoryMB = GHPhysicalMemoryMB();
+        lowMemory = (memoryMB > 0 && memoryMB <= 256) || GHLegacyRuntimeIsActive();
+    });
+    return lowMemory;
+}
+
+void GHClearTransientMemoryCaches(void) {
+    [gGHTextSizeCache removeAllObjects];
+    [[NSURLCache sharedURLCache] removeAllCachedResponses];
+    [[GHAvatarLoader sharedLoader] clearMemoryCache];
+    [GHIconRenderer clearCache];
+}
 
 BOOL GHPullToRefreshAvailable(void) {
     static BOOL available;
@@ -105,20 +159,19 @@ NSDate *GHDateFromISO8601String(NSString *isoString) {
 CGSize GHCachedTextSize(NSString *text, UIFont *font, CGSize constraint, NSLineBreakMode lineBreakMode) {
     if (text == nil || font == nil) return CGSizeZero;
 
-    static NSCache *cache = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        cache = [[NSCache alloc] init];
-        cache.countLimit = 1500;
+        gGHTextSizeCache = [[NSCache alloc] init];
+        gGHTextSizeCache.countLimit = GHIsLowMemoryDevice() ? 400 : 1500;
     });
 
     NSString *key = [NSString stringWithFormat:@"%@|%.1f|%.1f|%.1f|%ld|%@",
                      font.fontName, font.pointSize, constraint.width, constraint.height, (long)lineBreakMode, text];
-    NSValue *cached = [cache objectForKey:key];
+    NSValue *cached = [gGHTextSizeCache objectForKey:key];
     if (cached) return [cached CGSizeValue];
 
     CGSize size = [text sizeWithFont:font constrainedToSize:constraint lineBreakMode:lineBreakMode];
-    [cache setObject:[NSValue valueWithCGSize:size] forKey:key];
+    [gGHTextSizeCache setObject:[NSValue valueWithCGSize:size] forKey:key];
     return size;
 }
 
@@ -158,6 +211,7 @@ void GHDecodeImageDataAsync(NSData *data, void (^completion)(UIImage *image)) {
 }
 
 static NSString *GHStringConstant(const char *symbolName) {
+    if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) return nil;
     NSString * const *ref = (NSString * const *)dlsym(RTLD_DEFAULT, symbolName);
     return ref ? *ref : nil;
 }
@@ -180,6 +234,20 @@ CGRect GHKeyboardEndFrame(NSDictionary *userInfo) {
     CGRect bounds = [[userInfo objectForKey:@"UIKeyboardBoundsUserInfoKey"] CGRectValue];
     CGPoint center = [[userInfo objectForKey:@"UIKeyboardCenterEndUserInfoKey"] CGPointValue];
     return CGRectMake(center.x - bounds.size.width / 2, center.y - bounds.size.height / 2, bounds.size.width, bounds.size.height);
+}
+
+// iPhone OS 2 has no system pasteboard. Keep copies inside this process.
+static NSString *GHLocalClipboard;
+
+void GHCopyText(NSString *text) {
+    UIPasteboard *board = [NSClassFromString(@"UIPasteboard") generalPasteboard];
+    if (board) board.string = text;
+    else GHLocalClipboard = [text copy];
+}
+
+NSString *GHPastedText(void) {
+    UIPasteboard *board = [NSClassFromString(@"UIPasteboard") generalPasteboard];
+    return board ? board.string : GHLocalClipboard;
 }
 
 void GHSetWebViewViewportWidth(UIWebView *webView, CGFloat width) {
@@ -547,7 +615,7 @@ UIDocumentInteractionController *GHOpenDownloadedFile(NSString *path, UIViewCont
     UIApplication *application = [UIApplication sharedApplication];
     for (NSString *scheme in @[@"ifile://", @"filza://view"]) {
         NSURL *url = [NSURL URLWithString:[scheme stringByAppendingString:escapedPath ?: path]];
-        if (url && [application canOpenURL:url] && [application openURL:url]) return nil;
+        if (url && (![application respondsToSelector:@selector(canOpenURL:)] || [application canOpenURL:url]) && [application openURL:url]) return nil;
     }
 
     UIDocumentInteractionController *controller = [UIDocumentInteractionController interactionControllerWithURL:[NSURL fileURLWithPath:path]];

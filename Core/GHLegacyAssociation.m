@@ -44,8 +44,10 @@ static void GHAssociationObjectDealloc(id self, SEL _cmd) {
 }
 
 static void GHAssociationSetup(void) {
-    gGHNativeSet = (GHSetAssociatedFunction)dlsym(RTLD_DEFAULT, "objc_setAssociatedObject");
-    gGHNativeGet = (GHGetAssociatedFunction)dlsym(RTLD_DEFAULT, "objc_getAssociatedObject");
+    if (kCFCoreFoundationVersionNumber >= kCFCoreFoundationVersionNumber_iPhoneOS_3_1) {
+        gGHNativeSet = (GHSetAssociatedFunction)dlsym(RTLD_DEFAULT, "objc_setAssociatedObject");
+        gGHNativeGet = (GHGetAssociatedFunction)dlsym(RTLD_DEFAULT, "objc_getAssociatedObject");
+    }
     if (gGHNativeSet != NULL && gGHNativeGet != NULL) return;
     gGHNativeSet = NULL;
     gGHNativeGet = NULL;

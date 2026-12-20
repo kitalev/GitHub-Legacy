@@ -8,4 +8,6 @@
 
 - (void)loadAvatarWithURLString:(NSString *)urlString intoImageView:(UIImageView *)imageView completion:(void (^)(void))completion;
 
+- (void)clearMemoryCache;
+
 @end

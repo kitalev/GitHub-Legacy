@@ -1925,7 +1925,7 @@ static void GHReleaseLoadAvatar(UIImageView *imageView, NSString *urlString) {
     } else if (buttonIndex == firstOther + 1) {
         GHDownloadItem *item = self.downloadItems[itemIndex];
         if (item.downloadURLString.length > 0) {
-            [UIPasteboard generalPasteboard].string = item.downloadURLString;
+            GHCopyText(item.downloadURLString);
             UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Ссылка скопирована")
                                                              message:nil
                                                             delegate:nil

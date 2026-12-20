@@ -258,7 +258,7 @@ static UILabel *GHTokenLoginMakeLabel(UIFont *font, NSTextAlignment alignment) {
 }
 
 - (void)pasteTapped {
-    NSString *pasted = [[UIPasteboard generalPasteboard].string stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSString *pasted = [GHPastedText() stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (pasted.length == 0) {
         [self setStatus:GHL(@"В буфере обмена ничего нет.") isError:YES];
         return;

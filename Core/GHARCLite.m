@@ -9,6 +9,7 @@
 static void * const kGHARCAbsent = (void *)1;
 
 static void *GHARCResolve(void **slot, const char *name) {
+    if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) return NULL;
     void *fn = *slot;
     if (fn == NULL) {
         fn = dlsym(RTLD_DEFAULT, name);

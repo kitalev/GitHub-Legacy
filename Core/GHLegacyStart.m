@@ -20,4 +20,11 @@ __asm__(
     "    b _exit\n"
 );
 
+// OS 2's libgcc_s lacks the unsigned conversion. Each half fits exactly in
+// a double, so only the final addition rounds, even for UINT64_MAX.
+double __floatundidf(unsigned long long value) {
+    unsigned high = (unsigned)(value >> 32);
+    unsigned low = (unsigned)value;
+    return (double)high * 4294967296.0 + (double)low;
+}
 #endif

@@ -45,15 +45,13 @@ static const CGFloat kGHPinnedVerticalInset = 6;
         if (GHUsesLegacyLook()) {
             self.layer.cornerRadius = 9;
             self.layer.masksToBounds = YES;
-            _paperGradient = [CAGradientLayer layer];
-            _ownerGradient = [CAGradientLayer layer];
+            _paperGradient = GHCreateGradientLayer();
+            _ownerGradient = GHCreateGradientLayer();
             [self.layer addSublayer:_paperGradient];
             [self.layer addSublayer:_ownerGradient];
         }
 
         _ownerAvatarView = [[UIImageView alloc] init];
-        _ownerAvatarView.layer.cornerRadius = 11.0;
-        _ownerAvatarView.layer.masksToBounds = YES;
         _ownerAvatarView.userInteractionEnabled = NO;
         [self addSubview:_ownerAvatarView];
 
@@ -112,7 +110,7 @@ static const CGFloat kGHPinnedVerticalInset = 6;
 - (void)applyTheme {
     self.backgroundColor = GHCellBackgroundColor();
     self.layer.borderColor = GHSeparatorColor().CGColor;
-    self.ownerAvatarView.backgroundColor = GHSeparatorColor();
+    self.ownerAvatarView.backgroundColor = [UIColor clearColor];
     self.ownerLabel.textColor = GHSecondaryTextColor();
     self.nameLabel.textColor = GHPrimaryTextColor();
     self.descriptionLabel.textColor = GHSecondaryTextColor();

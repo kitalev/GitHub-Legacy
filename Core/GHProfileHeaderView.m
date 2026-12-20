@@ -107,7 +107,7 @@ typedef NS_ENUM(NSInteger, GHProfileInfoIcon) {
 
         _profileCard = [[UIView alloc] init];
         _profileCard.userInteractionEnabled = NO;
-        _identityPlate = [CAGradientLayer layer];
+        _identityPlate = GHCreateGradientLayer();
         [_profileCard.layer addSublayer:_identityPlate];
         [self addSubview:_profileCard];
 

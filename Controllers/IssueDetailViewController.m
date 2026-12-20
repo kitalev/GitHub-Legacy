@@ -262,6 +262,8 @@
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    _webView.delegate = nil;
+    [_webView stopLoading];
 }
 
 - (void)handlePullToRefresh {

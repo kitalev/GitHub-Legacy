@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 
 @class CAGradientLayer;
+CAGradientLayer *GHCreateGradientLayer(void);
 
 extern NSString * const kGHThemeDidChangeNotification;
 

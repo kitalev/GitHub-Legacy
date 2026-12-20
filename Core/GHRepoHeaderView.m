@@ -74,7 +74,7 @@ static UIColor *GHRepoStarYellow(void) {
         if (GHUsesLegacyLook()) {
             _repoCard = [[UIView alloc] init];
             _repoCard.userInteractionEnabled = NO;
-            _identityPlate = [CAGradientLayer layer];
+            _identityPlate = GHCreateGradientLayer();
             [_repoCard.layer addSublayer:_identityPlate];
             [self addSubview:_repoCard];
         }

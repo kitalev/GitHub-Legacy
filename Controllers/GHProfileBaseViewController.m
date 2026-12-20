@@ -935,7 +935,8 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    if (![self showsProfileContent]) return 0;
+    // Keep an empty section for the signed-out header on iPhone OS 2.
+    if (![self showsProfileContent]) return kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0 ? 1 : 0;
     NSInteger count = [self hasPinnedSection] ? 2 : 1;
     if (self.readmeBody.length > 0) count += 1;
     if ([self hasContributionSections]) count += self.activityItems.count > 0 ? 2 : 1;
@@ -943,6 +944,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    if (![self showsProfileContent]) return 0;
     switch ([self kindOfSection:section]) {
         case GHProfileSectionPinned: return 1;
         case GHProfileSectionReadme: return 1;
@@ -953,6 +955,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 }
 
 - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
+    if (![self showsProfileContent]) return nil;
     switch ([self kindOfSection:section]) {
         case GHProfileSectionPinned:
             return [self pinnedSectionHeaderView];
@@ -974,6 +977,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
+    if (![self showsProfileContent]) return 0;
     switch ([self kindOfSection:section]) {
         case GHProfileSectionPinned:
         case GHProfileSectionReadme:

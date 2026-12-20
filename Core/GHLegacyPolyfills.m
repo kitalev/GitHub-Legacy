@@ -386,7 +386,7 @@ static id GHHTTPResponseInit(NSHTTPURLResponse *self, SEL _cmd, NSURL *url, NSIn
 
 @implementation GHLegacyPolyfills
 
-+ (void)load {
+void GHInstallLegacyPolyfills(void) {
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
 
     Class viewController = [UIViewController class];
@@ -470,6 +470,10 @@ static id GHHTTPResponseInit(NSHTTPURLResponse *self, SEL _cmd, NSURL *url, NSIn
                 (IMP)GHHTTPResponseInit, "@@:@i@@");
 
     [pool drain];
+}
+
++ (void)load {
+    if (kCFCoreFoundationVersionNumber >= kCFCoreFoundationVersionNumber_iPhoneOS_3_0) GHInstallLegacyPolyfills();
 }
 
 @end

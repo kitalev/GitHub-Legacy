@@ -8,6 +8,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import "GHThemeManager.h"
 #import "GHIconRenderer.h"
+#import "GHCompat.h"
 #import "GHLocalization.h"
 #import "GHURLRouter.h"
 #import "GHAuthManager.h"
@@ -45,16 +46,32 @@ static BOOL GHShouldDeferExternalNavigation(void) {
 
 @implementation AppDelegate
 
+- (void)applicationDidFinishLaunching:(UIApplication *)application {
+    [self application:application didFinishLaunchingWithOptions:nil];
+}
+
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
+    if (GHIsLowMemoryDevice()) {
+        NSURLCache *urlCache = [NSURLCache sharedURLCache];
+        [urlCache setMemoryCapacity:512 * 1024];
+        [urlCache setDiskCapacity:4 * 1024 * 1024];
+    }
+
     [GHTwemojiURLProtocol registerIfNeeded];
     [GHLegacySVGURLProtocol registerIfNeeded];
-    GHEmojiShortcodesRefresh();
 
     self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
     [self buildRootInterfaceSelectingSection:0];
     [self.window makeKeyAndVisible];
     [[GHThemeManager sharedManager] applyToWindow:self.window];
-    [self.notificationsViewController refreshUnreadBadge];
+
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakSelf.notificationsViewController refreshUnreadBadge];
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        GHEmojiShortcodesRefresh();
+    });
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                               selector:@selector(languageDidChange)
@@ -63,12 +80,11 @@ static BOOL GHShouldDeferExternalNavigation(void) {
 
     self.pendingRestoreState = [self savedRestoreState];
 
-    NSURL *launchURL = [launchOptions objectForKey:UIApplicationLaunchOptionsURLKey];
+    NSURL *launchURL = [launchOptions objectForKey:@"UIApplicationLaunchOptionsURLKey"];
     if (!launchURL.isFileURL) [self removeReceivedFiles];
     if (launchURL && !launchURL.isFileURL && GHShouldDeferExternalNavigation()) {
         [self routeAppURL:launchURL];
     } else if (launchURL) {
-        __weak typeof(self) weakSelf = self;
         dispatch_async(dispatch_get_main_queue(), ^{
             [weakSelf routeAppURL:launchURL];
         });
@@ -396,6 +412,10 @@ static BOOL GHShouldDeferExternalNavigation(void) {
     self.notificationsTabItem.title = GHL(@"Уведомления");
     [self.sidebarViewController reloadTitles];
     GHRefreshFlatTabBar(self.tabBarController.tabBar);
+}
+
+- (void)applicationDidReceiveMemoryWarning:(UIApplication *)application {
+    GHClearTransientMemoryCaches();
 }
 
 - (void)dealloc {

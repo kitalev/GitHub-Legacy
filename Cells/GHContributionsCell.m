@@ -187,7 +187,7 @@ static NSString *GHContribMonthName(NSInteger month) {
             _calendarPanel.layer.cornerRadius = 6;
             _calendarPanel.layer.borderWidth = 1;
             _calendarPanel.layer.masksToBounds = YES;
-            _calendarGradient = [CAGradientLayer layer];
+            _calendarGradient = GHCreateGradientLayer();
             [_calendarPanel.layer addSublayer:_calendarGradient];
             [self.contentView addSubview:_calendarPanel];
         }

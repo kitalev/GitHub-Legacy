@@ -1,3 +1,4 @@
+#import "GHCompat.h"
 #import "DeviceLoginViewController.h"
 #import <QuartzCore/QuartzCore.h>
 #import "GHThemeManager.h"
@@ -607,7 +608,7 @@ static UILabel *GHDeviceLoginMakeLabel(UIFont *font, NSTextAlignment alignment) 
 - (void)openHereTapped {
     if (self.deviceCode.length == 0 || self.verificationURL == nil) return;
     if (self.navigationController.topViewController != self || !self.isViewVisible) return;
-    if (!self.opensInApp) [UIPasteboard generalPasteboard].string = self.codeLabel.text;
+    if (!self.opensInApp) GHCopyText(self.codeLabel.text);
     WebLoginViewController *webVC = [[WebLoginViewController alloc] init];
     webVC.startURL = self.verificationURL;
     webVC.deviceUserCode = self.codeLabel.text;
@@ -701,7 +702,7 @@ static UILabel *GHDeviceLoginMakeLabel(UIFont *font, NSTextAlignment alignment) 
 
 - (void)codeCopyTapped {
     if (self.deviceCode.length == 0 || self.codeLabel.text.length == 0) return;
-    [UIPasteboard generalPasteboard].string = self.codeLabel.text;
+    GHCopyText(self.codeLabel.text);
     [self.codeCopyButton setTitle:GHL(@"Скопировано") forState:UIControlStateNormal];
 
     __weak typeof(self) weakSelf = self;

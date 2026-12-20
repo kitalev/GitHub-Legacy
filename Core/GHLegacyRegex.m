@@ -23,6 +23,10 @@ static BOOL GHLoadICU(void) {
     static int loaded = 0;
     if (loaded) return loaded == 1;
     void *icu = dlopen("/usr/lib/libicucore.A.dylib", RTLD_LAZY);
+    if (!icu && kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+        loaded = 2;
+        return NO;
+    }
     void *scope = icu ?: RTLD_DEFAULT;
     gh_uregex_open = dlsym(scope, "uregex_open");
     gh_uregex_clone = dlsym(scope, "uregex_clone");

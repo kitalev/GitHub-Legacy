@@ -303,6 +303,8 @@ static void GHSwizzle(Class cls, SEL selector, IMP replacement, IMP *original) {
     }
 }
 
+static void GHNoopBool(id self, SEL _cmd, BOOL value) {}
+static BOOL GHFalseBool(id self, SEL _cmd) { return NO; }
 static void GHNoopFloat(id self, SEL _cmd, CGFloat value) {}
 static CGFloat GHZeroFloat(id self, SEL _cmd) { return 0; }
 static void GHNoopSize(id self, SEL _cmd, CGSize value) {}
@@ -387,6 +389,8 @@ static void GHTransitionWithView(id self, SEL _cmd, UIView *view, NSTimeInterval
     GHAnimate(duration, 0, options, animations, completion);
 }
 
+extern void GHInstallIOS2Methods(void);
+
 void GHLegacyInstallMethodPolyfills(void) {
     GHAddClassMethod([NSOperationQueue class], @selector(mainQueue), (IMP)GHMainQueue, "@@:");
     GHAddMethod([NSOperationQueue class], @selector(addOperationWithBlock:), (IMP)GHAddOperationWithBlock, "v@:@?");
@@ -414,10 +418,24 @@ void GHLegacyInstallMethodPolyfills(void) {
     GHSwizzle(cell, @selector(initWithStyle:reuseIdentifier:), (IMP)GHCellInitWithStyle, &gGHCellInit);
     GHSwizzle(cell, @selector(detailTextLabel), (IMP)GHCellDetailTextLabel, &gGHCellDetailTextLabel);
     GHSwizzle(cell, @selector(layoutSubviews), (IMP)GHCellLayoutSubviews, &gGHCellLayoutSubviews);
+    GHInstallIOS2Methods();
     GHAddMethod([UITableView class], @selector(setBackgroundView:), (IMP)GHNoopObject, "v@:@");
     GHAddMethod([UITableView class], @selector(backgroundView), (IMP)GHNilGetter, "@@:");
 
     Class layer = [CALayer class];
+    if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+        // OS 2 lacks several layer decorations used throughout the UI.
+        GHAddMethod(layer, @selector(setCornerRadius:), (IMP)GHNoopFloat, "v@:f");
+        GHAddMethod(layer, @selector(cornerRadius), (IMP)GHZeroFloat, "f@:");
+        GHAddMethod(layer, @selector(setBorderWidth:), (IMP)GHNoopFloat, "v@:f");
+        GHAddMethod(layer, @selector(borderWidth), (IMP)GHZeroFloat, "f@:");
+        GHAddMethod(layer, @selector(setBorderColor:), (IMP)GHNoopPointer, "v@:^{CGColor=}");
+        GHAddMethod(layer, @selector(borderColor), (IMP)GHNullPointer, "^{CGColor=}@:");
+        GHAddMethod(layer, @selector(setMasksToBounds:), (IMP)GHNoopBool, "v@:c");
+        GHAddMethod(layer, @selector(masksToBounds), (IMP)GHFalseBool, "c@:");
+        GHAddMethod(layer, @selector(setNeedsDisplayOnBoundsChange:), (IMP)GHNoopBool, "v@:c");
+        GHAddMethod(layer, @selector(needsDisplayOnBoundsChange), (IMP)GHFalseBool, "c@:");
+    }
     GHAddMethod(layer, @selector(setShadowColor:), (IMP)GHNoopPointer, "v@:^{CGColor=}");
     GHAddMethod(layer, @selector(shadowColor), (IMP)GHNullPointer, "^{CGColor=}@:");
     GHAddMethod(layer, @selector(setShadowOpacity:), (IMP)GHNoopFloat, "v@:f");

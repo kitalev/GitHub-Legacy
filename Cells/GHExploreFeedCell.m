@@ -44,9 +44,7 @@ static CGFloat GHCardRowGap(void) {
         self.selectionStyle = UITableViewCellSelectionStyleBlue;
 
         self.avatarView = [[UIImageView alloc] init];
-        self.avatarView.layer.cornerRadius = kAvatarSize / 2.0;
-        self.avatarView.layer.masksToBounds = YES;
-        self.avatarView.contentMode = UIViewContentModeCenter;
+        self.avatarView.contentMode = UIViewContentModeScaleAspectFit;
         [self.contentView addSubview:self.avatarView];
 
         self.usernameLabel = [[UILabel alloc] init];

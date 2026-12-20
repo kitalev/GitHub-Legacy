@@ -112,10 +112,10 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
     self.searchBar.placeholder = GHL(@"Название репозитория");
     self.searchBar.delegate = self;
 
-    self.searchBar.scopeButtonTitles = [self localizedScopeButtonTitles];
+    if ([self.searchBar respondsToSelector:@selector(setScopeButtonTitles:)]) self.searchBar.scopeButtonTitles = [self localizedScopeButtonTitles];
     BOOL legacyScopeBar = GHUsesLegacyLook() || ![UISegmentedControl instancesRespondToSelector:@selector(setBackgroundImage:forState:barMetrics:)];
     if (!GHUsesLegacyLook() && ![UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)]) legacyScopeBar = YES;
-    self.searchBar.showsScopeBar = !legacyScopeBar;
+    if ([self.searchBar respondsToSelector:@selector(setShowsScopeBar:)]) self.searchBar.showsScopeBar = !legacyScopeBar;
     [self.searchBar sizeToFit];
     if (legacyScopeBar) {
         CGFloat width = self.view.bounds.size.width;
@@ -184,7 +184,7 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
     [super viewWillAppear:animated];
 
     self.title = GHL(@"Поиск");
-    self.searchBar.scopeButtonTitles = [self localizedScopeButtonTitles];
+    if ([self.searchBar respondsToSelector:@selector(setScopeButtonTitles:)]) self.searchBar.scopeButtonTitles = [self localizedScopeButtonTitles];
     self.legacyScopeBar.titles = [self localizedScopeButtonTitles];
     [self updateSearchPlaceholderForScope:[self selectedScope]];
     [self.tableView reloadData];

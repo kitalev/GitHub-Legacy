@@ -2,10 +2,10 @@
 app=/Applications/GitHubLegacy.app
 modern_info="$app/Info-Modern.plist"
 if [ -f "$modern_info" ] && [ "${1:-configure}" = configure ]; then
-    # The shipment's Info.plist declares only the iOS 3–6 icons.
+    # The shipment's Info.plist declares only the iOS 2–6 icons.
     version=$(sw_vers -productVersion 2>/dev/null) || version=
     if [ -z "$version" ]; then
-        version=$(sed -n '/<key>ProductVersion<\/key>/{n;s/.*<string>\([^<]*\)<\/string>.*/\1/p;}' +            /System/Library/CoreServices/SystemVersion.plist 2>/dev/null)
+        version=$(sed -n '/<key>ProductVersion<\/key>/{n;s/.*<string>\([^<]*\)<\/string>.*/\1/p;}' /System/Library/CoreServices/SystemVersion.plist 2>/dev/null)
     fi
     if [ -z "$version" ]; then
         version=$(dpkg-query -W -f='${Version}' firmware 2>/dev/null) || version=

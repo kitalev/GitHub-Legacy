@@ -30,7 +30,7 @@ static NSString * const kFileBrowserCellID = @"FileBrowserCell";
     NSMutableArray *links = [NSMutableArray array];
     for (NSArray *candidate in candidates) {
         NSURL *url = [NSURL URLWithString:candidate[1]];
-        if (url && [[UIApplication sharedApplication] canOpenURL:url]) [links addObject:@[candidate[0], url]];
+        if (url && [[UIApplication sharedApplication] respondsToSelector:@selector(canOpenURL:)] && [[UIApplication sharedApplication] canOpenURL:url]) [links addObject:@[candidate[0], url]];
     }
     return links;
 }
