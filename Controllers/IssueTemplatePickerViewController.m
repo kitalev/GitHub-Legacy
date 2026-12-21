@@ -130,7 +130,7 @@ static const CGFloat kChoiceSubtitleFontSize = 15;
     self.tableView.backgroundColor = GHBackgroundColor();
     self.tableView.backgroundView = nil;
     self.tableView.separatorColor = GHSeparatorColor();
-    self.tableView.tableHeaderView.backgroundColor = GHBackgroundColor();
+    self.tableView.tableHeaderView.backgroundColor = GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHBackgroundColor();
     self.repoLabel.textColor = GHSecondaryTextColor();
     self.headingLabel.textColor = GHPrimaryTextColor();
     [self.tableView reloadData];

@@ -5,6 +5,8 @@
 #import "GHAvatarLoader.h"
 #import "GHStarredRepoCell.h"
 
+extern BOOL GHLegacyNestedScrollRecentlyEnded(void);
+
 static const CGFloat kGHPinnedCardHeight = 152;
 static const CGFloat kGHPinnedCardPadding = 14;
 static const CGFloat kGHPinnedCardSpacing = 12;
@@ -378,6 +380,7 @@ static void GHPinnedFillVerticalGradient(CGContextRef context, CGRect rect, UICo
 }
 
 - (void)cardTapped:(GHPinnedRepoCardView *)card {
+    if (GHLegacyNestedScrollRecentlyEnded() || self.scrollView.dragging || self.scrollView.decelerating) return;
     if (card.repo && self.onRepoSelected) self.onRepoSelected(card.repo);
 }
 

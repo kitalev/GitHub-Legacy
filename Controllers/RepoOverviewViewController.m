@@ -684,7 +684,9 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         BOOL animationsEnabled = [UIView areAnimationsEnabled];
         [UIView setAnimationsEnabled:NO];
-        if (needsAttachment) {
+        if (preIOS3) {
+            [strongSelf.tableView reloadData];
+        } else if (needsAttachment) {
             [strongSelf.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:0 inSection:kSectionReadme]]
                                          withRowAnimation:UITableViewRowAnimationNone];
         } else {

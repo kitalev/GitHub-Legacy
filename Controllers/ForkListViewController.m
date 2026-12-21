@@ -41,7 +41,7 @@ static NSString *GHForkL(NSString *ru, NSString *en) {
 @property (nonatomic, strong) UILabel *forkedFromLabel;
 @property (nonatomic, strong) UIImageView *starView;
 @property (nonatomic, strong) UILabel *starCountLabel;
-@property (nonatomic, strong) UIView *languageDotView;
+@property (nonatomic, strong) UIImageView *languageDotView;
 @property (nonatomic, strong) UILabel *languageLabel;
 + (CGFloat)heightForRepo:(NSDictionary *)repo width:(CGFloat)width;
 - (void)configureWithRepo:(NSDictionary *)repo parentFullName:(NSString *)parentFullName;
@@ -106,8 +106,7 @@ static NSString *GHForkL(NSString *ru, NSString *en) {
         [self.contentView addSubview:self.starView];
         self.starCountLabel = [self labelWithFont:[UIFont systemFontOfSize:14]];
 
-        self.languageDotView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
-        self.languageDotView.layer.cornerRadius = 5;
+        self.languageDotView = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
         [self.contentView addSubview:self.languageDotView];
         self.languageLabel = [self labelWithFont:[UIFont systemFontOfSize:14]];
     }
@@ -148,7 +147,20 @@ static NSString *GHForkL(NSString *ru, NSString *en) {
 
     self.languageDotView.hidden = language.length == 0;
     self.languageLabel.hidden = language.length == 0;
-    self.languageDotView.backgroundColor = GHColorForLanguage(language);
+    if (language.length > 0) {
+        UIColor *dotColor = GHColorForLanguage(language);
+        NSString *dotKey = [NSString stringWithFormat:@"lang-dot-10-%@", language];
+        self.languageDotView.image = [GHIconRenderer cachedImageForKey:dotKey drawing:^UIImage *{
+            UIGraphicsBeginImageContextWithOptions(CGSizeMake(10, 10), NO, 0.0);
+            [dotColor setFill];
+            [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 10, 10)] fill];
+            UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+            UIGraphicsEndImageContext();
+            return image;
+        }];
+    } else {
+        self.languageDotView.image = nil;
+    }
     self.languageLabel.text = language ?: @"";
     self.languageLabel.textColor = secondary;
 
@@ -446,7 +458,7 @@ static const NSInteger kSortActionSheetTag = 2;
     self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
 
-    self.headerView.backgroundColor = GHCellBackgroundColor();
+    self.headerView.backgroundColor = GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHCellBackgroundColor();
 
     GHStyleSegmentedControl(self.filterSegment);
 

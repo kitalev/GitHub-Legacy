@@ -221,9 +221,26 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
     NSString *socialQuery = [NSString stringWithFormat:@"{u:user(login:\"%@\"){socialAccounts(first:10){nodes{provider displayName url}}}}", escaped];
 
     __weak typeof(self) weakSelf = self;
+    __block BOOL retriedStatus = NO;
+    __block BOOL retriedSocial = NO;
+    __block void (^fetchExtra)(BOOL);
     void (^handle)(id, NSError *, BOOL) = ^(id jsonObject, NSError *error, BOOL status) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf || error || ![login isEqualToString:[strongSelf profileLogin]]) return;
+        if (!strongSelf || ![login isEqualToString:[strongSelf profileLogin]]) return;
+        if (error) {
+            BOOL shouldRetry = status ? !retriedStatus : !retriedSocial;
+            if (shouldRetry) {
+                if (status) retriedStatus = YES; else retriedSocial = YES;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    __strong typeof(weakSelf) retrySelf = weakSelf;
+                    if (!retrySelf || ![login isEqualToString:[retrySelf profileLogin]]) return;
+                    fetchExtra(status);
+                });
+            } else if ([strongSelf.extrasLogin isEqualToString:login]) {
+                strongSelf.extrasLogin = nil;
+            }
+            return;
+        }
         NSDictionary *root = [jsonObject isKindOfClass:[NSDictionary class]] ? jsonObject : nil;
         NSDictionary *data = [root[@"data"] isKindOfClass:[NSDictionary class]] ? root[@"data"] : root;
         NSDictionary *user = [data[@"u"] isKindOfClass:[NSDictionary class]] ? data[@"u"] : nil;
@@ -236,12 +253,13 @@ typedef NS_ENUM(NSInteger, GHProfileMenuRow) {
         }
         [strongSelf refreshHeader];
     };
-    [[GHAPIClient sharedClient] graphQLQuery:statusQuery completion:^(id jsonObject, NSError *error) {
-        handle(jsonObject, error, YES);
-    }];
-    [[GHAPIClient sharedClient] graphQLQuery:socialQuery completion:^(id jsonObject, NSError *error) {
-        handle(jsonObject, error, NO);
-    }];
+    fetchExtra = ^(BOOL status) {
+        [[GHAPIClient sharedClient] graphQLQuery:(status ? statusQuery : socialQuery) completion:^(id jsonObject, NSError *error) {
+            handle(jsonObject, error, status);
+        }];
+    };
+    fetchExtra(YES);
+    fetchExtra(NO);
 }
 
 - (void)fetchContributionsForLogin:(NSString *)login {
@@ -683,6 +701,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 }
 
 - (void)refreshProfile {
+    self.extrasLogin = nil;
     [self clearProfileReadme];
     [self.tableView reloadData];
     [self reload];
@@ -824,8 +843,12 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
         self.readmePreviewHeight = height;
         BOOL animationsEnabled = [UIView areAnimationsEnabled];
         [UIView setAnimationsEnabled:NO];
-        [self.tableView beginUpdates];
-        [self.tableView endUpdates];
+        if (preIOS3) {
+            [self.tableView reloadData];
+        } else {
+            [self.tableView beginUpdates];
+            [self.tableView endUpdates];
+        }
         [UIView setAnimationsEnabled:animationsEnabled];
         if ([cell isKindOfClass:[UITableViewCell class]]) {
             preview.frame = preIOS3 ? CGRectInset(cell.contentView.bounds, 2.0, 6.0) : cell.contentView.bounds;

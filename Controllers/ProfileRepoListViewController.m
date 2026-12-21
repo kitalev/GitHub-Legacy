@@ -55,7 +55,7 @@ static UIImage *GHProfileLockIcon(UIColor *color, CGFloat size) {
 @property (nonatomic, strong) UILabel *starCountLabel;
 @property (nonatomic, strong) UIImageView *forkView;
 @property (nonatomic, strong) UILabel *forkCountLabel;
-@property (nonatomic, strong) UIView *languageDotView;
+@property (nonatomic, strong) UIImageView *languageDotView;
 @property (nonatomic, strong) UILabel *languageLabel;
 @property (nonatomic, assign) BOOL isPrivate;
 + (CGFloat)heightForRepo:(NSDictionary *)repo width:(CGFloat)width;
@@ -124,8 +124,7 @@ static UIImage *GHProfileLockIcon(UIColor *color, CGFloat size) {
         self.forkCountLabel.backgroundColor = [UIColor clearColor];
         [self.contentView addSubview:self.forkCountLabel];
 
-        self.languageDotView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
-        self.languageDotView.layer.cornerRadius = 5;
+        self.languageDotView = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
         [self.contentView addSubview:self.languageDotView];
 
         self.languageLabel = [[UILabel alloc] init];
@@ -181,7 +180,20 @@ static UIImage *GHProfileLockIcon(UIColor *color, CGFloat size) {
     self.languageLabel.hidden = language.length == 0;
     self.languageLabel.text = language ?: @"";
     self.languageLabel.textColor = secondary;
-    self.languageDotView.backgroundColor = GHColorForLanguage(language);
+    if (language.length > 0) {
+        UIColor *dotColor = GHColorForLanguage(language);
+        NSString *dotKey = [NSString stringWithFormat:@"lang-dot-10-%@", language];
+        self.languageDotView.image = [GHIconRenderer cachedImageForKey:dotKey drawing:^UIImage *{
+            UIGraphicsBeginImageContextWithOptions(CGSizeMake(10, 10), NO, 0.0);
+            [dotColor setFill];
+            [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 10, 10)] fill];
+            UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+            UIGraphicsEndImageContext();
+            return image;
+        }];
+    } else {
+        self.languageDotView.image = nil;
+    }
 
     [self setNeedsLayout];
 }

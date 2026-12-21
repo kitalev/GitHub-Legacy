@@ -540,19 +540,22 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     step(@"5-hr");
 
     BOOL hasRepoContext = repoOwner.length > 0 && repoName.length > 0;
+    NSString *tagAlternative = @"(<[^>]+>)";
     NSString *urlAlternative = @"(?<![(\"'])(https?://[^\\s<>()\"']+)";
 
-    NSString *shaAlternative = @"(?<![\\w/@\"'-])([0-9a-fA-F]{7,40})(?![\\w-])";
+    NSString *shaAlternative = @"(?<![\\w/@\"'#=-])([0-9a-fA-F]{7,40})(?![\\w-])";
     NSString *combinedPattern = hasRepoContext
-        ? [NSString stringWithFormat:@"%@|%@", urlAlternative, shaAlternative]
-        : urlAlternative;
+        ? [NSString stringWithFormat:@"%@|%@|%@", tagAlternative, urlAlternative, shaAlternative]
+        : [NSString stringWithFormat:@"%@|%@", tagAlternative, urlAlternative];
 
     text = [self replaceMatchesInString:text
         pattern:combinedPattern
         options:0
         transform:^NSString *(NSArray *groups) {
-            NSString *url = groups[0];
-            NSString *bareSHA = hasRepoContext ? groups[1] : @"";
+            NSString *htmlTag = groups[0];
+            if (htmlTag.length > 0) return htmlTag;
+            NSString *url = groups.count > 1 ? groups[1] : @"";
+            NSString *bareSHA = (hasRepoContext && groups.count > 2) ? groups[2] : @"";
 
             if (url.length > 0) {
 

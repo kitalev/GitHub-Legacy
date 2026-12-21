@@ -274,7 +274,16 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
 
     const CGFloat margin = 8;
     const CGFloat preferredCellSize = 60;
-    NSUInteger count = self.card.subviews.count;
+    UIView *backdrop = nil;
+    NSMutableArray *tiles = [NSMutableArray array];
+    for (UIView *subview in self.card.subviews) {
+        if (subview.tag == 175405) {
+            backdrop = subview;
+        } else {
+            [tiles addObject:subview];
+        }
+    }
+    NSUInteger count = tiles.count;
     NSUInteger columns = MIN(count, CGRectGetHeight(viewport) < 220 ? 4 : 3);
     if (columns == 0) return;
     NSUInteger rows = (count + columns - 1) / columns;
@@ -283,7 +292,12 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
     if (cellSize <= 0) return;
     CGSize size = CGSizeMake(columns * cellSize + 2 * margin, rows * cellSize + 2 * margin);
     self.card.bounds = (CGRect){CGPointZero, size};
-    [self.card.subviews enumerateObjectsUsingBlock:^(UIView *tile, NSUInteger index, BOOL *stop) {
+    if (backdrop) {
+        backdrop.frame = self.card.bounds;
+        [self.card sendSubviewToBack:backdrop];
+        [backdrop setNeedsDisplay];
+    }
+    [tiles enumerateObjectsUsingBlock:^(UIView *tile, NSUInteger index, BOOL *stop) {
         tile.frame = CGRectMake(margin + index % columns * cellSize, margin + index / columns * cellSize, cellSize, cellSize);
     }];
 
@@ -967,7 +981,6 @@ static const CGFloat kReactionsRowHeight = 46.0;
     card.layer.shadowRadius = 10;
     card.layer.shadowOffset = CGSizeMake(0, 3);
     card.alpha = 0;
-    card.transform = CGAffineTransformMakeScale(0.85, 0.85);
     dimmer.card = card;
     [dimmer addSubview:card];
     BOOL useTwemoji = GHUsesTwemojiReactions();
@@ -1007,6 +1020,7 @@ static const CGFloat kReactionsRowHeight = 46.0;
     }
     [dimmer setNeedsLayout];
     [dimmer layoutIfNeeded];
+    card.transform = CGAffineTransformMakeScale(0.85, 0.85);
 
     [UIView animateWithDuration:0.18 animations:^{
         dimmer.alpha = 1;

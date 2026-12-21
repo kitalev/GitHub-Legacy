@@ -122,7 +122,7 @@ static NSString * const kPullRequestCellID = @"PullRequestCell";
     self.tableView.separatorColor = GHSeparatorColor();
     self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
-    self.headerView.backgroundColor = GHBackgroundColor();
+    self.headerView.backgroundColor = GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHBackgroundColor();
     [self updateFilterChipAppearance];
 
     self.searchBar.barStyle = dark ? UIBarStyleBlack : UIBarStyleDefault;

@@ -114,6 +114,7 @@ static void GHLayoutCell(UITableViewCell *cell, SEL selector) {
         }
     }
     CGFloat indent = cell.indentationLevel * cell.indentationWidth;
+    if (indent > 0 && cell.contentView.frame.origin.x >= indent) indent = 0;
     BOOL grouped = cell.contentView.frame.origin.x > 0;
     CGFloat leftPad = grouped ? 10 : 14;
     CGFloat rightPad = grouped ? 10 : 12;
@@ -244,6 +245,11 @@ typedef struct {
 } GHNestedScrollState;
 
 static GHNestedScrollState gGHNestedScroll;
+static CFAbsoluteTime gGHNestedScrollLastEndTime = 0;
+
+BOOL GHLegacyNestedScrollRecentlyEnded(void) {
+    return (CFAbsoluteTimeGetCurrent() - gGHNestedScrollLastEndTime) < 0.35;
+}
 
 static void GHResetNestedScroll(void) {
     if (gGHNestedScroll.disabledScrolls) {
@@ -253,6 +259,19 @@ static void GHResetNestedScroll(void) {
     [gGHNestedScroll.outer release];
     [gGHNestedScroll.control release];
     memset(&gGHNestedScroll, 0, sizeof(gGHNestedScroll));
+}
+
+static UIControl *GHFindControlAtPoint(UIView *root, CGPoint windowPoint, UIWindow *window) {
+    if (!root || root.hidden || root.alpha <= 0.01f || !root.userInteractionEnabled) return nil;
+    CGPoint localPoint = [window convertPoint:windowPoint toView:root];
+    if (!CGRectContainsPoint(root.bounds, localPoint)) return nil;
+    NSArray *subviews = root.subviews;
+    for (NSInteger i = (NSInteger)subviews.count - 1; i >= 0; i--) {
+        UIControl *found = GHFindControlAtPoint([subviews objectAtIndex:(NSUInteger)i], windowPoint, window);
+        if (found) return found;
+    }
+    if ([root isKindOfClass:[UIControl class]]) return (UIControl *)root;
+    return nil;
 }
 
 static UIScrollView *GHFindHorizontalScrollViewAtPoint(UIView *root, CGPoint windowPoint, UIWindow *window) {
@@ -324,8 +343,8 @@ static void GHSendEvent(UIWindow *window, SEL selector, UIEvent *event) {
                         break;
                     }
                 }
-                if (!control && touch.view && [touch.view isKindOfClass:[UIControl class]]) {
-                    control = (UIControl *)touch.view;
+                if (!control) {
+                    control = GHFindControlAtPoint(inner, pt, window);
                 }
             }
         }
@@ -407,6 +426,7 @@ static void GHSendEvent(UIWindow *window, SEL selector, UIEvent *event) {
 
     if (phase == UITouchPhaseEnded || phase == UITouchPhaseCancelled) {
         if (gGHNestedScroll.state == 2) {
+            gGHNestedScrollLastEndTime = CFAbsoluteTimeGetCurrent();
             // Finish touch tracking while scrollEnabled is still NO so outer doesn't scroll and taps don't fire.
             ((void (*)(id, SEL, UIEvent *))originalSendEvent)(window, selector, event);
             UIScrollView *targetInner = [gGHNestedScroll.inner retain];
