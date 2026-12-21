@@ -412,8 +412,8 @@ static const NSInteger kCodeChunkSize = 300;
     NSMutableString *body = [NSMutableString string];
     [body appendFormat:
         @"<div class=\"code-block\">"
-         "<div class=\"code-gutter\">%@</div>"
-         "<div class=\"code-area\"><table class=\"code-table\"><tbody>%@</tbody></table></div>"
+         "<div class=\"code-gutter\" id=\"code-gutter\">%@</div>"
+         "<div class=\"code-area\" id=\"code-area\"><table class=\"code-table\"><tbody>%@</tbody></table></div>"
          "</div>",
         gutterHTML, codeHTML];
 
@@ -453,10 +453,9 @@ static const NSInteger kCodeChunkSize = 300;
 
     return [NSString stringWithFormat:
         @"(function(){"
-         "var g=document.querySelector('.code-gutter');"
-         "var c=document.querySelector('.code-area');"
-         "if(g)g.insertAdjacentHTML('beforeend','%@');"
-         "if(c)c.insertAdjacentHTML('beforeend','%@');"
+         "var g=document.getElementById('code-gutter'),c=document.getElementById('code-area'),d;"
+         "if(g){d=document.createElement('div');d.innerHTML='%@';while(d.firstChild)g.appendChild(d.firstChild);}"
+         "if(c){d=document.createElement('div');d.innerHTML='%@';while(d.firstChild)c.appendChild(d.firstChild);}"
          "})();",
         gutterJS, codeJS];
 }

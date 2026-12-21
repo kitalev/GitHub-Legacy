@@ -60,6 +60,7 @@ static const NSInteger kExploreSectionFeed = 1;
 @property (nonatomic, assign) BOOL observingBadge;
 @property (nonatomic, assign) BOOL stableReleasesOnly;
 @property (nonatomic, assign) BOOL loadAttempted;
+@property (nonatomic, assign) BOOL feedTimeoutRetried;
 @property (nonatomic, strong) NSMutableArray *releaseRequestQueue;
 @property (nonatomic, strong) NSMutableArray *inFlightPushDates;
 @property (nonatomic, strong) NSMutableArray *releaseRequestResults;
@@ -272,6 +273,11 @@ static const NSUInteger kFeedPageSize = 10;
 }
 
 - (void)reload {
+    self.feedTimeoutRetried = NO;
+    [self performReload];
+}
+
+- (void)performReload {
     [self updateSignInHeader];
 
     [self loadTrendingReposIfNeeded];
@@ -295,6 +301,13 @@ static const NSUInteger kFeedPageSize = 10;
         if (!strongSelf || strongSelf.feedLoadGeneration != generation) return;
 
         if (error) {
+            if (error.code == NSURLErrorTimedOut && !strongSelf.feedTimeoutRetried) {
+                strongSelf.feedTimeoutRetried = YES;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    if (strongSelf.feedLoadGeneration == generation) [strongSelf performReload];
+                });
+                return;
+            }
             [strongSelf.spinner stopAnimating];
             if (GHPullToRefreshAvailable()) { [strongSelf.refreshControl endRefreshing]; } else { [strongSelf.gh_legacyRefreshControl endRefreshing]; }
             strongSelf.loadAttempted = YES;

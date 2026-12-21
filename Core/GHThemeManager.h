@@ -2,6 +2,7 @@
 
 @class CAGradientLayer;
 CAGradientLayer *GHCreateGradientLayer(void);
+NSString *GHVerticalGradientDataURI(UIColor *top, UIColor *bottom, CGFloat height);
 
 extern NSString * const kGHThemeDidChangeNotification;
 

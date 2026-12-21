@@ -812,7 +812,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self || preview != self.readmePreview || ![self showsProfileContent]) return;
         [GHLegacySVGURLProtocol updateBitmapOverlaysInWebView:preview];
-        CGFloat height = [[preview stringByEvaluatingJavaScriptFromString:@"(function(){var r=document.getElementById('readme-root');if(!r)return 0;var a=null,as=r.getElementsByTagName('a');for(var i=as.length-1;i>=0;i--){if((' '+(as[i].className||'')+' ').indexOf(' show-more ')>=0){a=as[i];break;}}var b=document.body?document.body.scrollHeight:0;return Math.max(b,r.scrollHeight+28,r.offsetHeight+28,a?a.offsetTop+a.offsetHeight+24:0);})()"] floatValue];
+        CGFloat height = [[preview stringByEvaluatingJavaScriptFromString:@"(function(){var r=document.getElementById('readme-root');if(!r)return 0;var a=null,as=r.getElementsByTagName('a');for(var i=as.length-1;i>=0;i--){if((' '+(as[i].className||'')+' ').indexOf(' show-more ')>=0){a=as[i];break;}}return Math.max(r.scrollHeight,r.offsetHeight,a?a.offsetTop+a.offsetHeight:0)+28;})()"] floatValue];
         height = ceil(height);
         if (height <= 0) return;
         BOOL preIOS3 = kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0;

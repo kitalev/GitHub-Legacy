@@ -11,11 +11,27 @@ static const CGFloat kGHPinnedCardSpacing = 12;
 static const CGFloat kGHPinnedInset = 16;
 static const CGFloat kGHPinnedVerticalInset = 6;
 
+static void GHPinnedExtractRGBA(UIColor *color, CGFloat *out) {
+    const CGFloat *source = CGColorGetComponents(color.CGColor);
+    size_t count = CGColorGetNumberOfComponents(color.CGColor);
+    if (count >= 4) {
+        out[0] = source[0];
+        out[1] = source[1];
+        out[2] = source[2];
+        out[3] = source[3];
+    } else {
+        out[0] = out[1] = out[2] = source[0];
+        out[3] = count > 1 ? source[1] : 1.0;
+    }
+}
+
 static void GHPinnedFillVerticalGradient(CGContextRef context, CGRect rect, UIColor *top, UIColor *bottom) {
     if (!top || !bottom) return;
+    CGFloat components[8];
+    GHPinnedExtractRGBA(top, components);
+    GHPinnedExtractRGBA(bottom, components + 4);
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    NSArray *colors = @[(__bridge id)top.CGColor, (__bridge id)bottom.CGColor];
-    CGGradientRef gradient = CGGradientCreateWithColors(space, (__bridge CFArrayRef)colors, NULL);
+    CGGradientRef gradient = CGGradientCreateWithColorComponents(space, components, NULL, 2);
     CGColorSpaceRelease(space);
     if (!gradient) return;
     CGContextDrawLinearGradient(context, gradient, CGPointMake(0, CGRectGetMinY(rect)), CGPointMake(0, CGRectGetMaxY(rect)), 0);

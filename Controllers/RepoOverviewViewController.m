@@ -264,8 +264,28 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
 
-    if (self.readmeWebViewUnloadedForBackground) {
+    if (self.readmeWebViewUnloadedForBackground ||
+        (self.readmeHTMLReady && self.readmeInlineBodyHTML.length > 0 && !self.readmeWebView)) {
         [self reloadReadmeWebViewAfterBackgroundUnload];
+    }
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0 &&
+        self.readmeWebView && self.readmeHTMLReady) {
+        self.readmeWebViewUnloadedForBackground = YES;
+        GHDisposeWebView(self.readmeWebView);
+        self.readmeWebView = nil;
+    }
+}
+
+- (void)didReceiveMemoryWarning {
+    [super didReceiveMemoryWarning];
+    if (!self.view.window && self.readmeWebView && self.readmeHTMLReady) {
+        self.readmeWebViewUnloadedForBackground = YES;
+        GHDisposeWebView(self.readmeWebView);
+        self.readmeWebView = nil;
     }
 }
 
@@ -553,10 +573,13 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     }
 
     UITableViewCell *cell = [self visibleReadmeCell];
-    CGFloat width = cell ? floor(cell.contentView.bounds.size.width) : 0;
-    if (width <= 0) width = floor(self.tableView.bounds.size.width - 20.0);
+    BOOL preIOS3 = kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0;
+    CGFloat xInset = preIOS3 ? 2.0 : 0.0;
+    CGFloat yInset = preIOS3 ? 6.0 : 0.0;
+    CGFloat width = cell ? floor(cell.contentView.bounds.size.width - xInset * 2.0) : 0;
+    if (width <= 0) width = floor(self.tableView.bounds.size.width - 20.0 - xInset * 2.0);
     if (width <= 0) width = 300;
-    self.readmeWebView = [[UIWebView alloc] initWithFrame:CGRectMake(0, 0, width, 1)];
+    self.readmeWebView = [[UIWebView alloc] initWithFrame:CGRectMake(xInset, yInset, width, 1)];
     self.readmeWebView.delegate = self;
     self.readmeWebView.opaque = NO;
     self.readmeWebView.clipsToBounds = YES;
@@ -584,9 +607,18 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 
 - (void)layoutInlineReadmeInCell:(UITableViewCell *)cell {
     if (!self.readmeWebView || !cell) return;
-    CGFloat width = floor(cell.contentView.bounds.size.width);
+    BOOL preIOS3 = kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0;
+    CGFloat xInset = preIOS3 ? 2.0 : 0.0;
+    CGFloat yInset = preIOS3 ? 6.0 : 0.0;
+    CGFloat width = floor(cell.contentView.bounds.size.width - xInset * 2.0);
     CGRect frame = self.readmeWebView.frame;
-    if (width <= 0 || width == frame.size.width) return;
+    if (width <= 0) return;
+    if (frame.origin.x != xInset || frame.origin.y != yInset) {
+        frame.origin.x = xInset;
+        frame.origin.y = yInset;
+        self.readmeWebView.frame = frame;
+    }
+    if (width == frame.size.width) return;
     frame.size.width = width;
     self.readmeWebView.frame = frame;
     if (self.readmeViewportWidth > 0) {
@@ -627,11 +659,14 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 
 - (void)recomputeReadmeWebViewHeight {
     NSString *heightString = [self.readmeWebView stringByEvaluatingJavaScriptFromString:@"document.body.scrollHeight"];
-    CGFloat height = [heightString floatValue];
-    if (height <= 0) height = 44;
+    CGFloat contentHeight = [heightString floatValue];
+    if (contentHeight <= 0) contentHeight = 44;
 
     static const CGFloat kMaxInlineReadmeHeight = 2600.0;
-    if (height > kMaxInlineReadmeHeight) height = kMaxInlineReadmeHeight;
+    if (contentHeight > kMaxInlineReadmeHeight) contentHeight = kMaxInlineReadmeHeight;
+
+    BOOL preIOS3 = kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0;
+    CGFloat height = contentHeight + (preIOS3 ? 12.0 : 0.0);
 
     if (self.readmeHTMLReady && fabs(height - self.readmeWebViewHeight) < 1) return;
     BOOL needsAttachment = !self.readmeWebView.superview;
@@ -639,7 +674,9 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     self.readmeHTMLReady = YES;
 
     CGRect frame = self.readmeWebView.frame;
-    frame.size.height = height;
+    frame.origin.x = preIOS3 ? 2.0 : 0.0;
+    frame.origin.y = preIOS3 ? 6.0 : 0.0;
+    frame.size.height = contentHeight;
     self.readmeWebView.frame = frame;
 
     __weak typeof(self) weakSelf = self;
@@ -1116,9 +1153,10 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     BOOL expandedNow = self.sectionsExpanded;
     dispatch_async(dispatch_get_main_queue(), ^{
         UITableViewCell *moreCell = [self.tableView cellForRowAtIndexPath:moreIndexPath];
+        UIView *chevronView = [moreCell.accessoryView viewWithTag:101] ?: moreCell.accessoryView;
         CGAffineTransform targetTransform = expandedNow ? CGAffineTransformMakeRotation((CGFloat)M_PI_2) : CGAffineTransformIdentity;
         [UIView animateWithDuration:0.25 animations:^{
-            moreCell.accessoryView.transform = targetTransform;
+            chevronView.transform = targetTransform;
         }];
     });
 }
@@ -1184,6 +1222,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     UIView *chevronContainer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, chevronSide, chevronSide)];
     chevronContainer.backgroundColor = [UIColor clearColor];
     UIImageView *chevronImageView = [[UIImageView alloc] initWithImage:chevronImage];
+    chevronImageView.tag = 101;
     chevronImageView.center = CGPointMake(chevronSide / 2.0, chevronSide / 2.0);
     [chevronContainer addSubview:chevronImageView];
     return chevronContainer;
@@ -1271,8 +1310,9 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 
         if (self.readmeWebView.superview != cell.contentView) {
             [self.readmeWebView removeFromSuperview];
+            BOOL preIOS3 = kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0;
             CGRect frame = self.readmeWebView.frame;
-            frame.origin = CGPointZero;
+            frame.origin = preIOS3 ? CGPointMake(2.0, 6.0) : CGPointZero;
             self.readmeWebView.frame = frame;
             [cell.contentView addSubview:self.readmeWebView];
         }
@@ -1360,9 +1400,8 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
             UIView *chevron = [self moreChevronAccessory];
             cell.accessoryView = chevron;
             BOOL expandedNow = self.sectionsExpanded;
-            dispatch_async(dispatch_get_main_queue(), ^{
-                chevron.transform = expandedNow ? CGAffineTransformMakeRotation((CGFloat)M_PI_2) : CGAffineTransformIdentity;
-            });
+            UIView *chevronView = [chevron viewWithTag:101] ?: chevron;
+            chevronView.transform = expandedNow ? CGAffineTransformMakeRotation((CGFloat)M_PI_2) : CGAffineTransformIdentity;
             break;
         }
         case GHRepoRowKindForks: {

@@ -1500,6 +1500,32 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     initialThemeJS = [imageScript stringByAppendingString:initialThemeJS];
     NSString *js = [[[initialThemeJS stringByAppendingString:imageFallbackJS] stringByAppendingString:[self legacyOverflowScrollScript]] stringByAppendingString:[self legacyEmojiScript]];
 
+    NSString *legacyCSS = [self legacyChromeCSS];
+    if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+        UIColor *fadeTop = isDark ? [UIColor colorWithRed:18/255.0 green:18/255.0 blue:18/255.0 alpha:0.0]
+                                  : [UIColor colorWithRed:1.0 green:1.0 blue:1.0 alpha:0.0];
+        UIColor *fadeBottom = isDark ? [UIColor colorWithRed:18/255.0 green:18/255.0 blue:18/255.0 alpha:1.0]
+                                     : [UIColor colorWithRed:1.0 green:1.0 blue:1.0 alpha:1.0];
+        NSString *fadeURI = GHVerticalGradientDataURI(fadeTop, fadeBottom, 72.0);
+        if (fadeURI.length > 0) {
+            legacyCSS = [legacyCSS stringByAppendingFormat:
+                @".readme-clip:after,.readme-clip::after{background:url('%@') left bottom repeat-x;}",
+                fadeURI];
+        }
+        if (GHUsesLegacyLook()) {
+            UIColor *btnTop = isDark ? [UIColor colorWithRed:0x48/255.0 green:0x4f/255.0 blue:0x5c/255.0 alpha:1.0]
+                                     : [UIColor colorWithRed:1.0 green:1.0 blue:1.0 alpha:1.0];
+            UIColor *btnBottom = isDark ? [UIColor colorWithRed:0x29/255.0 green:0x2e/255.0 blue:0x38/255.0 alpha:1.0]
+                                        : [UIColor colorWithRed:0xcf/255.0 green:0xd8/255.0 blue:0xe5/255.0 alpha:1.0];
+            NSString *btnURI = GHVerticalGradientDataURI(btnTop, btnBottom, 36.0);
+            if (btnURI.length > 0) {
+                legacyCSS = [legacyCSS stringByAppendingFormat:
+                    @".show-more{background:%@ url('%@') left top repeat-x;}",
+                    isDark ? @"#292e38" : @"#cfd8e5", btnURI];
+            }
+        }
+    }
+
     return [NSString stringWithFormat:
         @"<!DOCTYPE html><html class=\"%@\"><head>"
         "<meta name=\"viewport\" content=\"width=%@, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\"/>"
@@ -1508,7 +1534,7 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
         "<style id=\"gh-legacy-style\">%@</style>"
         "<script>%@</script>"
         "</head><body><div id=\"readme-root\">%@</div></body></html>",
-        GHUsesLegacyLook() ? @"gh-legacy" : @"", viewportWidth, css, isDark ? @"all" : @"print", darkCss, [self legacyChromeCSS], js, bodyHTML ?: @""];
+        GHUsesLegacyLook() ? @"gh-legacy" : @"", viewportWidth, css, isDark ? @"all" : @"print", darkCss, legacyCSS, js, bodyHTML ?: @""];
 }
 
 // iOS 3-6: state pills, labels and buttons get the lit top half and rim of native controls.

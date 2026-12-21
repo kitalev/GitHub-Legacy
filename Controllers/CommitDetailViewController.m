@@ -1198,7 +1198,7 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
         ".file-name{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:96px;}"
         ".file-basename{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}"
         ".file-status{display:block;font-family:-apple-system,Helvetica;font-weight:normal;font-size:12px;line-height:16px;color:#666;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}"
-        ".st-dot{display:inline-block;width:7px;height:7px;-webkit-border-radius:4px;border-radius:4px;margin-right:5px;vertical-align:middle;background:#bf8700;}"
+        ".st-dot{display:inline-block;width:8px;height:8px;-webkit-border-radius:4px;border-radius:4px;margin-right:5px;vertical-align:middle;background:#bf8700;}"
         ".st-dot.st-add{background:#1a7f37;}"
         ".st-dot.st-del{background:#cf222e;}"
         ".file-stats{position:absolute;right:12px;top:0;line-height:42px;font-weight:normal;font-size:13px;white-space:nowrap;}"
@@ -1283,8 +1283,8 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
             @"body{background:#cfd4de;background-image:-webkit-gradient(linear,left top,right top,color-stop(.25,#c3cbd5),color-stop(.25,#cfd4de));background-size:4px 100%;color:#232d3b;}"
             ".tabs{-webkit-box-sizing:border-box;border-spacing:0;padding:8px 8px 0;border:0;}"
             ".tab{background:-webkit-gradient(linear,left top,left bottom,from(#fdfefe),to(#b9c5d6));border:1px solid #8795aa;padding:8px 2px;color:#354a68;text-shadow:0 1px #fff;}"
-            ".tab:first-child{-webkit-border-radius:6px 0 0 6px;border-right:0;}"
-            ".tab:last-child{-webkit-border-radius:0 6px 6px 0;}"
+            ".tab:first-child{-webkit-border-top-left-radius:6px;-webkit-border-bottom-left-radius:6px;-webkit-border-radius:6px 0 0 6px;border-right:0;}"
+            ".tab:last-child{-webkit-border-top-right-radius:6px;-webkit-border-bottom-right-radius:6px;-webkit-border-radius:0 6px 6px 0;}"
             ".tab.active{background:-webkit-gradient(linear,left top,left bottom,from(#7e90ab),to(#445b7c));color:white;border-color:#4d5d73;text-shadow:0 -1px #42516a;}"
             ".commit-header,.summary,.detail-section,.file-section,.no-files{margin:8px;border:1px solid #939eac;-webkit-border-radius:8px;background:#fff;-webkit-box-shadow:0 1px 2px rgba(0,0,0,.18);}"
             ".commit-header,.summary{background:-webkit-gradient(linear,left top,left bottom,from(#fff),to(#e7edf5));}"
@@ -1293,7 +1293,7 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
             ".avatar{border:1px solid #a3afbe;-webkit-box-shadow:0 1px 2px rgba(0,0,0,.25);}"
             ".gap{display:none;}"
             ".file-header,.show-more{background:-webkit-gradient(linear,left top,left bottom,from(#fff),to(#dee5ef));border-color:#a4afbe;}"
-            ".file-header{border-top:0;-webkit-border-radius:7px 7px 0 0;}"
+            ".file-header{border-top:0;-webkit-border-top-left-radius:7px;-webkit-border-top-right-radius:7px;-webkit-border-radius:7px 7px 0 0;}"
             ".file-header:active,.show-more:active{background:#c2cede;}"
             ".file-stats,.summary-stats{font-weight:bold;}";
         css = [css stringByAppendingString:legacyCSS];
@@ -1310,6 +1310,38 @@ static NSString *GHCommitL(NSString *ru, NSString *en) {
                 ".author-verb,.author-date,.file-status,.detail-label{color:#bac1cb;}"
                 ".stat-add{color:#77d88f;}.stat-del{color:#ff898f;}"
                 ".avatar{border-color:#515762;}"];
+        }
+        if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+            BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+            UIColor *tabTop = dark ? [UIColor colorWithRed:0x53/255.0 green:0x59/255.0 blue:0x63/255.0 alpha:1.0]
+                                   : [UIColor colorWithRed:0xfd/255.0 green:0xfe/255.0 blue:0xfe/255.0 alpha:1.0];
+            UIColor *tabBot = dark ? [UIColor colorWithRed:0x30/255.0 green:0x34/255.0 blue:0x3c/255.0 alpha:1.0]
+                                   : [UIColor colorWithRed:0xb9/255.0 green:0xc5/255.0 blue:0xd6/255.0 alpha:1.0];
+            UIColor *actTop = dark ? [UIColor colorWithRed:0x35/255.0 green:0x39/255.0 blue:0x40/255.0 alpha:1.0]
+                                   : [UIColor colorWithRed:0x7e/255.0 green:0x90/255.0 blue:0xab/255.0 alpha:1.0];
+            UIColor *actBot = dark ? [UIColor colorWithRed:0x20/255.0 green:0x23/255.0 blue:0x2b/255.0 alpha:1.0]
+                                   : [UIColor colorWithRed:0x44/255.0 green:0x5b/255.0 blue:0x7c/255.0 alpha:1.0];
+            UIColor *hdrTop = dark ? [UIColor colorWithRed:0x45/255.0 green:0x4a/255.0 blue:0x53/255.0 alpha:1.0]
+                                   : [UIColor colorWithRed:1.0 green:1.0 blue:1.0 alpha:1.0];
+            UIColor *hdrBot = dark ? [UIColor colorWithRed:0x29/255.0 green:0x2c/255.0 blue:0x33/255.0 alpha:1.0]
+                                   : [UIColor colorWithRed:0xe7/255.0 green:0xed/255.0 blue:0xf5/255.0 alpha:1.0];
+            UIColor *fhBot = dark ? [UIColor colorWithRed:0x29/255.0 green:0x2c/255.0 blue:0x33/255.0 alpha:1.0]
+                                  : [UIColor colorWithRed:0xde/255.0 green:0xe5/255.0 blue:0xef/255.0 alpha:1.0];
+            NSString *tabURI = GHVerticalGradientDataURI(tabTop, tabBot, 34.0);
+            NSString *actURI = GHVerticalGradientDataURI(actTop, actBot, 34.0);
+            NSString *hdrURI = GHVerticalGradientDataURI(hdrTop, hdrBot, 64.0);
+            NSString *fhURI = GHVerticalGradientDataURI(hdrTop, fhBot, 44.0);
+            if (tabURI.length && actURI.length && hdrURI.length && fhURI.length) {
+                css = [css stringByAppendingFormat:
+                    @".tab{background:%@ url('%@') left top repeat-x;}"
+                    ".tab.active{background:%@ url('%@') left top repeat-x;}"
+                    ".commit-header,.summary{background:%@ url('%@') left top repeat-x;}"
+                    ".file-header,.show-more{background:%@ url('%@') left top repeat-x;}",
+                    dark ? @"#30343c" : @"#b9c5d6", tabURI,
+                    dark ? @"#20232b" : @"#445b7c", actURI,
+                    dark ? @"#292c33" : @"#e7edf5", hdrURI,
+                    dark ? @"#292c33" : @"#dee5ef", fhURI];
+            }
         }
     }
 

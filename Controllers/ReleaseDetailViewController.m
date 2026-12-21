@@ -64,6 +64,88 @@ static NSString *GHReactionEmoji(NSString *content) {
     return @"";
 }
 
+static BOOL GHUsesTwemojiReactions(void) {
+    return [[[UIDevice currentDevice] systemVersion] floatValue] < 5.0f;
+}
+
+static NSString *GHReactionTwemojiHex(NSString *content) {
+    if ([content isEqualToString:@"+1"]) return @"1f44d";
+    if ([content isEqualToString:@"laugh"]) return @"1f604";
+    if ([content isEqualToString:@"hooray"]) return @"1f389";
+    if ([content isEqualToString:@"heart"]) return @"2764";
+    if ([content isEqualToString:@"rocket"]) return @"1f680";
+    if ([content isEqualToString:@"eyes"]) return @"1f440";
+    return nil;
+}
+
+static NSCache *GHReactionTwemojiCache(void) {
+    static NSCache *cache = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [[NSCache alloc] init];
+        cache.countLimit = 24;
+    });
+    return cache;
+}
+
+static UIImage *GHReactionResizeImage(UIImage *source, CGFloat size) {
+    if (!source || size <= 0) return source;
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
+    [source drawInRect:CGRectMake(0, 0, size, size)];
+    UIImage *resized = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return resized ?: source;
+}
+
+static UIImage *GHReactionPlaceholderImage(CGFloat size) {
+    static NSCache *placeholders = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        placeholders = [[NSCache alloc] init];
+    });
+    NSNumber *key = @(size);
+    UIImage *image = [placeholders objectForKey:key];
+    if (!image) {
+        UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
+        image = UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+        if (image) [placeholders setObject:image forKey:key];
+    }
+    return image;
+}
+
+static void GHLoadReactionTwemoji(NSString *content, CGFloat size, void (^completion)(UIImage *image)) {
+    NSString *hex = GHReactionTwemojiHex(content);
+    if (!hex.length) {
+        if (completion) completion(nil);
+        return;
+    }
+    NSString *key = [NSString stringWithFormat:@"%@-%ld", hex, (long)lround(size)];
+    UIImage *cached = [GHReactionTwemojiCache() objectForKey:key];
+    if (cached) {
+        if (completion) completion(cached);
+        return;
+    }
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/%@.png", hex]];
+    if (!url) {
+        if (completion) completion(nil);
+        return;
+    }
+    [NSURLConnection sendAsynchronousRequest:[NSURLRequest requestWithURL:url]
+                                       queue:[NSOperationQueue mainQueue]
+                           completionHandler:^(NSURLResponse *response, NSData *data, NSError *error) {
+        NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 200;
+        if (error || status >= 400 || data.length == 0) {
+            if (completion) completion(nil);
+            return;
+        }
+        UIImage *raw = [UIImage imageWithData:data];
+        UIImage *resized = raw ? GHReactionResizeImage(raw, size) : nil;
+        if (resized) [GHReactionTwemojiCache() setObject:resized forKey:key];
+        if (completion) completion(resized);
+    }];
+}
+
 static const CGFloat kNotesVerticalPadding = 10.0;
 static const CGFloat kReleaseCardInset = 10.0;
 static const CGFloat kReleaseSidePadding = 16.0;
@@ -281,6 +363,12 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
     [self rebuildSections];
     self.tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 1, 24)];
     [self loadReleaseNotesHTML];
+    if (GHUsesTwemojiReactions()) {
+        for (NSString *content in GHReactionContents()) {
+            GHLoadReactionTwemoji(content, 16.0, nil);
+            GHLoadReactionTwemoji(content, 28.0, nil);
+        }
+    }
     [self loadReactions];
     [self checkLatestRelease];
 
@@ -723,6 +811,7 @@ static const CGFloat kReactionsRowHeight = 46.0;
     [scrollView addSubview:addButton];
     x += kReactionButtonHeight + spacing;
 
+    BOOL useTwemoji = GHUsesTwemojiReactions();
     NSArray *contents = GHReactionContents();
     for (NSInteger i = 0; i < (NSInteger)contents.count; i++) {
         NSString *content = contents[i];
@@ -730,24 +819,37 @@ static const CGFloat kReactionsRowHeight = 46.0;
         if (count <= 0) continue;
 
         BOOL isMine = self.myReactionIDs[content] != nil;
-        NSString *title = [NSString stringWithFormat:@"%@ %ld", GHReactionEmoji(content), (long)count];
+        NSString *title = useTwemoji
+            ? [NSString stringWithFormat:@" %ld", (long)count]
+            : [NSString stringWithFormat:@"%@ %ld", GHReactionEmoji(content), (long)count];
 
         UIButton *button = [self reactionPillButtonWithTitle:title height:kReactionButtonHeight];
         button.tag = kReactionButtonTagBase + i;
         [button setTitleColor:isMine ? GHReactionAccentColor() : GHPrimaryTextColor() forState:UIControlStateNormal];
+        if (useTwemoji) {
+            UIImage *placeholder = GHReactionPlaceholderImage(16.0);
+            [button setImage:placeholder forState:UIControlStateNormal];
+            __weak UIButton *weakButton = button;
+            GHLoadReactionTwemoji(content, 16.0, ^(UIImage *image) {
+                UIButton *strongButton = weakButton;
+                if (strongButton && image) [strongButton setImage:image forState:UIControlStateNormal];
+            });
+        }
         [button addTarget:self action:@selector(reactionPillTapped:) forControlEvents:UIControlEventTouchUpInside];
 
         CGSize fitSize = [button sizeThatFits:CGSizeMake(CGFLOAT_MAX, kReactionButtonHeight)];
         CGFloat itemWidth = MAX(fitSize.width, kReactionButtonHeight);
+        if (useTwemoji) itemWidth = MAX(itemWidth, 44.0);
         CGRect pillFrame = CGRectMake(x, 0, itemWidth, kReactionButtonHeight);
 
         UIView *pillBackground = [[UIView alloc] initWithFrame:pillFrame];
-        pillBackground.backgroundColor = isMine ? GHReactionSelectedBackgroundColor() : GHReactionPillBackgroundColor();
-        pillBackground.layer.cornerRadius = kReactionButtonHeight / 2.0;
-        pillBackground.layer.masksToBounds = YES;
-
-        pillBackground.layer.borderWidth = 1.0 / [UIScreen mainScreen].scale;
-        pillBackground.layer.borderColor = GHReactionPillBorderColor().CGColor;
+        GHStyleLegacyRoundedView(pillBackground, kReactionButtonHeight / 2.0,
+                                 isMine ? GHReactionSelectedBackgroundColor() : GHReactionPillBackgroundColor(),
+                                 GHReactionPillBorderColor());
+        if (kCFCoreFoundationVersionNumber >= kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+            pillBackground.layer.masksToBounds = YES;
+            pillBackground.layer.borderWidth = 1.0 / [UIScreen mainScreen].scale;
+        }
         pillBackground.userInteractionEnabled = NO;
 
         pillBackground.tag = kReactionButtonTagBase + kReactionPillBackgroundTagOffset + i;
@@ -767,14 +869,15 @@ static const CGFloat kReactionsRowHeight = 46.0;
 
 - (UIButton *)reactionAddButton {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
-    button.layer.cornerRadius = kReactionButtonHeight / 2.0;
-    button.layer.masksToBounds = YES;
     UIImage *smileyIcon = [GHIconRenderer smileyIconWithColor:GHSecondaryTextColor() size:kReactionButtonHeight * 0.6];
     [button setImage:smileyIcon forState:UIControlStateNormal];
-    button.backgroundColor = GHReactionPillBackgroundColor();
-
-    button.layer.borderWidth = 1.0 / [UIScreen mainScreen].scale;
-    button.layer.borderColor = GHReactionPillBorderColor().CGColor;
+    GHStyleLegacyRoundedView(button, kReactionButtonHeight / 2.0, GHReactionPillBackgroundColor(), GHReactionPillBorderColor());
+    if (kCFCoreFoundationVersionNumber >= kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+        button.layer.masksToBounds = YES;
+        button.layer.borderWidth = 1.0 / [UIScreen mainScreen].scale;
+    } else if (button.imageView) {
+        [button bringSubviewToFront:button.imageView];
+    }
     [button addTarget:self action:@selector(reactionAddButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
@@ -856,8 +959,8 @@ static const CGFloat kReactionsRowHeight = 46.0;
     [host addSubview:dimmer];
 
     UIView *card = [[UIView alloc] init];
-    card.backgroundColor = GHCellBackgroundColor();
-    card.layer.cornerRadius = 14;
+    GHStyleLegacyRoundedView(card, 14.0, GHCellBackgroundColor(),
+                             kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0 ? GHSeparatorColor() : nil);
     card.layer.masksToBounds = NO;
     card.layer.shadowColor = [UIColor blackColor].CGColor;
     card.layer.shadowOpacity = 0.3;
@@ -867,6 +970,7 @@ static const CGFloat kReactionsRowHeight = 46.0;
     card.transform = CGAffineTransformMakeScale(0.85, 0.85);
     dimmer.card = card;
     [dimmer addSubview:card];
+    BOOL useTwemoji = GHUsesTwemojiReactions();
     for (NSInteger i = 0; i < contents.count; i++) {
         UIView *tile = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 60, 60)];
         [card addSubview:tile];
@@ -876,8 +980,7 @@ static const CGFloat kReactionsRowHeight = 46.0;
             static const CGFloat kHighlightInset = 8;
             UIView *highlight = [[UIView alloc] initWithFrame:CGRectInset(tile.bounds, kHighlightInset, kHighlightInset)];
             highlight.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-            highlight.backgroundColor = GHReactionSelectedBackgroundColor();
-            highlight.layer.cornerRadius = CGRectGetWidth(highlight.bounds) / 2.0;
+            GHStyleLegacyRoundedView(highlight, CGRectGetWidth(highlight.bounds) / 2.0, GHReactionSelectedBackgroundColor(), nil);
             highlight.layer.masksToBounds = YES;
             highlight.userInteractionEnabled = NO;
             [tile addSubview:highlight];
@@ -887,8 +990,17 @@ static const CGFloat kReactionsRowHeight = 46.0;
         emojiButton.frame = tile.bounds;
         emojiButton.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         emojiButton.tag = kReactionButtonTagBase + i;
-        emojiButton.titleLabel.font = [UIFont systemFontOfSize:28];
-        [emojiButton setTitle:GHReactionEmoji(contents[i]) forState:UIControlStateNormal];
+        if (useTwemoji) {
+            [emojiButton setTitle:nil forState:UIControlStateNormal];
+            __weak UIButton *weakEmojiButton = emojiButton;
+            GHLoadReactionTwemoji(contents[i], 28.0, ^(UIImage *image) {
+                UIButton *strongEmojiButton = weakEmojiButton;
+                if (strongEmojiButton && image) [strongEmojiButton setImage:image forState:UIControlStateNormal];
+            });
+        } else {
+            emojiButton.titleLabel.font = [UIFont systemFontOfSize:28];
+            [emojiButton setTitle:GHReactionEmoji(contents[i]) forState:UIControlStateNormal];
+        }
         emojiButton.backgroundColor = [UIColor clearColor];
         [emojiButton addTarget:self action:@selector(reactionPickerEmojiTapped:) forControlEvents:UIControlEventTouchUpInside];
         [tile addSubview:emojiButton];

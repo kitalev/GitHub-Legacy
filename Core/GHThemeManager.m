@@ -758,6 +758,67 @@ static void GHFillVerticalGradient(CGContextRef context, CGRect rect, UIColor *t
     CGColorSpaceRelease(space);
 }
 
+static NSString *GHThemeBase64String(NSData *data) {
+    static const char kTable[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const uint8_t *bytes = (const uint8_t *)data.bytes;
+    NSUInteger length = data.length;
+    if (!bytes || length == 0) return @"";
+    NSUInteger outLen = ((length + 2) / 3) * 4;
+    char *output = (char *)malloc(outLen + 1);
+    if (!output) return @"";
+    NSUInteger i = 0, j = 0;
+    while (i < length) {
+        uint32_t a = bytes[i++];
+        uint32_t b = (i < length) ? bytes[i++] : 0;
+        uint32_t c = (i < length) ? bytes[i++] : 0;
+        uint32_t triple = (a << 16) | (b << 8) | c;
+        output[j++] = kTable[(triple >> 18) & 0x3F];
+        output[j++] = kTable[(triple >> 12) & 0x3F];
+        output[j++] = (i > length + 1) ? '=' : kTable[(triple >> 6) & 0x3F];
+        output[j++] = (i > length) ? '=' : kTable[triple & 0x3F];
+    }
+    NSUInteger pad = length % 3;
+    if (pad == 1) {
+        output[j - 1] = '=';
+        output[j - 2] = '=';
+    } else if (pad == 2) {
+        output[j - 1] = '=';
+    }
+    output[j] = '\0';
+    NSString *result = [[NSString alloc] initWithBytesNoCopy:output length:j encoding:NSASCIIStringEncoding freeWhenDone:YES];
+    return result ?: @"";
+}
+
+NSString *GHVerticalGradientDataURI(UIColor *top, UIColor *bottom, CGFloat height) {
+    if (!top || !bottom || height < 1.0) return @"";
+    static NSCache *cache = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [[NSCache alloc] init];
+        cache.countLimit = 32;
+    });
+    CGFloat c1[4], c2[4];
+    GHGradientComponents(top, c1);
+    GHGradientComponents(bottom, c2);
+    NSInteger h = (NSInteger)ceil(height);
+    NSString *key = [NSString stringWithFormat:@"%.3f,%.3f,%.3f,%.3f|%.3f,%.3f,%.3f,%.3f|%ld",
+                     c1[0], c1[1], c1[2], c1[3], c2[0], c2[1], c2[2], c2[3], (long)h];
+    NSString *cached = [cache objectForKey:key];
+    if (cached) return cached;
+
+    CGSize size = CGSizeMake(1.0, (CGFloat)h);
+    UIGraphicsBeginImageContextWithOptions(size, NO, 1.0);
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    GHFillVerticalGradient(context, CGRectMake(0, 0, size.width, size.height), top, bottom);
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    NSData *png = image ? UIImagePNGRepresentation(image) : nil;
+    if (!png.length) return @"";
+    NSString *uri = [@"data:image/png;base64," stringByAppendingString:GHThemeBase64String(png)];
+    [cache setObject:uri forKey:key];
+    return uri;
+}
+
 // Rounded glossy plate: border, vertical gradient, lighter upper half. With `emboss`, a 1 pt
 // light line under the plate, as bar buttons have.
 static UIImage *GHDrawGlossyImage(UIColor *top, UIColor *bottom, UIColor *border, CGFloat highlightAlpha,
