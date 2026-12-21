@@ -306,14 +306,6 @@ static const NSInteger kLabelSheetTag = 2;
 - (void)updateFilterChipAppearance {
     GHStyleSegmentedControl(self.stateControl);
     GHStyleSegmentedControl(self.filterSegment);
-    if (![self.stateControl respondsToSelector:@selector(setBackgroundImage:forState:barMetrics:)]) {
-        BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
-        UIColor *barTint = dark ? [UIColor colorWithWhite:0.22 alpha:1.0] : [UIColor colorWithRed:0.35 green:0.44 blue:0.57 alpha:1.0];
-        self.stateControl.segmentedControlStyle = UISegmentedControlStyleBar;
-        self.stateControl.tintColor = barTint;
-        self.filterSegment.segmentedControlStyle = UISegmentedControlStyleBar;
-        self.filterSegment.tintColor = barTint;
-    }
     CGFloat pad = GHUsesLegacyLook() ? 8.0 : 10.0;
     CGFloat width = self.headerView.bounds.size.width;
     self.stateControl.frame = CGRectMake(pad, 10, width - pad * 2.0 - 58, 32);

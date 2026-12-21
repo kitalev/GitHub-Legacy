@@ -63,9 +63,11 @@ UIImage *GHGlossyDiscImage(UIImage *icon, CGFloat diameter);
 UIColor *GHLegacyGroupBackgroundColor(void);
 void GHApplyEngravedText(UILabel *label, BOOL heading);
 void GHStyleLegacyCard(UIView *card);
+void GHStyleLegacyRoundedView(UIView *view, CGFloat cornerRadius, UIColor *fillColor, UIColor *borderColor);
 void GHStyleLegacyListRow(UITableViewCell *cell);
 void GHStyleLegacyRepositoryRow(UITableViewCell *cell);
 void GHStyleLegacyIdentityCard(UIView *card, CAGradientLayer *plate);
+void GHUpdateLegacyIdentityCardLayout(UIView *card, CAGradientLayer *plate, CGFloat plateHeight);
 CGFloat GHLegacyGroupedInset(CGFloat width);
 // Engraves every label and button title inside `view` (skipping bordered cards), darkening
 // the pale secondary grey so it stays readable on the pinstripe background.

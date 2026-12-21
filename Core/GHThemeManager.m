@@ -1670,13 +1670,103 @@ void GHStyleLegacyRepositoryRow(UITableViewCell *cell) {
     GHStyleLegacyListRowWithInset(cell, 4.5);
 }
 
+static const NSInteger kGHLegacyRoundedBackdropTag = 175405;
+
+@interface GHLegacyRoundedCardBackdrop : UIView
+@property (nonatomic, assign) CGFloat cornerRadius;
+@property (nonatomic, strong) UIColor *fillColor;
+@property (nonatomic, strong) UIColor *borderColor;
+@property (nonatomic, strong) UIColor *plateTopColor;
+@property (nonatomic, strong) UIColor *plateBottomColor;
+@property (nonatomic, assign) CGFloat plateHeight;
+@end
+
+@implementation GHLegacyRoundedCardBackdrop
+
+- (id)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.tag = kGHLegacyRoundedBackdropTag;
+        self.userInteractionEnabled = NO;
+        self.backgroundColor = [UIColor clearColor];
+        self.opaque = NO;
+        self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        self.contentMode = UIViewContentModeRedraw;
+    }
+    return self;
+}
+
+- (void)drawRect:(CGRect)rect {
+    CGRect bounds = self.bounds;
+    if (bounds.size.width <= 0 || bounds.size.height <= 0) return;
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    CGFloat radius = MAX(0, MIN(self.cornerRadius, MIN(bounds.size.width, bounds.size.height) / 2.0));
+    UIBezierPath *clipPath = [UIBezierPath bezierPathWithRoundedRect:bounds cornerRadius:radius];
+    CGContextSaveGState(context);
+    [clipPath addClip];
+    if (self.fillColor) {
+        [self.fillColor setFill];
+        UIRectFill(bounds);
+    }
+    if (self.plateHeight > 0 && self.plateTopColor && self.plateBottomColor) {
+        CGRect plateRect = CGRectMake(0, 0, bounds.size.width, self.plateHeight);
+        GHFillVerticalGradient(context, plateRect, self.plateTopColor, self.plateBottomColor);
+        if (self.borderColor) {
+            [self.borderColor setFill];
+            UIRectFill(CGRectMake(0, MAX(0, self.plateHeight - 1.0), bounds.size.width, 1.0));
+        }
+    }
+    CGContextRestoreGState(context);
+    if (self.borderColor) {
+        [self.borderColor setStroke];
+        CGRect strokeRect = CGRectInset(bounds, 0.5, 0.5);
+        UIBezierPath *strokePath = [UIBezierPath bezierPathWithRoundedRect:strokeRect cornerRadius:MAX(0, radius - 0.5)];
+        strokePath.lineWidth = 1.0;
+        [strokePath stroke];
+    }
+}
+
+@end
+
+static GHLegacyRoundedCardBackdrop *GHEnsureLegacyRoundedBackdrop(UIView *view) {
+    UIView *existing = [view viewWithTag:kGHLegacyRoundedBackdropTag];
+    if ([existing isKindOfClass:[GHLegacyRoundedCardBackdrop class]]) {
+        return (GHLegacyRoundedCardBackdrop *)existing;
+    }
+    GHLegacyRoundedCardBackdrop *backdrop = [[GHLegacyRoundedCardBackdrop alloc] initWithFrame:view.bounds];
+    [view insertSubview:backdrop atIndex:0];
+    return backdrop;
+}
+
+void GHStyleLegacyRoundedView(UIView *view, CGFloat cornerRadius, UIColor *fillColor, UIColor *borderColor) {
+    if (view == nil) return;
+    if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+        view.backgroundColor = [UIColor clearColor];
+        view.opaque = NO;
+        GHLegacyRoundedCardBackdrop *backdrop = GHEnsureLegacyRoundedBackdrop(view);
+        backdrop.frame = view.bounds;
+        backdrop.cornerRadius = cornerRadius;
+        backdrop.fillColor = fillColor;
+        backdrop.borderColor = borderColor;
+        backdrop.plateTopColor = nil;
+        backdrop.plateBottomColor = nil;
+        backdrop.plateHeight = 0;
+        [view sendSubviewToBack:backdrop];
+        [backdrop setNeedsDisplay];
+        return;
+    }
+    [[view viewWithTag:kGHLegacyRoundedBackdropTag] removeFromSuperview];
+    view.backgroundColor = fillColor;
+    view.layer.cornerRadius = cornerRadius;
+    view.layer.borderWidth = borderColor ? 1.0 : 0.0;
+    view.layer.borderColor = borderColor.CGColor;
+}
+
 void GHStyleLegacyCard(UIView *card) {
     if (card == nil) return;
     BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
-    card.backgroundColor = GHCellBackgroundColor();
-    card.layer.cornerRadius = 10;
-    card.layer.borderWidth = 1;
-    card.layer.borderColor = (dark ? [UIColor colorWithWhite:0.05 alpha:1.0] : [UIColor colorWithWhite:0.67 alpha:1.0]).CGColor;
+    UIColor *border = dark ? [UIColor colorWithWhite:0.05 alpha:1.0] : [UIColor colorWithWhite:0.67 alpha:1.0];
+    GHStyleLegacyRoundedView(card, 10, GHCellBackgroundColor(), border);
 }
 
 void GHStyleLegacyIdentityCard(UIView *card, CAGradientLayer *plate) {
@@ -1684,13 +1774,45 @@ void GHStyleLegacyIdentityCard(UIView *card, CAGradientLayer *plate) {
     UIColor *top = dark ? [UIColor colorWithWhite:0.29 alpha:1] : [UIColor whiteColor];
     UIColor *bottom = dark ? [UIColor colorWithWhite:0.17 alpha:1] : [UIColor colorWithRed:0.87 green:0.90 blue:0.93 alpha:1];
     UIColor *border = dark ? [UIColor colorWithWhite:0.34 alpha:1] : [UIColor colorWithRed:0.62 green:0.66 blue:0.72 alpha:1];
+    UIColor *fill = dark ? GHCellBackgroundColor() : [UIColor colorWithWhite:0.98 alpha:1];
+    if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+        plate.hidden = YES;
+        card.backgroundColor = [UIColor clearColor];
+        card.opaque = NO;
+        GHLegacyRoundedCardBackdrop *backdrop = GHEnsureLegacyRoundedBackdrop(card);
+        backdrop.frame = card.bounds;
+        backdrop.cornerRadius = 9;
+        backdrop.fillColor = fill;
+        backdrop.borderColor = border;
+        backdrop.plateTopColor = top;
+        backdrop.plateBottomColor = bottom;
+        [card sendSubviewToBack:backdrop];
+        [backdrop setNeedsDisplay];
+        return;
+    }
+    [[card viewWithTag:kGHLegacyRoundedBackdropTag] removeFromSuperview];
+    plate.hidden = NO;
     card.layer.cornerRadius = 9;
     card.layer.borderWidth = 1;
     card.layer.borderColor = border.CGColor;
     card.layer.masksToBounds = YES;
-    card.backgroundColor = dark ? GHCellBackgroundColor() : [UIColor colorWithWhite:0.98 alpha:1];
+    card.backgroundColor = fill;
     plate.colors = @[(__bridge id)top.CGColor, (__bridge id)bottom.CGColor, (__bridge id)border.CGColor];
     plate.locations = @[@0, @0.988, @1];
+}
+
+void GHUpdateLegacyIdentityCardLayout(UIView *card, CAGradientLayer *plate, CGFloat plateHeight) {
+    if (card == nil) return;
+    plate.frame = CGRectMake(0, 0, card.bounds.size.width, plateHeight);
+    if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+        UIView *existing = [card viewWithTag:kGHLegacyRoundedBackdropTag];
+        if ([existing isKindOfClass:[GHLegacyRoundedCardBackdrop class]]) {
+            GHLegacyRoundedCardBackdrop *backdrop = (GHLegacyRoundedCardBackdrop *)existing;
+            backdrop.frame = card.bounds;
+            backdrop.plateHeight = plateHeight;
+            [backdrop setNeedsDisplay];
+        }
+    }
 }
 
 CGFloat GHLegacyGroupedInset(CGFloat width) {
@@ -1741,8 +1863,31 @@ CGFloat GHGroupedSectionHeaderHeight(NSString *title) {
 static const NSInteger kGHEmptyStateContainerTag = 7701;
 static const CGFloat kGHEmptyStateIconSize = 64;
 
+static UIImage *GHEngravedEmptyIcon(UIImage *icon, BOOL dark) {
+    if (!icon || icon.size.width <= 0 || icon.size.height <= 0) return icon;
+    CGSize size = CGSizeMake(icon.size.width, icon.size.height + 1.0);
+    UIGraphicsBeginImageContextWithOptions(size, NO, 0);
+    CGRect shadowRect = CGRectMake(0, dark ? 0 : 1.0, icon.size.width, icon.size.height);
+    CGRect iconRect = CGRectMake(0, dark ? 1.0 : 0, icon.size.width, icon.size.height);
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    CGContextSaveGState(context);
+    [icon drawInRect:shadowRect];
+    [(dark ? [UIColor colorWithWhite:0.0 alpha:0.65] : [UIColor colorWithWhite:1.0 alpha:0.85]) setFill];
+    UIRectFillUsingBlendMode(shadowRect, kCGBlendModeSourceIn);
+    CGContextRestoreGState(context);
+    [icon drawInRect:iconRect];
+    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return result ?: icon;
+}
+
 UIColor *GHEmptyStateIconColor(void) {
-    return [GHThemeManager sharedManager].darkModeEnabled ? [UIColor colorWithWhite:0.35 alpha:1.0] : [UIColor colorWithWhite:0.78 alpha:1.0];
+    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+    if (GHUsesLegacyLook()) {
+        return dark ? [UIColor colorWithWhite:0.50 alpha:1.0]
+                    : [UIColor colorWithRed:0.43 green:0.48 blue:0.56 alpha:1.0];
+    }
+    return dark ? [UIColor colorWithWhite:0.38 alpha:1.0] : [UIColor colorWithWhite:0.72 alpha:1.0];
 }
 
 CGFloat GHEmptyStateRowHeight(UITableView *tableView) {
@@ -1786,15 +1931,24 @@ void GHConfigureEmptyStateCell(UITableViewCell *cell, UIImage *icon, NSString *t
         label = (UILabel *)[container viewWithTag:2];
     }
 
-    iconView.image = icon;
+    BOOL legacy = GHUsesLegacyLook();
+    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+    iconView.image = (icon && legacy) ? GHEngravedEmptyIcon(icon, dark) : icon;
     iconView.hidden = icon == nil;
     label.text = text;
     label.font = icon ? [UIFont boldSystemFontOfSize:17] : [UIFont systemFontOfSize:15];
     label.textColor = GHSecondaryTextColor();
     label.shadowColor = nil;
-    if (GHUsesLegacyLook() && ![GHThemeManager sharedManager].darkModeEnabled) {
-        label.shadowColor = [UIColor colorWithWhite:1.0 alpha:0.9];
-        label.shadowOffset = CGSizeMake(0, 1);
+    if (legacy) {
+        if (dark) {
+            label.textColor = [UIColor colorWithWhite:0.74 alpha:1.0];
+            label.shadowColor = [UIColor colorWithWhite:0.0 alpha:0.8];
+            label.shadowOffset = CGSizeMake(0, -1);
+        } else {
+            label.textColor = [UIColor colorWithRed:0.28 green:0.33 blue:0.41 alpha:1.0];
+            label.shadowColor = [UIColor colorWithWhite:1.0 alpha:0.9];
+            label.shadowOffset = CGSizeMake(0, 1);
+        }
     }
 
     CGFloat width = 280;

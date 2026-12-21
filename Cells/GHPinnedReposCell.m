@@ -11,6 +11,59 @@ static const CGFloat kGHPinnedCardSpacing = 12;
 static const CGFloat kGHPinnedInset = 16;
 static const CGFloat kGHPinnedVerticalInset = 6;
 
+static void GHPinnedFillVerticalGradient(CGContextRef context, CGRect rect, UIColor *top, UIColor *bottom) {
+    if (!top || !bottom) return;
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    NSArray *colors = @[(__bridge id)top.CGColor, (__bridge id)bottom.CGColor];
+    CGGradientRef gradient = CGGradientCreateWithColors(space, (__bridge CFArrayRef)colors, NULL);
+    CGColorSpaceRelease(space);
+    if (!gradient) return;
+    CGContextDrawLinearGradient(context, gradient, CGPointMake(0, CGRectGetMinY(rect)), CGPointMake(0, CGRectGetMaxY(rect)), 0);
+    CGGradientRelease(gradient);
+}
+
+@interface GHPinnedLanguageDotView : UIView
+@property (nonatomic, strong) UIColor *dotColor;
+@end
+
+@implementation GHPinnedLanguageDotView
+
+- (id)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = [UIColor clearColor];
+        self.opaque = NO;
+        self.userInteractionEnabled = NO;
+    }
+    return self;
+}
+
+- (void)setDotColor:(UIColor *)dotColor {
+    if (_dotColor == dotColor) return;
+    _dotColor = dotColor;
+    [self setNeedsDisplay];
+}
+
+- (void)drawRect:(CGRect)rect {
+    if (!self.dotColor) return;
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    [self.dotColor setFill];
+    CGContextFillEllipseInRect(context, self.bounds);
+}
+
+@end
+
+@interface GHPinnedReposScrollView : UIScrollView
+@end
+
+@implementation GHPinnedReposScrollView
+
+- (BOOL)touchesShouldCancelInContentView:(UIView *)view {
+    return YES;
+}
+
+@end
+
 @interface GHPinnedRepoCardView : UIControl
 @property (nonatomic, strong) NSDictionary *repo;
 @property (nonatomic, strong) UIImageView *ownerAvatarView;
@@ -19,10 +72,11 @@ static const CGFloat kGHPinnedVerticalInset = 6;
 @property (nonatomic, strong) UILabel *descriptionLabel;
 @property (nonatomic, strong) UIImageView *starView;
 @property (nonatomic, strong) UILabel *starCountLabel;
-@property (nonatomic, strong) UIView *languageDotView;
+@property (nonatomic, strong) GHPinnedLanguageDotView *languageDotView;
 @property (nonatomic, strong) UILabel *languageLabel;
 @property (nonatomic, strong) CAGradientLayer *paperGradient;
 @property (nonatomic, strong) CAGradientLayer *ownerGradient;
+@property (nonatomic, assign) BOOL drawsLegacyBackdrop;
 @end
 
 @implementation GHPinnedRepoCardView
@@ -40,15 +94,22 @@ static const CGFloat kGHPinnedVerticalInset = 6;
 - (id)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
+        BOOL preIOS3 = kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0;
         self.layer.cornerRadius = 12.0;
         self.layer.borderWidth = 1.0;
         if (GHUsesLegacyLook()) {
-            self.layer.cornerRadius = 9;
-            self.layer.masksToBounds = YES;
-            _paperGradient = GHCreateGradientLayer();
-            _ownerGradient = GHCreateGradientLayer();
-            [self.layer addSublayer:_paperGradient];
-            [self.layer addSublayer:_ownerGradient];
+            if (preIOS3) {
+                _drawsLegacyBackdrop = YES;
+                self.opaque = NO;
+                self.backgroundColor = [UIColor clearColor];
+            } else {
+                self.layer.cornerRadius = 9;
+                self.layer.masksToBounds = YES;
+                _paperGradient = GHCreateGradientLayer();
+                _ownerGradient = GHCreateGradientLayer();
+                [self.layer addSublayer:_paperGradient];
+                [self.layer addSublayer:_ownerGradient];
+            }
         }
 
         _ownerAvatarView = [[UIImageView alloc] init];
@@ -68,9 +129,7 @@ static const CGFloat kGHPinnedVerticalInset = 6;
 
         _starCountLabel = [self makeLabelWithFont:[UIFont systemFontOfSize:14]];
 
-        _languageDotView = [[UIView alloc] init];
-        _languageDotView.layer.cornerRadius = 6.0;
-        _languageDotView.userInteractionEnabled = NO;
+        _languageDotView = [[GHPinnedLanguageDotView alloc] init];
         [self addSubview:_languageDotView];
 
         _languageLabel = [self makeLabelWithFont:[UIFont systemFontOfSize:14]];
@@ -102,7 +161,7 @@ static const CGFloat kGHPinnedVerticalInset = 6;
     self.starCountLabel.text = [self formattedCount:[repo objectForKey:@"stargazers_count"]];
     self.languageLabel.text = language ?: @"";
     self.languageDotView.hidden = language.length == 0;
-    self.languageDotView.backgroundColor = GHColorForLanguage(language);
+    self.languageDotView.dotColor = GHColorForLanguage(language);
     [self applyTheme];
     [self setNeedsLayout];
 }
@@ -116,7 +175,14 @@ static const CGFloat kGHPinnedVerticalInset = 6;
     self.descriptionLabel.textColor = GHSecondaryTextColor();
     self.starCountLabel.textColor = GHSecondaryTextColor();
     self.languageLabel.textColor = GHSecondaryTextColor();
-    if (self.paperGradient) {
+    if (self.drawsLegacyBackdrop) {
+        self.backgroundColor = [UIColor clearColor];
+        self.opaque = NO;
+        self.ownerLabel.font = [UIFont boldSystemFontOfSize:14];
+        GHApplyEngravedText(self.ownerLabel, YES);
+        GHApplyEngravedText(self.nameLabel, YES);
+        [self setNeedsDisplay];
+    } else if (self.paperGradient) {
         BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
         UIColor *paperTop = [UIColor colorWithWhite:dark ? 0.22 : 1 alpha:1];
         UIColor *paperBottom = [UIColor colorWithWhite:dark ? 0.15 : 0.93 alpha:1];
@@ -133,6 +199,33 @@ static const CGFloat kGHPinnedVerticalInset = 6;
     }
 }
 
+- (void)drawRect:(CGRect)rect {
+    if (!self.drawsLegacyBackdrop) return;
+    CGRect bounds = self.bounds;
+    if (bounds.size.width <= 0 || bounds.size.height <= 0) return;
+    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+    UIColor *paperTop = [UIColor colorWithWhite:dark ? 0.22 : 1 alpha:1];
+    UIColor *paperBottom = [UIColor colorWithWhite:dark ? 0.15 : 0.93 alpha:1];
+    UIColor *ownerTop = [UIColor colorWithWhite:dark ? 0.35 : 0.98 alpha:1];
+    UIColor *ownerBottom = [UIColor colorWithWhite:dark ? 0.21 : 0.82 alpha:1];
+    UIColor *line = [UIColor colorWithWhite:dark ? 0.10 : 0.68 alpha:1];
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    CGFloat radius = 9.0;
+    UIBezierPath *clipPath = [UIBezierPath bezierPathWithRoundedRect:bounds cornerRadius:radius];
+    CGContextSaveGState(context);
+    [clipPath addClip];
+    GHPinnedFillVerticalGradient(context, bounds, paperTop, paperBottom);
+    CGRect ownerRect = CGRectMake(0, 0, bounds.size.width, 40.0);
+    GHPinnedFillVerticalGradient(context, ownerRect, ownerTop, ownerBottom);
+    [line setFill];
+    UIRectFill(CGRectMake(0, 39.0, bounds.size.width, 1.0));
+    CGContextRestoreGState(context);
+    [line setStroke];
+    UIBezierPath *borderPath = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(bounds, 0.5, 0.5) cornerRadius:radius - 0.5];
+    borderPath.lineWidth = 1.0;
+    [borderPath stroke];
+}
+
 - (void)setHighlighted:(BOOL)highlighted {
     [super setHighlighted:highlighted];
     self.alpha = highlighted ? 0.6 : 1.0;
@@ -146,6 +239,7 @@ static const CGFloat kGHPinnedVerticalInset = 6;
 
     self.paperGradient.frame = self.bounds;
     self.ownerGradient.frame = CGRectMake(0, 0, width, 40);
+    if (self.drawsLegacyBackdrop) [self setNeedsDisplay];
     self.ownerAvatarView.frame = CGRectMake(kGHPinnedCardPadding, y, 22, 22);
     self.ownerLabel.frame = CGRectMake(kGHPinnedCardPadding + 30, y, contentWidth - 30, 22);
     y += 22 + 8;
@@ -194,10 +288,13 @@ static const CGFloat kGHPinnedVerticalInset = 6;
 
         _cardViews = [NSMutableArray array];
 
-        _scrollView = [[UIScrollView alloc] init];
+        _scrollView = [[GHPinnedReposScrollView alloc] init];
         _scrollView.showsHorizontalScrollIndicator = NO;
         _scrollView.showsVerticalScrollIndicator = NO;
         _scrollView.alwaysBounceHorizontal = YES;
+        _scrollView.canCancelContentTouches = YES;
+        _scrollView.delaysContentTouches = YES;
+        _scrollView.directionalLockEnabled = YES;
         _scrollView.scrollsToTop = NO;
         _scrollView.backgroundColor = [UIColor clearColor];
         [self addSubview:_scrollView];

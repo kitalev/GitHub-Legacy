@@ -255,6 +255,26 @@ static void GHResetNestedScroll(void) {
     memset(&gGHNestedScroll, 0, sizeof(gGHNestedScroll));
 }
 
+static UIScrollView *GHFindHorizontalScrollViewAtPoint(UIView *root, CGPoint windowPoint, UIWindow *window) {
+    if (!root || root.hidden || root.alpha <= 0.01f || !root.userInteractionEnabled) return nil;
+    CGPoint localPoint = [window convertPoint:windowPoint toView:root];
+    if (!CGRectContainsPoint(root.bounds, localPoint)) return nil;
+    NSArray *subviews = root.subviews;
+    for (NSInteger i = (NSInteger)subviews.count - 1; i >= 0; i--) {
+        UIScrollView *found = GHFindHorizontalScrollViewAtPoint([subviews objectAtIndex:(NSUInteger)i], windowPoint, window);
+        if (found) return found;
+    }
+    if ([root isKindOfClass:[UIScrollView class]]) {
+        UIScrollView *scroll = (UIScrollView *)root;
+        if (scroll.scrollEnabled &&
+            scroll.contentSize.width > scroll.bounds.size.width + 1.0f &&
+            scroll.contentSize.height <= scroll.bounds.size.height + 2.0f) {
+            return scroll;
+        }
+    }
+    return nil;
+}
+
 static void GHSendEvent(UIWindow *window, SEL selector, UIEvent *event) {
     if ([event respondsToSelector:@selector(type)] && event.type != UIEventTypeTouches) {
         ((void (*)(id, SEL, UIEvent *))originalSendEvent)(window, selector, event);
@@ -271,6 +291,7 @@ static void GHSendEvent(UIWindow *window, SEL selector, UIEvent *event) {
 
     if (phase == UITouchPhaseBegan) {
         GHResetNestedScroll();
+        CGPoint pt = [touch locationInView:window];
         UIScrollView *inner = nil;
         UIScrollView *outer = nil;
         UIControl *control = nil;
@@ -283,7 +304,7 @@ static void GHSendEvent(UIWindow *window, SEL selector, UIEvent *event) {
                 if (!inner) {
                     if (scroll.scrollEnabled &&
                         scroll.contentSize.width > scroll.bounds.size.width + 1.0f &&
-                        scroll.contentSize.height <= scroll.bounds.size.height + 1.0f) {
+                        scroll.contentSize.height <= scroll.bounds.size.height + 2.0f) {
                         inner = scroll;
                     } else {
                         break;
@@ -294,8 +315,21 @@ static void GHSendEvent(UIWindow *window, SEL selector, UIEvent *event) {
                 }
             }
         }
+        if (!inner) {
+            inner = GHFindHorizontalScrollViewAtPoint(window, pt, window);
+            if (inner) {
+                for (UIView *view = inner.superview; view != nil; view = view.superview) {
+                    if ([view isKindOfClass:[UIScrollView class]]) {
+                        outer = (UIScrollView *)view;
+                        break;
+                    }
+                }
+                if (!control && touch.view && [touch.view isKindOfClass:[UIControl class]]) {
+                    control = (UIControl *)touch.view;
+                }
+            }
+        }
         if (inner && outer) {
-            CGPoint pt = [touch locationInView:window];
             gGHNestedScroll.inner = [inner retain];
             gGHNestedScroll.outer = [outer retain];
             gGHNestedScroll.control = [control retain];
@@ -322,7 +356,7 @@ static void GHSendEvent(UIWindow *window, SEL selector, UIEvent *event) {
         CGFloat dy = pt.y - gGHNestedScroll.startPt.y;
 
         if (gGHNestedScroll.state == 1) {
-            if (fabs(dx) >= 6.0 || fabs(dy) >= 6.0) {
+            if (fabs(dx) >= 4.0 || fabs(dy) >= 4.0) {
                 if (fabs(dx) > fabs(dy)) {
                     gGHNestedScroll.state = 2;
                     gGHNestedScroll.outerWasEnabled = gGHNestedScroll.outer.scrollEnabled;

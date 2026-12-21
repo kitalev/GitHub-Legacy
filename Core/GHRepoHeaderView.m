@@ -394,7 +394,7 @@ static UIColor *GHRepoStarYellow(void) {
 
     if (apply && self.repoCard) {
         self.repoCard.frame = CGRectMake(inset, 8, MAX(0, width - inset * 2), y + 4);
-        self.identityPlate.frame = CGRectMake(0, 0, self.repoCard.bounds.size.width, identityHeight);
+        GHUpdateLegacyIdentityCardLayout(self.repoCard, self.identityPlate, identityHeight);
     }
     y += 18;
     return y;

@@ -288,7 +288,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
         NSString *json = [[NSString alloc] initWithData:[GHJSONSerialization dataWithJSONObject:@[label] options:0 error:nil]
                                                encoding:NSUTF8StringEncoding];
         [self.readmeWebView stringByEvaluatingJavaScriptFromString:
-            [NSString stringWithFormat:@"(function(t){var a=document.querySelector('a.show-more');if(a&&a.firstChild)a.firstChild.nodeValue=t;})(%@[0])", json]];
+            [NSString stringWithFormat:@"(function(t){var a=null,as=document.getElementsByTagName('a');for(var i=as.length-1;i>=0;i--){if((' '+(as[i].className||'')+' ').indexOf(' show-more ')>=0){a=as[i];break;}}if(a&&a.firstChild)a.firstChild.nodeValue=t;})(%@[0])", json]];
     }
     [self refreshHeader];
     [self.tableView reloadData];

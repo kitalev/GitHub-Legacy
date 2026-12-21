@@ -784,8 +784,10 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 
 - (void)attachReadmePreviewToCell:(UITableViewCell *)cell {
     if (self.readmePreviewSuspended) return;
+    BOOL preIOS3 = kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0;
+    CGRect targetFrame = preIOS3 ? CGRectInset(cell.contentView.bounds, 2.0, 6.0) : cell.contentView.bounds;
     if (!self.readmePreview) {
-        self.readmePreview = [[UIWebView alloc] initWithFrame:cell.contentView.bounds];
+        self.readmePreview = [[UIWebView alloc] initWithFrame:targetFrame];
         self.readmePreview.delegate = self;
         self.readmePreview.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         self.readmePreview.scrollView.scrollEnabled = NO;
@@ -794,8 +796,8 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
         self.readmePreview.dataDetectorTypes = UIDataDetectorTypeNone;
     }
     if (self.readmePreview.superview != cell.contentView) [cell.contentView addSubview:self.readmePreview];
-    self.readmePreview.frame = cell.contentView.bounds;
-    CGFloat width = CGRectGetWidth(cell.contentView.bounds);
+    self.readmePreview.frame = targetFrame;
+    CGFloat width = CGRectGetWidth(targetFrame);
     if (width <= 0 || fabs(width - self.readmePreviewWidth) < 1) return;
     self.readmePreviewWidth = width;
     NSString *preview = [GHMarkdownRenderer readmePreviewBodyWithFullLink:self.readmePreviewBody];
@@ -810,13 +812,14 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self || preview != self.readmePreview || ![self showsProfileContent]) return;
         [GHLegacySVGURLProtocol updateBitmapOverlaysInWebView:preview];
-        CGFloat height = [[preview stringByEvaluatingJavaScriptFromString:@"(function(){var r=document.getElementById('readme-root');if(!r)return 0;var a=r.querySelector('a.show-more');var b=document.body?document.body.scrollHeight:0;return Math.max(b,r.scrollHeight+28,r.offsetHeight+28,a?a.offsetTop+a.offsetHeight+24:0);})()"] floatValue];
+        CGFloat height = [[preview stringByEvaluatingJavaScriptFromString:@"(function(){var r=document.getElementById('readme-root');if(!r)return 0;var a=null,as=r.getElementsByTagName('a');for(var i=as.length-1;i>=0;i--){if((' '+(as[i].className||'')+' ').indexOf(' show-more ')>=0){a=as[i];break;}}var b=document.body?document.body.scrollHeight:0;return Math.max(b,r.scrollHeight+28,r.offsetHeight+28,a?a.offsetTop+a.offsetHeight+24:0);})()"] floatValue];
         height = ceil(height);
         if (height <= 0) return;
+        BOOL preIOS3 = kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0;
         UITableViewCell *cell = (UITableViewCell *)preview.superview.superview;
         NSIndexPath *indexPath = [cell isKindOfClass:[UITableViewCell class]] ? [self.tableView indexPathForCell:cell] : nil;
         CGFloat inset = indexPath ? MAX(0, cell.bounds.size.height - cell.contentView.bounds.size.height) : 0;
-        height += inset + 2;
+        height += inset + (preIOS3 ? 12.0 : 0.0) + 2;
         if (fabs(height - self.readmePreviewHeight) < 1) return;
         self.readmePreviewHeight = height;
         BOOL animationsEnabled = [UIView areAnimationsEnabled];
@@ -824,6 +827,9 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
         [self.tableView beginUpdates];
         [self.tableView endUpdates];
         [UIView setAnimationsEnabled:animationsEnabled];
+        if ([cell isKindOfClass:[UITableViewCell class]]) {
+            preview.frame = preIOS3 ? CGRectInset(cell.contentView.bounds, 2.0, 6.0) : cell.contentView.bounds;
+        }
     });
 }
 

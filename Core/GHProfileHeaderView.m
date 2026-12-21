@@ -563,8 +563,8 @@ static UIImage *GHProfileRoundedAvatarImage(UIImage *source, CGFloat size, CGFlo
     self.statusView.backgroundColor = GHCellBackgroundColor();
     self.statusView.layer.borderColor = GHSeparatorColor().CGColor;
     self.statusLabel.textColor = GHPrimaryTextColor();
-    self.statusBadge.backgroundColor = GHCellBackgroundColor();
-    self.statusBadge.layer.borderColor = GHSeparatorColor().CGColor;
+    GHStyleLegacyRoundedView(self.statusBadge, 14.0, GHCellBackgroundColor(), GHSeparatorColor());
+    [self.statusBadge bringSubviewToFront:self.statusEmojiView];
     self.followersIconView.image = [GHIconRenderer personOutlineIconWithColor:GHSecondaryTextColor() size:kGHProfileIconSize];
     self.followersSeparatorLabel.textColor = GHSecondaryTextColor();
     for (GHProfileInfoRow *row in self.infoRows) [self styleInfoRow:row];
@@ -574,7 +574,10 @@ static UIImage *GHProfileRoundedAvatarImage(UIImage *source, CGFloat size, CGFlo
         GHApplyEngravedText(self.loginLabel, NO);
         GHApplyEngravedText(self.bioLabel, YES);
         GHApplyEngravedText(self.followersSeparatorLabel, NO);
-        GHStyleLegacyCard(self.statusView);
+        BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+        UIColor *border = dark ? [UIColor colorWithWhite:0.05 alpha:1.0] : [UIColor colorWithWhite:0.67 alpha:1.0];
+        GHStyleLegacyRoundedView(self.statusView, 15.0, GHCellBackgroundColor(), border);
+        [self.statusView bringSubviewToFront:self.statusLabel];
     }
 }
 
@@ -668,7 +671,7 @@ static UIImage *GHProfileRoundedAvatarImage(UIImage *source, CGFloat size, CGFlo
 
     if (apply && card) {
         self.profileCard.frame = CGRectMake(inset, 8, MAX(0, width - inset * 2), y + 4);
-        self.identityPlate.frame = CGRectMake(0, 0, self.profileCard.bounds.size.width, identityHeight);
+        GHUpdateLegacyIdentityCardLayout(self.profileCard, self.identityPlate, identityHeight);
     }
     y += 20;
     return y;
