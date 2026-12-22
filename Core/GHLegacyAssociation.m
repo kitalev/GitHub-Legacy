@@ -22,9 +22,14 @@ static CFMutableDictionaryRef gGHAssociations;
 static pthread_mutex_t gGHAssociationLock = PTHREAD_MUTEX_INITIALIZER;
 static IMP gGHObjectDealloc;
 
+extern void GHARCWillReleaseAssociation(id value);
+
 static void GHReleaseAssociation(const void *key, const void *value, void *context) {
     GHAssociation *association = (GHAssociation *)value;
-    if (association->owned) [association->value release];
+    if (association->owned) {
+        GHARCWillReleaseAssociation(association->value);
+        [association->value release];
+    }
     free(association);
 }
 

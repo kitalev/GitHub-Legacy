@@ -34,7 +34,7 @@ static char kGHWeakSentinelKey;
 
 @implementation GHWeakSentinel
 
-- (void)dealloc {
+- (void)invalidateSlots {
     pthread_mutex_lock(&gGHWeakLock);
     if (_slots != NULL) {
         CFIndex count = CFSetGetCount(_slots);
@@ -50,10 +50,20 @@ static char kGHWeakSentinelKey;
         _slots = NULL;
     }
     pthread_mutex_unlock(&gGHWeakLock);
+}
+
+- (void)dealloc {
+    [self invalidateSlots];
     [super dealloc];
 }
 
 @end
+
+void GHARCWillReleaseAssociation(id value) {
+    if ([value isKindOfClass:[GHWeakSentinel class]]) {
+        [(GHWeakSentinel *)value invalidateSlots];
+    }
+}
 
 static void GHWeakUnregister(id *location, id object) {
     if (object == nil) return;

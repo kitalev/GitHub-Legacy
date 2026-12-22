@@ -902,7 +902,8 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
             continue;
         }
 
-        if (inlinedCount < kMaxInlinedImages && inlinedBytes < kMaxTotalInlinedBytes) {
+        BOOL skipInline = (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0);
+        if (!skipInline && inlinedCount < kMaxInlinedImages && inlinedBytes < kMaxTotalInlinedBytes) {
             for (NSString *candidate in [self candidateSourceURLStringsForURLString:urlString]) {
                 NSString *failureReason = nil;
                 NSData *imageData = [self imageDataByFetchingURLString:candidate failureReason:&failureReason];
@@ -976,8 +977,6 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     if (urlString.length == 0) return @[];
 
     NSMutableArray *candidates = [NSMutableArray array];
-    [candidates addObject:urlString];
-
     NSString *escaped = [urlString stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding];
 
     escaped = [escaped stringByReplacingOccurrencesOfString:@"&" withString:@"%26"];
@@ -990,6 +989,7 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
         [candidates addObject:[NSString stringWithFormat:@"https://wsrv.nl/?w=640&output=jpg&url=%@", escaped]];
         [candidates addObject:[NSString stringWithFormat:@"https://images.weserv.nl/?w=640&output=jpg&url=%@", escaped]];
     }
+    [candidates addObject:urlString];
 
     return candidates;
 }
@@ -1172,7 +1172,10 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
         NSString *proxied = [self proxiedImageURLStringForURLString:urlString];
         if (proxied.length == 0) continue;
 
-        proxied = [proxied stringByAppendingString:@"&output=png"];
+        proxied = [proxied stringByReplacingOccurrencesOfString:@"&output=jpg" withString:@"&output=png"];
+        if ([proxied rangeOfString:@"&output=png"].location == NSNotFound) {
+            proxied = [proxied stringByAppendingString:@"&output=png"];
+        }
         [result replaceOccurrencesOfString:urlString
                                 withString:proxied
                                    options:0
@@ -1184,14 +1187,18 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
 + (NSString *)downscaleRemoteImagesInHTML:(NSString *)html {
     if (html.length == 0) return html ?: @"";
 
-    static NSRegularExpression *imgSrcRegex = nil;
+    static NSRegularExpression *imgTagRegex = nil;
+    static NSRegularExpression *imgDimAttrRegex = nil;
     static dispatch_once_t imgOnceToken;
     dispatch_once(&imgOnceToken, ^{
-        imgSrcRegex = [NSRegularExpression regularExpressionWithPattern:@"(<img\\b[^>]*?\\bsrc=\")(https?://[^\"]+)(\")"
-                                                                 options:NSRegularExpressionCaseInsensitive
-                                                                   error:nil];
+        imgTagRegex = [NSRegularExpression regularExpressionWithPattern:@"<img\\b[^>]*>"
+                                                                options:NSRegularExpressionCaseInsensitive
+                                                                  error:nil];
+        imgDimAttrRegex = [NSRegularExpression regularExpressionWithPattern:@"\\s+(?:width|height)\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)"
+                                                                    options:NSRegularExpressionCaseInsensitive
+                                                                      error:nil];
     });
-    if (!imgSrcRegex) return html;
+    if (!imgTagRegex) return html;
 
     NSArray *skippedHosts = @[@"wsrv.nl", @"weserv.nl", @"avatars.githubusercontent.com", @"shields.io",
                               @"badgen.net", @"deepwiki.com", @"starchart.cc", @"jsdelivr.com",
@@ -1199,9 +1206,11 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
 
     NSMutableString *result = [NSMutableString stringWithCapacity:html.length];
     __block NSUInteger lastLocation = 0;
-    [imgSrcRegex enumerateMatchesInString:html options:0 range:NSMakeRange(0, html.length)
+    [imgTagRegex enumerateMatchesInString:html options:0 range:NSMakeRange(0, html.length)
                                usingBlock:^(NSTextCheckingResult *match, NSMatchingFlags flags, BOOL *stop) {
-        NSString *urlString = [html substringWithRange:[match rangeAtIndex:2]];
+        NSString *tag = [html substringWithRange:match.range];
+        NSString *urlString = [self attribute:@"src" inTag:tag];
+        if (urlString.length == 0) return;
         NSString *decoded = [urlString stringByReplacingOccurrencesOfString:@"&amp;" withString:@"&"];
         NSURL *url = [NSURL URLWithString:decoded];
         NSString *host = url.host.lowercaseString ?: @"";
@@ -1216,9 +1225,13 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
         NSString *proxied = skip ? nil : [self proxiedImageURLStringForURLString:decoded];
         if (proxied.length == 0) return;
 
-        [result appendString:[html substringWithRange:NSMakeRange(lastLocation, [match rangeAtIndex:2].location - lastLocation)]];
-        [result appendString:[self escapeHTMLAttribute:proxied]];
-        lastLocation = NSMaxRange([match rangeAtIndex:2]);
+        NSString *newTag = [tag stringByReplacingOccurrencesOfString:urlString withString:[self escapeHTMLAttribute:proxied]];
+        if (imgDimAttrRegex) {
+            newTag = [imgDimAttrRegex stringByReplacingMatchesInString:newTag options:0 range:NSMakeRange(0, newTag.length) withTemplate:@""];
+        }
+        [result appendString:[html substringWithRange:NSMakeRange(lastLocation, match.range.location - lastLocation)]];
+        [result appendString:newTag];
+        lastLocation = NSMaxRange(match.range);
     }];
     if (lastLocation == 0) return html;
     [result appendString:[html substringFromIndex:lastLocation]];
@@ -1373,7 +1386,7 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
 
         "li.task-list-item{list-style:none;margin-left:-18px;}"
         "li.task-list-item input{margin-right:6px;vertical-align:middle;}"
-        "img{max-width:100%;height:auto;}"
+        "img{max-width:100%;height:auto !important;}"
 
         "img[src*=\"_badge=1\"]{height:20px;width:auto;max-width:100%;}"
         "hr{border:none;border-top:1px solid #ddd;margin:14px 0;}"
@@ -1489,12 +1502,14 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
          "img.setAttribute('data-gh-done','1');bridge();});"
 
          "img.addEventListener('error',function(){"
+         "if((img.src||'').indexOf('data:')===0){clearTimeout(timer);fallback(img);return;}"
          "if(img.getAttribute('data-gh-retried')){clearTimeout(timer);fallback(img);return;}"
          "img.setAttribute('data-gh-retried','1');"
          "setTimeout(function(){"
          "if(img.getAttribute('data-gh-done'))return;"
-         "img.src=img.src+(img.src.indexOf('?')>=0?'&':'?')+'gh_retry=1';"
-         "},1500);"
+         "if(img.src.indexOf('https://wsrv.nl/')===0){img.src=img.src.replace('https://wsrv.nl/','https://images.weserv.nl/');}"
+         "else{img.src=img.src+(img.src.indexOf('?')>=0?'&':'?')+'gh_retry=1';}"
+         "},1200);"
          "});"
          "})(imgs[i]);"
          "}"

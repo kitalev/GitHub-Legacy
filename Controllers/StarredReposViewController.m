@@ -127,13 +127,10 @@
     self.searchBar.delegate = self;
     self.searchBar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     self.searchBar.placeholder = GHL(@"Название репозитория");
+    self.searchBar.showsCancelButton = YES;
     self.searchHeader = [[UIView alloc] initWithFrame:self.searchBar.frame];
     [self.searchHeader addSubview:self.searchBar];
-    self.closeSearchButton = GHMakeButton(GHButtonStyleSecondary);
-    self.closeSearchButton.titleLabel.font = [UIFont boldSystemFontOfSize:13];
-    self.closeSearchButton.contentEdgeInsets = UIEdgeInsetsMake(0, 8, 0, 8);
-    [self.closeSearchButton addTarget:self action:@selector(closeStarredSearch) forControlEvents:UIControlEventTouchUpInside];
-    [self.searchHeader addSubview:self.closeSearchButton];
+    self.closeSearchButton = nil;
     [self layoutSearchHeader];
     self.searchBar.barStyle = [GHThemeManager sharedManager].darkModeEnabled ? UIBarStyleBlack : UIBarStyleDefault;
     [self updateSignInHeader];
@@ -146,11 +143,8 @@
     CGFloat width = self.tableView.bounds.size.width;
     self.searchHeader.frame = CGRectMake(0, 0, width, 44);
     self.searchHeader.backgroundColor = GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHBackgroundColor();
-    GHStyleButton(self.closeSearchButton, GHButtonStyleSecondary);
-    [self.closeSearchButton setTitle:GHL(@"Закрыть") forState:UIControlStateNormal];
-    CGFloat buttonWidth = MAX(44, ceil([self.closeSearchButton sizeThatFits:CGSizeMake(width, 32)].width));
-    self.closeSearchButton.frame = CGRectMake(width - buttonWidth - 6, 6, buttonWidth, 32);
-    self.searchBar.frame = CGRectMake(0, 0, MAX(0, width - buttonWidth - 10), 44);
+    self.searchBar.showsCancelButton = YES;
+    self.searchBar.frame = CGRectMake(0, 0, width, 44);
 }
 
 - (void)closeStarredSearch {

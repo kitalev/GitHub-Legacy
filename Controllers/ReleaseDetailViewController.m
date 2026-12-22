@@ -841,13 +841,16 @@ static const CGFloat kReactionsRowHeight = 46.0;
         button.tag = kReactionButtonTagBase + i;
         [button setTitleColor:isMine ? GHReactionAccentColor() : GHPrimaryTextColor() forState:UIControlStateNormal];
         if (useTwemoji) {
-            UIImage *placeholder = GHReactionPlaceholderImage(16.0);
-            [button setImage:placeholder forState:UIControlStateNormal];
-            __weak UIButton *weakButton = button;
-            GHLoadReactionTwemoji(content, 16.0, ^(UIImage *image) {
-                UIButton *strongButton = weakButton;
-                if (strongButton && image) [strongButton setImage:image forState:UIControlStateNormal];
-            });
+            NSString *hex = GHReactionTwemojiHex(content);
+            UIImage *cached = hex.length ? [GHReactionTwemojiCache() objectForKey:[NSString stringWithFormat:@"%@-16", hex]] : nil;
+            [button setImage:(cached ?: GHReactionPlaceholderImage(16.0)) forState:UIControlStateNormal];
+            if (!cached) {
+                __weak UIButton *weakButton = button;
+                GHLoadReactionTwemoji(content, 16.0, ^(UIImage *image) {
+                    UIButton *strongButton = weakButton;
+                    if (strongButton && image) [strongButton setImage:image forState:UIControlStateNormal];
+                });
+            }
         }
         [button addTarget:self action:@selector(reactionPillTapped:) forControlEvents:UIControlEventTouchUpInside];
 
@@ -1065,6 +1068,7 @@ static const CGFloat kReactionsRowHeight = 46.0;
 
     id existingReactionID = self.myReactionIDs[content];
     BOOL wasMine = existingReactionID != nil;
+    if (wasMine && [existingReactionID longLongValue] <= 0) return;
     self.reactionsActionInProgress = YES;
 
     NSMutableDictionary *counts = [self.reactionCounts mutableCopy] ?: [NSMutableDictionary dictionary];
@@ -1131,11 +1135,16 @@ static const CGFloat kReactionsRowHeight = 46.0;
                 updatedMine[content] = realID;
                 strongSelf.myReactionIDs = updatedMine;
             }
+            [strongSelf reloadReactionsRowAnimated];
         }];
     }
 }
 
 - (void)reloadReactionsRowAnimated {
+    if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+        [self.tableView reloadData];
+        return;
+    }
     [UIView transitionWithView:self.tableView
                        duration:0.2
                         options:UIViewAnimationOptionTransitionCrossDissolve

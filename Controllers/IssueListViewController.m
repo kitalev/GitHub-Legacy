@@ -141,18 +141,15 @@ static const NSInteger kLabelSheetTag = 2;
     self.searchBar = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 44)];
     self.searchBar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     self.searchBar.placeholder = GHL(@"Поиск по задачам");
+    self.searchBar.showsCancelButton = YES;
     self.searchBar.delegate = self;
 
-    self.closeSearchButton = GHMakeButton(GHButtonStyleSecondary);
-    self.closeSearchButton.titleLabel.font = [UIFont boldSystemFontOfSize:13];
-    self.closeSearchButton.contentEdgeInsets = UIEdgeInsetsMake(0, 8, 0, 8);
-    [self.closeSearchButton addTarget:self action:@selector(closeIssueSearch) forControlEvents:UIControlEventTouchUpInside];
+    self.closeSearchButton = nil;
 
     self.searchRow = [[UIView alloc] initWithFrame:CGRectMake(0, 52, self.view.bounds.size.width, 44)];
     self.searchRow.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     self.searchRow.hidden = YES;
     [self.searchRow addSubview:self.searchBar];
-    [self.searchRow addSubview:self.closeSearchButton];
 
     UIView *headerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 52)];
     headerView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
@@ -271,11 +268,8 @@ static const NSInteger kLabelSheetTag = 2;
 - (void)layoutSearchRow {
     if (!self.searchRow) return;
     CGFloat width = self.headerView.bounds.size.width;
-    GHStyleButton(self.closeSearchButton, GHButtonStyleSecondary);
-    [self.closeSearchButton setTitle:GHL(@"Закрыть") forState:UIControlStateNormal];
-    CGFloat buttonWidth = MAX(44, ceil([self.closeSearchButton sizeThatFits:CGSizeMake(width, 32)].width));
-    self.closeSearchButton.frame = CGRectMake(width - buttonWidth - 6, 6, buttonWidth, 32);
-    self.searchBar.frame = CGRectMake(0, 0, MAX(0, width - buttonWidth - 10), 44);
+    self.searchBar.showsCancelButton = YES;
+    self.searchBar.frame = CGRectMake(0, 0, width, 44);
     self.searchRow.hidden = !self.searchVisible;
     CGFloat targetHeight = self.searchVisible ? 96.0 : 52.0;
     if (fabs(self.headerView.frame.size.height - targetHeight) > 0.5) {
@@ -630,6 +624,8 @@ static const NSInteger kLabelSheetTag = 2;
     self.searchLoading = NO;
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(performServerSearch) object:nil];
     [searchBar resignFirstResponder];
+    self.searchVisible = NO;
+    [self layoutSearchRow];
     if (self.filterQualifier.length > 0) [self performServerSearch];
     [self.tableView reloadData];
 }
