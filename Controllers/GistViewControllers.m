@@ -1,4 +1,5 @@
 #import "GistViewControllers.h"
+#import "ReadmeViewController.h"
 #import "GHAPIClient.h"
 #import "GHAuthManager.h"
 #import "GHCompat.h"
@@ -151,6 +152,7 @@ static NSString *GHGistTitle(NSDictionary *gist) {
     if (gistID.length == 0) return;
     GistFilesViewController *filesVC = [[GistFilesViewController alloc] init];
     filesVC.gistID = gistID;
+    filesVC.gistHTMLURL = GHGistString(gist[@"html_url"]);
     filesVC.title = GHGistTitle(gist);
     [self.navigationController pushViewController:filesVC animated:YES];
 }
@@ -158,6 +160,26 @@ static NSString *GHGistTitle(NSDictionary *gist) {
 @end
 
 @implementation GistFilesViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    UIBarButtonItem *shareItem = GHMakeShareBarButtonItem(self, @selector(shareGistLink));
+    if (self.spinner) {
+        UIBarButtonItem *spinnerItem = [[UIBarButtonItem alloc] initWithCustomView:self.spinner];
+        self.navigationItem.rightBarButtonItems = @[shareItem, spinnerItem];
+    } else {
+        self.navigationItem.rightBarButtonItem = shareItem;
+    }
+}
+
+- (void)shareGistLink {
+    NSString *urlString = self.gistHTMLURL.length > 0
+        ? self.gistHTMLURL
+        : (self.gistID.length > 0 ? [NSString stringWithFormat:@"https://gist.github.com/%@", self.gistID] : nil);
+    NSURL *url = urlString.length > 0 ? [NSURL URLWithString:urlString] : nil;
+    if (!url) return;
+    GHPresentLinkActionSheet(self, url, self.title);
+}
 
 - (void)loadContents {
     [self.spinner startAnimating];
@@ -175,6 +197,9 @@ static NSString *GHGistTitle(NSDictionary *gist) {
             return;
         }
         NSDictionary *gist = [jsonObject isKindOfClass:[NSDictionary class]] ? jsonObject : nil;
+        if (self.gistHTMLURL.length == 0) {
+            self.gistHTMLURL = GHGistString(gist[@"html_url"]);
+        }
         NSMutableArray *entries = [NSMutableArray array];
         for (NSDictionary *file in GHGistFiles(gist)) {
             NSString *name = GHGistString(file[@"filename"]) ?: @"";
@@ -190,12 +215,16 @@ static NSString *GHGistTitle(NSDictionary *gist) {
 
 - (void)openFileEntry:(NSDictionary *)entry {
     NSString *name = GHGistString(entry[@"name"]) ?: @"";
+    NSString *rawURLString = GHGistString(entry[@"download_url"]);
+    NSURL *shareURL = rawURLString.length > 0
+        ? [NSURL URLWithString:rawURLString]
+        : (self.gistHTMLURL.length > 0 ? [NSURL URLWithString:self.gistHTMLURL] : nil);
     NSString *content = [entry[@"gist_truncated"] boolValue] ? nil : GHGistString(entry[@"gist_content"]);
     if (content != nil) {
-        [self presentText:content name:name];
+        [self presentText:content name:name shareURL:shareURL];
         return;
     }
-    NSURL *rawURL = GHGistString(entry[@"download_url"]) ? [NSURL URLWithString:entry[@"download_url"]] : nil;
+    NSURL *rawURL = rawURLString.length > 0 ? [NSURL URLWithString:rawURLString] : nil;
     if (rawURL == nil) return;
     [self.spinner startAnimating];
     __weak typeof(self) weakSelf = self;
@@ -213,19 +242,20 @@ static NSString *GHGistTitle(NSDictionary *gist) {
             [alert show];
             return;
         }
-        [strongSelf presentText:text name:name];
+        [strongSelf presentText:text name:name shareURL:shareURL];
     }];
 }
 
-- (void)presentText:(NSString *)text name:(NSString *)name {
+- (void)presentText:(NSString *)text name:(NSString *)name shareURL:(NSURL *)shareURL {
     text = [[text stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"] stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
     NSString *ext = [[name pathExtension] lowercaseString];
     if ([@[@"md", @"markdown", @"mdown"] containsObject:ext]) {
         NSString *body = [GHMarkdownRenderer bodyHTMLFromMarkdown:text];
-        [self pushViewerWithHTML:[GHMarkdownRenderer htmlDocumentWrappingBody:body] baseURL:nil title:name rawText:text];
+        ReadmeViewController *viewerVC = [self pushViewerWithHTML:[GHMarkdownRenderer htmlDocumentWrappingBody:body] baseURL:nil title:name rawText:text];
+        viewerVC.shareURL = shareURL;
         return;
     }
-    [self openCodeViewerForText:text baseURL:nil title:name];
+    [self openCodeViewerForText:text baseURL:nil title:name shareURL:shareURL];
 }
 
 @end

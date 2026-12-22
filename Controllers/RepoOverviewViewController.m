@@ -720,6 +720,9 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 
     readmeVC.ownerLogin = [self ownerLogin];
     readmeVC.repoName = [self repoName];
+    if (readmeVC.ownerLogin.length > 0 && readmeVC.repoName.length > 0) {
+        readmeVC.shareURL = [NSURL URLWithString:[NSString stringWithFormat:@"https://github.com/%@/%@#readme", readmeVC.ownerLogin, readmeVC.repoName]];
+    }
     readmeVC.initialScrollOffset = scrollOffset;
 
     __weak typeof(self) weakSelf = self;

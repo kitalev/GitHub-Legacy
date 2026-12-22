@@ -210,7 +210,6 @@ static const NSInteger kLabelSheetTag = 2;
 }
 
 - (void)applyTheme {
-    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
     GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
     self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
@@ -218,11 +217,7 @@ static const NSInteger kLabelSheetTag = 2;
     self.headerView.backgroundColor = GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHBackgroundColor();
     [self updateFilterChipAppearance];
 
-    self.searchBar.barStyle = dark ? UIBarStyleBlack : UIBarStyleDefault;
-    if ([self.searchBar respondsToSelector:@selector(setBackgroundImage:)]) {
-        self.searchBar.backgroundImage = [self solidColorImage:self.headerView.backgroundColor];
-    }
-    self.searchBar.tintColor = GHUsesLegacyLook() ? (dark ? [UIColor colorWithWhite:0.20 alpha:1.0] : [UIColor colorWithRed:0.45 green:0.53 blue:0.65 alpha:1.0]) : GHTintColor();
+    GHStyleSearchBar(self.searchBar, self.headerView.backgroundColor);
 
     self.searchRow.backgroundColor = self.headerView.backgroundColor;
     [self layoutSearchRow];

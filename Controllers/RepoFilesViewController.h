@@ -17,6 +17,7 @@
 - (void)endRefreshing;
 - (void)openFileEntry:(NSDictionary *)entry;
 - (void)openCodeViewerForText:(NSString *)text baseURL:(NSURL *)baseURL title:(NSString *)title;
+- (void)openCodeViewerForText:(NSString *)text baseURL:(NSURL *)baseURL title:(NSString *)title shareURL:(NSURL *)shareURL;
 - (ReadmeViewController *)pushViewerWithHTML:(NSString *)html baseURL:(NSURL *)baseURL title:(NSString *)title rawText:(NSString *)rawText;
 
 @end

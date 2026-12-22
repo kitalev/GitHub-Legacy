@@ -226,6 +226,14 @@ static NSString * const kFileCellID = @"RepoFileCell";
                 : [NSString stringWithFormat:@"https://raw.githubusercontent.com/%@/%@/HEAD/", strongSelf.ownerLogin, strongSelf.repoName];
             NSURL *baseURL = [NSURL URLWithString:baseURLString];
 
+            NSString *htmlURLString = [fileDict[@"html_url"] isKindOfClass:[NSString class]] ? fileDict[@"html_url"]
+                : ([entry[@"html_url"] isKindOfClass:[NSString class]] ? entry[@"html_url"] : nil);
+            NSURL *shareURL = htmlURLString.length > 0 ? [NSURL URLWithString:htmlURLString] : nil;
+            if (!shareURL && strongSelf.ownerLogin.length > 0 && strongSelf.repoName.length > 0 && path.length > 0) {
+                NSString *ref = strongSelf.branch.length > 0 ? strongSelf.branch : @"HEAD";
+                shareURL = [NSURL URLWithString:[NSString stringWithFormat:@"https://github.com/%@/%@/blob/%@/%@", strongSelf.ownerLogin, strongSelf.repoName, ref, path]];
+            }
+
             BOOL isMarkdown = [[RepoFilesViewController markdownExtensions] containsObject:ext];
             if (isMarkdown) {
 
@@ -237,17 +245,22 @@ static NSString * const kFileCellID = @"RepoFileCell";
                                                                           repoName:strongSelf.repoName];
                 NSString *fullHTML = [GHMarkdownRenderer htmlDocumentWrappingBody:bodyHTML];
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    [weakSelf2 pushViewerWithHTML:fullHTML baseURL:baseURL title:name rawText:text];
+                    ReadmeViewController *viewerVC = [weakSelf2 pushViewerWithHTML:fullHTML baseURL:baseURL title:name rawText:text];
+                    viewerVC.shareURL = shareURL;
                 });
                 return;
             }
 
-            [weakSelf2 openCodeViewerForText:text baseURL:baseURL title:name];
+            [weakSelf2 openCodeViewerForText:text baseURL:baseURL title:name shareURL:shareURL];
         });
     }];
 }
 
 - (void)openCodeViewerForText:(NSString *)text baseURL:(NSURL *)baseURL title:(NSString *)title {
+    [self openCodeViewerForText:text baseURL:baseURL title:title shareURL:nil];
+}
+
+- (void)openCodeViewerForText:(NSString *)text baseURL:(NSURL *)baseURL title:(NSString *)title shareURL:(NSURL *)shareURL {
     NSMutableArray *lines = [[text componentsSeparatedByString:@"\n"] mutableCopy];
 
     if (lines.count > 0 && [lines.lastObject isEqualToString:@""]) {
@@ -270,6 +283,7 @@ static NSString * const kFileCellID = @"RepoFileCell";
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
         ReadmeViewController *viewerVC = [strongSelf pushViewerWithHTML:firstChunkHTML baseURL:baseURL title:title rawText:text];
+        viewerVC.shareURL = shareURL;
 
         if (totalChunks <= 1) return;
 
@@ -348,7 +362,10 @@ static NSString * const kFileCellID = @"RepoFileCell";
         "</style>",
         dark ? @"#30363d" : @"#d0d7de", dark ? @"#8b949e" : @"#59636e"];
 
-    [self pushViewerWithHTML:[GHMarkdownRenderer htmlDocumentWrappingBody:body] baseURL:nil title:name];
+    ReadmeViewController *viewerVC = [self pushViewerWithHTML:[GHMarkdownRenderer htmlDocumentWrappingBody:body] baseURL:nil title:name];
+    NSString *htmlURLString = [entry[@"html_url"] isKindOfClass:[NSString class]] ? entry[@"html_url"] : nil;
+    viewerVC.shareURL = htmlURLString.length > 0 ? [NSURL URLWithString:htmlURLString]
+        : (downloadURLString.length > 0 ? [NSURL URLWithString:downloadURLString] : nil);
 }
 
 static const NSInteger kCodeChunkSize = 300;

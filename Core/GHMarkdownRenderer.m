@@ -30,6 +30,69 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     return [regex stringByReplacingMatchesInString:string options:0 range:NSMakeRange(0, string.length) withTemplate:replacement];
 }
 
+static NSCache *GHInlineImageCache(void) {
+    static NSCache *cache = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [[NSCache alloc] init];
+        cache.countLimit = 24;
+    });
+    return cache;
+}
+
+@interface GHInlineImageURLProtocol : NSURLProtocol
+@end
+
+@implementation GHInlineImageURLProtocol
+
++ (BOOL)canInitWithRequest:(NSURLRequest *)request {
+    return [request.URL.host isEqualToString:@"gh-inline.local"];
+}
+
++ (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request {
+    return request;
+}
+
+- (void)startLoading {
+    NSString *key = self.request.URL.lastPathComponent;
+    NSDictionary *entry = key.length > 0 ? [GHInlineImageCache() objectForKey:key] : nil;
+    NSData *data = [entry isKindOfClass:[NSDictionary class]] ? entry[@"data"] : nil;
+    NSString *mime = [entry isKindOfClass:[NSDictionary class]] ? entry[@"mime"] : nil;
+    if (data.length == 0) {
+        NSError *error = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorFileDoesNotExist userInfo:nil];
+        [self.client URLProtocol:self didFailWithError:error];
+        return;
+    }
+    NSURLResponse *response = [[NSURLResponse alloc] initWithURL:self.request.URL
+                                                        MIMEType:(mime.length > 0 ? mime : @"image/png")
+                                           expectedContentLength:(NSInteger)data.length
+                                                textEncodingName:nil];
+    [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
+    [self.client URLProtocol:self didLoadData:data];
+    [self.client URLProtocolDidFinishLoading:self];
+}
+
+- (void)stopLoading {
+}
+
+@end
+
+static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSString *ext) {
+    if (data.length == 0) return nil;
+    static dispatch_once_t protoOnce;
+    dispatch_once(&protoOnce, ^{
+        [NSURLProtocol registerClass:[GHInlineImageURLProtocol class]];
+    });
+    static NSInteger counter = 0;
+    NSInteger idx = 0;
+    @synchronized ([GHInlineImageURLProtocol class]) {
+        idx = ++counter;
+    }
+    NSString *key = [NSString stringWithFormat:@"img_%ld.%@", (long)idx, ext ?: @"png"];
+    [GHInlineImageCache() setObject:@{@"data": data, @"mime": (mime ?: @"image/png")} forKey:key];
+    return [NSString stringWithFormat:@"http://gh-inline.local/%@", key];
+}
+
 @implementation GHMarkdownRenderer
 
 + (NSString *)replaceMatchesInString:(NSString *)string
@@ -953,21 +1016,19 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
 
                 BOOL gif = imageData.length >= 6 && (memcmp(imageData.bytes, "GIF87a", 6) == 0 ||
                                                      memcmp(imageData.bytes, "GIF89a", 6) == 0);
-                BOOL directPNG = preIOS3 && !gif && imageData.length >= 8 && imageData.length <= 250 * 1024 &&
-                                 memcmp(imageData.bytes, "\x89PNG\r\n\x1a\n", 8) == 0;
                 NSData *compressed = nil;
-                NSString *mimePrefix = nil;
+                NSString *mimeType = nil;
+                NSString *ext = nil;
                 if (gif) {
                     compressed = imageData;
-                    mimePrefix = @"data:image/gif;base64,";
-                } else if (directPNG) {
-                    compressed = imageData;
-                    mimePrefix = @"data:image/png;base64,";
+                    mimeType = @"image/gif";
+                    ext = @"gif";
                 } else {
                     compressed = [self downscaledImageDataFromImageData:imageData
                                                                  asPNG:preIOS3
                                                               maxWidth:(preIOS3 ? 480.0 : 640.0)];
-                    mimePrefix = preIOS3 ? @"data:image/png;base64," : @"data:image/jpeg;base64,";
+                    mimeType = preIOS3 ? @"image/png" : @"image/jpeg";
+                    ext = preIOS3 ? @"png" : @"jpg";
                 }
                 if (compressed.length == 0) {
 
@@ -982,10 +1043,14 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
                     break;
                 }
 
-                NSString *base64 = [self base64StringFromData:compressed];
-                if (base64.length == 0) break;
-
-                replacement = [mimePrefix stringByAppendingString:base64];
+                if (preIOS3) {
+                    replacement = GHRegisterInlineImageData(compressed, mimeType, ext);
+                    if (replacement.length == 0) break;
+                } else {
+                    NSString *base64 = [self base64StringFromData:compressed];
+                    if (base64.length == 0) break;
+                    replacement = [NSString stringWithFormat:@"data:%@;base64,%@", mimeType, base64];
+                }
                 inlinedCount += 1;
                 inlinedBytes += compressed.length;
                 break;

@@ -92,8 +92,133 @@ static id GHCellComponent(UITableViewCell *cell, SEL selector) {
     return view;
 }
 
+@interface GHLegacyGroupedCellBackground : UIView {
+    UIColor *_fillColor;
+    UIColor *_borderColor;
+    UIRectCorner _roundedCorners;
+    BOOL _drawBottomSeparator;
+}
+@property (nonatomic, retain) UIColor *fillColor;
+@property (nonatomic, retain) UIColor *borderColor;
+@property (nonatomic, assign) UIRectCorner roundedCorners;
+@property (nonatomic, assign) BOOL drawBottomSeparator;
+@end
+
+@implementation GHLegacyGroupedCellBackground
+@synthesize fillColor = _fillColor;
+@synthesize borderColor = _borderColor;
+@synthesize roundedCorners = _roundedCorners;
+@synthesize drawBottomSeparator = _drawBottomSeparator;
+
+- (id)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.backgroundColor = [UIColor clearColor];
+        self.opaque = NO;
+        self.contentMode = UIViewContentModeRedraw;
+    }
+    return self;
+}
+
+- (void)dealloc {
+    [_fillColor release];
+    [_borderColor release];
+    [super dealloc];
+}
+
+- (void)drawRect:(CGRect)rect {
+    CGRect bounds = self.bounds;
+    if (bounds.size.width <= 2 || bounds.size.height <= 2) return;
+    CGRect cardRect = CGRectInset(bounds, 0.5f, 0.0f);
+    if (self.roundedCorners & (UIRectCornerTopLeft | UIRectCornerTopRight)) {
+        cardRect.origin.y += 0.5f;
+        cardRect.size.height -= 0.5f;
+    }
+    if (self.roundedCorners & (UIRectCornerBottomLeft | UIRectCornerBottomRight)) {
+        cardRect.size.height -= 0.5f;
+    }
+    CGSize radii = CGSizeMake(10.0f, 10.0f);
+    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:cardRect
+                                               byRoundingCorners:self.roundedCorners
+                                                     cornerRadii:radii];
+    if (self.fillColor) {
+        [self.fillColor setFill];
+        [path fill];
+    }
+    if (self.borderColor) {
+        [self.borderColor setStroke];
+        path.lineWidth = 1.0f;
+        [path stroke];
+    }
+    if (self.drawBottomSeparator && self.borderColor) {
+        [self.borderColor setFill];
+        UIRectFill(CGRectMake(cardRect.origin.x, bounds.size.height - 1.0f, cardRect.size.width, 1.0f));
+    }
+}
+
+@end
+
+static BOOL GHColorIsDarkOpaque(UIColor *color) {
+    if (!color) return NO;
+    CGColorRef cgColor = color.CGColor;
+    if (!cgColor) return NO;
+    size_t count = CGColorGetNumberOfComponents(cgColor);
+    const CGFloat *comps = CGColorGetComponents(cgColor);
+    if (count < 2) return NO;
+    CGFloat alpha = comps[count - 1];
+    if (alpha < 0.5f) return NO;
+    CGFloat luminance = (count == 2) ? comps[0] : (0.299f * comps[0] + 0.587f * comps[1] + 0.114f * comps[2]);
+    return luminance < 0.5f;
+}
+
+static void GHUpdateLegacyGroupedCellBackground(UITableViewCell *cell) {
+    UIView *parent = cell.superview;
+    UITableView *table = nil;
+    while (parent) {
+        if ([parent isKindOfClass:[UITableView class]]) {
+            table = (UITableView *)parent;
+            break;
+        }
+        parent = parent.superview;
+    }
+    if (!table || table.style != UITableViewStyleGrouped) return;
+
+    UIView *existingBg = cell.backgroundView;
+    BOOL isOurBg = [existingBg isKindOfClass:[GHLegacyGroupedCellBackground class]];
+    BOOL isSystemBg = existingBg && [NSStringFromClass([existingBg class]) rangeOfString:@"GroupTableViewCellBackground"].location != NSNotFound;
+    if (existingBg && !isOurBg && !isSystemBg) return;
+
+    if (GHColorIsDarkOpaque(cell.backgroundColor)) {
+        NSIndexPath *ip = [table indexPathForCell:cell];
+        NSInteger rows = ip ? [table numberOfRowsInSection:ip.section] : 1;
+        UIRectCorner corners = 0;
+        if (rows <= 1) {
+            corners = UIRectCornerAllCorners;
+        } else if (ip.row == 0) {
+            corners = UIRectCornerTopLeft | UIRectCornerTopRight;
+        } else if (ip.row == rows - 1) {
+            corners = UIRectCornerBottomLeft | UIRectCornerBottomRight;
+        }
+        GHLegacyGroupedCellBackground *bg = isOurBg
+            ? (GHLegacyGroupedCellBackground *)existingBg
+            : [[[GHLegacyGroupedCellBackground alloc] initWithFrame:cell.bounds] autorelease];
+        bg.fillColor = cell.backgroundColor;
+        bg.borderColor = [UIColor colorWithWhite:0.24f alpha:1.0f];
+        bg.roundedCorners = corners;
+        bg.drawBottomSeparator = (ip != nil && ip.row < rows - 1);
+        if (!isOurBg) {
+            cell.backgroundView = bg;
+        } else {
+            [bg setNeedsDisplay];
+        }
+        cell.contentView.backgroundColor = [UIColor clearColor];
+    } else if (isOurBg) {
+        cell.backgroundView = nil;
+    }
+}
+
 static void GHLayoutCell(UITableViewCell *cell, SEL selector) {
     ((void (*)(id, SEL))originalLayout)(cell, selector);
+    GHUpdateLegacyGroupedCellBackground(cell);
     UILabel *title = objc_getAssociatedObject(cell, &titleKey);
     UILabel *detail = objc_getAssociatedObject(cell, &detailKey);
     UIImageView *icon = objc_getAssociatedObject(cell, &imageKey);

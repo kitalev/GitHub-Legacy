@@ -9,4 +9,5 @@
 // The files of one gist, opened in the same viewer as repository files.
 @interface GistFilesViewController : RepoFilesViewController
 @property (nonatomic, copy) NSString *gistID;
+@property (nonatomic, copy) NSString *gistHTMLURL;
 @end

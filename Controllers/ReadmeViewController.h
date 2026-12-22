@@ -19,6 +19,7 @@
 
 // Raw file contents; when set, the viewer offers a "Copy" action.
 @property (nonatomic, copy) NSString *rawText;
+@property (nonatomic, strong) NSURL *shareURL;
 
 + (BOOL)repoTextFileInfoFromURL:(NSURL *)url
                        ownerLogin:(NSString **)ownerLogin

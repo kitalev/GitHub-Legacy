@@ -110,7 +110,7 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
                                                                               target:self
                                                                               action:@selector(toggleFindBar)];
     NSMutableArray *rightItems = [NSMutableArray arrayWithObject:findItem];
-    if (self.rawText != nil) {
+    if (self.rawText != nil || self.shareURL != nil) {
         [rightItems addObject:GHMakeShareBarButtonItem(self, @selector(showFileActions))];
     }
     [rightItems addObject:[[UIBarButtonItem alloc] initWithCustomView:self.spinner]];
@@ -141,12 +141,23 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
 }
 
 - (void)showFileActions {
-    UIActionSheet *sheet = [[UIActionSheet alloc] initWithTitle:nil
+    BOOL hasPasteboard = (NSClassFromString(@"UIPasteboard") != nil);
+    UIActionSheet *sheet = [[UIActionSheet alloc] initWithTitle:self.shareURL.absoluteString
                                                        delegate:self
-                                              cancelButtonTitle:GHL(@"Отмена")
+                                              cancelButtonTitle:nil
                                          destructiveButtonTitle:nil
-                                              otherButtonTitles:GHL(@"Скопировать"), nil];
-    if (self.tabBarController.tabBar) {
+                                              otherButtonTitles:nil];
+    if (self.rawText != nil && hasPasteboard) {
+        [sheet addButtonWithTitle:GHL(@"Скопировать")];
+    }
+    if (self.shareURL != nil && hasPasteboard) {
+        [sheet addButtonWithTitle:GHL(@"Скопировать ссылку")];
+    }
+    if (self.shareURL != nil) {
+        [sheet addButtonWithTitle:GHL(@"Открыть в Safari")];
+    }
+    sheet.cancelButtonIndex = [sheet addButtonWithTitle:GHL(@"Отмена")];
+    if (self.tabBarController.tabBar && !self.tabBarController.tabBar.hidden) {
         [sheet showFromTabBar:self.tabBarController.tabBar];
     } else {
         [sheet showInView:self.view];
@@ -154,14 +165,21 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
 }
 
 - (void)actionSheet:(UIActionSheet *)actionSheet clickedButtonAtIndex:(NSInteger)buttonIndex {
-    if (buttonIndex == actionSheet.cancelButtonIndex || self.rawText == nil) return;
-    GHCopyText(self.rawText);
-    UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Скопировано")
-                                                    message:nil
-                                                   delegate:nil
-                                          cancelButtonTitle:@"OK"
-                                          otherButtonTitles:nil];
-    [alert show];
+    if (buttonIndex == actionSheet.cancelButtonIndex) return;
+    NSString *title = [actionSheet buttonTitleAtIndex:buttonIndex];
+    if ([title isEqualToString:GHL(@"Скопировать")] && self.rawText != nil) {
+        GHCopyText(self.rawText);
+        UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Скопировано")
+                                                        message:nil
+                                                       delegate:nil
+                                              cancelButtonTitle:@"OK"
+                                              otherButtonTitles:nil];
+        [alert show];
+    } else if ([title isEqualToString:GHL(@"Скопировать ссылку")] && self.shareURL != nil) {
+        GHCopyText(self.shareURL.absoluteString);
+    } else if ([title isEqualToString:GHL(@"Открыть в Safari")] && self.shareURL != nil) {
+        [[UIApplication sharedApplication] openURL:self.shareURL];
+    }
 }
 
 - (void)installWebView {
@@ -296,15 +314,8 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
 
 - (void)applyFindBarTheme {
     if (!self.findBar) return;
-    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
     self.findBar.backgroundColor = GHBackgroundColor();
-    self.findField.barStyle = dark ? UIBarStyleBlack : UIBarStyleDefault;
-    self.findField.tintColor = GHTintColor();
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(1, 1), NO, 0);
-    [GHBackgroundColor() setFill];
-    UIRectFill(CGRectMake(0, 0, 1, 1));
-    self.findField.backgroundImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
+    GHStyleSearchBar(self.findField, GHBackgroundColor());
     self.findField.placeholder = GHL(@"Найти в тексте");
     self.findCountLabel.textColor = GHSecondaryTextColor();
     GHStyleSegmentedControl(self.findNavigation);
@@ -972,6 +983,7 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
                 readmeVC.ownerLogin = ownerLogin;
                 readmeVC.repoName = repoName;
                 readmeVC.title = path.lastPathComponent;
+                readmeVC.shareURL = fallbackURL ?: [NSURL URLWithString:[NSString stringWithFormat:@"https://github.com/%@/%@/blob/HEAD/%@", ownerLogin, repoName, path]];
                 [strongFromVC2.navigationController pushViewController:readmeVC animated:YES];
             });
         });

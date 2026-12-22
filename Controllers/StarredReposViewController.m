@@ -132,7 +132,7 @@
     [self.searchHeader addSubview:self.searchBar];
     self.closeSearchButton = nil;
     [self layoutSearchHeader];
-    self.searchBar.barStyle = [GHThemeManager sharedManager].darkModeEnabled ? UIBarStyleBlack : UIBarStyleDefault;
+    GHStyleSearchBar(self.searchBar, self.searchHeader.backgroundColor);
     [self updateSignInHeader];
     [self.tableView scrollRectToVisible:self.searchHeader.frame animated:NO];
     [self.searchBar becomeFirstResponder];
@@ -216,8 +216,8 @@
     GHStyleSettingsButton(self.settingsButton);
     UIColor *iconColor = GHUsesLegacyLook() ? [UIColor whiteColor] : GHSettingsIconColor();
     GHStyleBarIconButton(self.searchButton, [GHIconRenderer searchIconWithColor:iconColor size:18]);
-    self.searchBar.barStyle = [GHThemeManager sharedManager].darkModeEnabled ? UIBarStyleBlack : UIBarStyleDefault;
     [self layoutSearchHeader];
+    GHStyleSearchBar(self.searchBar, self.searchHeader ? self.searchHeader.backgroundColor : GHBackgroundColor());
     GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
     self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;

@@ -88,6 +88,7 @@ UIView *GHGroupedSectionHeaderView(NSString *title);
 CGFloat GHGroupedSectionHeaderHeight(NSString *title);
 UIImage *GHGlossyDiscImageWithColors(UIImage *icon, CGFloat diameter, UIColor *top, UIColor *bottom, UIColor *border);
 void GHStyleSegmentedControl(UISegmentedControl *control);
+void GHStyleSearchBar(UISearchBar *searchBar, UIColor *backgroundColor);
 UIFont *GHFlatSegmentFont(void);
 UIColor *GHFlatSegmentTintColor(void);
 UIColor *GHFlatSegmentSelectionColor(void);

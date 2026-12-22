@@ -197,11 +197,7 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
     self.tableView.separatorColor = GHSeparatorColor();
     self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
     self.spinner.activityIndicatorViewStyle = GHSpinnerStyle();
-    self.searchBar.barStyle = [GHThemeManager sharedManager].darkModeEnabled ? UIBarStyleBlack : UIBarStyleDefault;
-
-    UIImage *background = [self solidColorImage:GHBackgroundColor()];
-    self.searchBar.scopeBarBackgroundImage = background;
-    self.searchBar.backgroundImage = background;
+    GHStyleSearchBar(self.searchBar, GHBackgroundColor());
     BOOL darkMinimal = !GHUsesLegacyLook() && [GHThemeManager sharedManager].darkModeEnabled;
     UIImage *searchIcon = darkMinimal ? [GHIconRenderer searchIconWithColor:GHSecondaryTextColor() size:15] : nil;
     if ([searchIcon respondsToSelector:@selector(imageWithRenderingMode:)]) {
@@ -210,11 +206,6 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
     [self.searchBar setImage:searchIcon forSearchBarIcon:UISearchBarIconSearch state:UIControlStateNormal];
     if (!GHUsesLegacyLook() && ![UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)]) {
         [self.searchBar setSearchFieldBackgroundImage:[self flatSearchFieldImage] forState:UIControlStateNormal];
-    }
-
-    if (![UISegmentedControl instancesRespondToSelector:@selector(setBackgroundImage:forState:barMetrics:)]) {
-        BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
-        self.searchBar.tintColor = dark ? [UIColor colorWithWhite:0.15 alpha:1.0] : nil;
     }
     self.legacyScopeBar.backgroundColor = GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHBackgroundColor();
     self.legacyScopeBar.dark = [GHThemeManager sharedManager].darkModeEnabled;

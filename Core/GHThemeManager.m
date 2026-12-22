@@ -1158,8 +1158,86 @@ void GHStyleSegmentedControl(UISegmentedControl *control) {
     }
 }
 
+@interface GHLegacySwitchFaceView : UIView
+@property (nonatomic, assign) BOOL on;
+@property (nonatomic, assign) BOOL dark;
+@property (nonatomic, assign) BOOL legacy;
+@property (nonatomic, assign) BOOL enabled;
+@end
+
+@implementation GHLegacySwitchFaceView
+
+- (id)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.userInteractionEnabled = NO;
+        self.backgroundColor = [UIColor clearColor];
+        self.opaque = NO;
+        self.contentMode = UIViewContentModeRedraw;
+    }
+    return self;
+}
+
+- (void)drawRect:(CGRect)rect {
+    CGRect bounds = self.bounds;
+    CGFloat height = MIN(self.legacy ? 26.0 : 28.0, CGRectGetHeight(bounds));
+    CGFloat width = MIN(50.0, CGRectGetWidth(bounds));
+    if (height <= 4.0 || width <= 4.0) return;
+
+    CGFloat inset = 2.0;
+    CGFloat diameter = MAX(0.0, height - 2.0 * inset);
+    CGRect trackFrame = CGRectMake(CGRectGetWidth(bounds) - width,
+                                   floor((CGRectGetHeight(bounds) - height) / 2.0),
+                                   width, height);
+    CGRect thumbFrame = CGRectMake(CGRectGetMinX(trackFrame) + (self.on ? width - diameter - inset : inset),
+                                   CGRectGetMinY(trackFrame) + inset,
+                                   diameter, diameter);
+
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    CGContextSaveGState(context);
+    if (!self.enabled) CGContextSetAlpha(context, 0.6);
+
+    UIBezierPath *trackPath = [UIBezierPath bezierPathWithRoundedRect:trackFrame cornerRadius:height / 2.0];
+    if (self.legacy) {
+        UIColor *top = self.on ? [UIColor colorWithRed:0.14 green:0.34 blue:0.59 alpha:1.0]
+                               : [UIColor colorWithWhite:(self.dark ? 0.16 : 0.51) alpha:1.0];
+        UIColor *bottom = self.on ? [UIColor colorWithRed:0.38 green:0.64 blue:0.88 alpha:1.0]
+                                  : [UIColor colorWithWhite:(self.dark ? 0.35 : 0.83) alpha:1.0];
+        CGContextSaveGState(context);
+        [trackPath addClip];
+        GHFillVerticalGradient(context, trackFrame, top, bottom);
+        CGContextRestoreGState(context);
+        [[UIColor colorWithWhite:(self.dark ? 0.07 : 0.42) alpha:1.0] setStroke];
+        trackPath.lineWidth = 1.0;
+        [trackPath stroke];
+    } else {
+        UIColor *fill = self.on ? [UIColor colorWithRed:0.17 green:0.58 blue:0.31 alpha:1.0] : GHSeparatorColor();
+        [fill setFill];
+        [trackPath fill];
+    }
+
+    UIBezierPath *thumbPath = [UIBezierPath bezierPathWithOvalInRect:thumbFrame];
+    if (self.legacy) {
+        CGContextSaveGState(context);
+        [thumbPath addClip];
+        GHFillVerticalGradient(context, thumbFrame, [UIColor whiteColor], [UIColor colorWithWhite:0.67 alpha:1.0]);
+        CGContextRestoreGState(context);
+        [[UIColor colorWithWhite:0.54 alpha:1.0] setStroke];
+        thumbPath.lineWidth = 1.0;
+        [thumbPath stroke];
+    } else {
+        [[UIColor whiteColor] setFill];
+        [thumbPath fill];
+    }
+
+    CGContextRestoreGState(context);
+}
+
+@end
+
 @interface GHStyledSwitch : UISwitch
 @property (nonatomic, strong) UIView *face;
+@property (nonatomic, strong) GHLegacySwitchFaceView *legacyFace;
 @property (nonatomic, strong) UIView *track;
 @property (nonatomic, strong) UIView *thumb;
 @property (nonatomic, strong) CAGradientLayer *trackGradient;
@@ -1171,6 +1249,17 @@ void GHStyleSegmentedControl(UISegmentedControl *control) {
 @implementation GHStyledSwitch
 
 - (void)buildFace {
+    if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+        self.legacyFace = [[GHLegacySwitchFaceView alloc] initWithFrame:self.bounds];
+        self.legacyFace.legacy = GHUsesLegacyLook();
+        self.face = self.legacyFace;
+        [self addSubview:self.face];
+        [self addTarget:self action:@selector(switchValueChanged) forControlEvents:UIControlEventValueChanged];
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(switchThemeChanged)
+                                                     name:kGHThemeDidChangeNotification object:nil];
+        return;
+    }
+
     self.face = [[UIView alloc] initWithFrame:self.bounds];
     self.face.userInteractionEnabled = NO;
     self.face.opaque = YES;
@@ -1216,6 +1305,14 @@ void GHStyleSegmentedControl(UISegmentedControl *control) {
 
 - (void)updateFaceAnimated:(BOOL)animated {
     if (!self.face) return;
+    if (self.legacyFace) {
+        self.legacyFace.on = self.isOn;
+        self.legacyFace.dark = [GHThemeManager sharedManager].darkModeEnabled;
+        self.legacyFace.enabled = self.enabled;
+        self.displayedOn = self.isOn;
+        [self.legacyFace setNeedsDisplay];
+        return;
+    }
     BOOL legacy = self.trackGradient != nil;
     BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
     BOOL on = self.isOn;
@@ -1320,7 +1417,8 @@ UIBarButtonItem *GHMakeThemedTextBarButton(NSString *title, id target, SEL actio
     [button addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
     CGFloat width = ceil([button sizeThatFits:CGSizeMake(200, 30)].width);
     button.frame = CGRectMake(0, 0, width, 30);
-    return [[UIBarButtonItem alloc] initWithCustomView:button];
+    UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithCustomView:button];
+    return item;
 }
 
 UIButton *GHMakeButton(GHButtonStyle style) {
@@ -1494,13 +1592,13 @@ static UIImage *GHBarButtonBackground(BOOL dark, BOOL pressed, BOOL silver) {
                                       [UIColor colorWithRed:bottom - 0.02 green:bottom blue:bottom + 0.03 alpha:1],
                                       border, pressed ? 0.04 : 0.10, 5, 31, emboss);
         } else {
-            UIColor *border = [UIColor colorWithRed:0.20 green:0.29 blue:0.43 alpha:1.0];
+            UIColor *border = [UIColor colorWithRed:0.22 green:0.29 blue:0.40 alpha:1.0];
             UIColor *emboss = [UIColor colorWithWhite:1.0 alpha:0.35];
             image = pressed
-                ? GHDrawGlossyImage([UIColor colorWithRed:0.29 green:0.41 blue:0.59 alpha:1.0],
-                                    [UIColor colorWithRed:0.18 green:0.29 blue:0.47 alpha:1.0], border, 0.04, 5, 31, emboss)
-                : GHDrawGlossyImage([UIColor colorWithRed:0.48 green:0.60 blue:0.77 alpha:1.0],
-                                    [UIColor colorWithRed:0.27 green:0.41 blue:0.62 alpha:1.0], border, 0.10, 5, 31, emboss);
+                ? GHDrawGlossyImage([UIColor colorWithRed:0.34 green:0.43 blue:0.56 alpha:1.0],
+                                    [UIColor colorWithRed:0.22 green:0.31 blue:0.45 alpha:1.0], border, 0.04, 5, 31, emboss)
+                : GHDrawGlossyImage([UIColor colorWithRed:0.56 green:0.64 blue:0.75 alpha:1.0],
+                                    [UIColor colorWithRed:0.33 green:0.43 blue:0.57 alpha:1.0], border, 0.10, 5, 31, emboss);
         }
         images[index] = image;
     }
@@ -1580,7 +1678,65 @@ UIBarButtonItem *GHMakeShareBarButtonItem(id target, SEL action) {
     GHShareBarButton *button = [GHShareBarButton buttonWithType:UIButtonTypeCustom];
     GHStyleShareButton(button);
     [button addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
-    return [[UIBarButtonItem alloc] initWithCustomView:button];
+    UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithCustomView:button];
+    return item;
+}
+
+static UIImage *GHSolidColor1pxImage(UIColor *color) {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(1, 1), NO, 0.0);
+    [color setFill];
+    UIRectFill(CGRectMake(0, 0, 1, 1));
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return image;
+}
+
+static void GHStyleSearchTextFieldsInView(UIView *view, BOOL legacy, BOOL dark) {
+    for (UIView *sub in view.subviews) {
+        if ([NSStringFromClass([sub class]) rangeOfString:@"SearchBarBackground"].location != NSNotFound) {
+            sub.hidden = !legacy;
+        }
+        if ([sub isKindOfClass:[UITextField class]]) {
+            UITextField *field = (UITextField *)sub;
+            if (!legacy && dark) {
+                field.textColor = GHPrimaryTextColor();
+                field.backgroundColor = GHCellBackgroundColor();
+            } else {
+                field.textColor = [UIColor blackColor];
+                field.backgroundColor = [UIColor clearColor];
+            }
+        }
+        if (sub.subviews.count > 0) {
+            GHStyleSearchTextFieldsInView(sub, legacy, dark);
+        }
+    }
+}
+
+void GHStyleSearchBar(UISearchBar *searchBar, UIColor *backgroundColor) {
+    if (!searchBar) return;
+    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+    BOOL legacy = GHUsesLegacyLook();
+    UIColor *bg = backgroundColor ?: GHBackgroundColor();
+
+    searchBar.barStyle = dark ? UIBarStyleBlack : UIBarStyleDefault;
+
+    if ([[UIDevice currentDevice].systemVersion floatValue] >= 5.0f) {
+        UIImage *bgImage = GHSolidColor1pxImage(bg);
+        searchBar.backgroundImage = bgImage;
+        if ([searchBar respondsToSelector:@selector(setScopeBarBackgroundImage:)]) {
+            searchBar.scopeBarBackgroundImage = bgImage;
+        }
+    } else {
+        searchBar.backgroundColor = legacy ? [UIColor clearColor] : bg;
+        GHStyleSearchTextFieldsInView(searchBar, legacy, dark);
+    }
+
+    if (legacy && [[UIDevice currentDevice].systemVersion floatValue] < 7.0f) {
+        searchBar.tintColor = dark ? [UIColor colorWithWhite:0.20 alpha:1.0]
+                                   : [UIColor colorWithRed:0.45 green:0.53 blue:0.65 alpha:1.0];
+    } else {
+        searchBar.tintColor = GHTintColor();
+    }
 }
 
 UIImage *GHGlossyDiscImage(UIImage *icon, CGFloat diameter) {

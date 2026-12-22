@@ -116,8 +116,6 @@ static NSString * const kPullRequestCellID = @"PullRequestCell";
 }
 
 - (void)applyTheme {
-    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
-
     GHApplyGroupedTableBackground(self.tableView);
     self.tableView.separatorColor = GHSeparatorColor();
     self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
@@ -125,9 +123,7 @@ static NSString * const kPullRequestCellID = @"PullRequestCell";
     self.headerView.backgroundColor = GHUsesLegacyLook() ? GHLegacyGroupBackgroundColor() : GHBackgroundColor();
     [self updateFilterChipAppearance];
 
-    self.searchBar.barStyle = dark ? UIBarStyleBlack : UIBarStyleDefault;
-    self.searchBar.backgroundImage = [self solidColorImage:self.headerView.backgroundColor];
-    self.searchBar.tintColor = GHTintColor();
+    GHStyleSearchBar(self.searchBar, self.headerView.backgroundColor);
 
     [self.tableView reloadData];
 }
