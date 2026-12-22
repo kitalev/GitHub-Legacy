@@ -581,9 +581,27 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
     BOOL available = [tag isKindOfClass:[NSString class]] && [tag length] > 0 &&
         self.ownerLogin.length > 0 && self.repoName.length > 0 &&
         !([draft respondsToSelector:@selector(boolValue)] && [draft boolValue]);
-    self.navigationItem.rightBarButtonItem = available
-        ? GHMakeThemedTextBarButton(GHL(@"Сравнить"), self, @selector(compareRelease))
-        : nil;
+    UIBarButtonItem *shareItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction
+                                                                               target:self
+                                                                               action:@selector(shareReleaseLink)];
+    if (available) {
+        self.navigationItem.rightBarButtonItems = @[GHMakeThemedTextBarButton(GHL(@"Сравнить"), self, @selector(compareRelease)), shareItem];
+    } else {
+        self.navigationItem.rightBarButtonItems = @[shareItem];
+    }
+}
+
+- (void)shareReleaseLink {
+    NSString *htmlURL = [self.releaseInfo[@"html_url"] isKindOfClass:[NSString class]] ? self.releaseInfo[@"html_url"] : nil;
+    NSString *tag = [self.releaseInfo[@"tag_name"] isKindOfClass:[NSString class]] ? self.releaseInfo[@"tag_name"] : nil;
+    NSURL *url = htmlURL.length > 0 ? [NSURL URLWithString:htmlURL] : nil;
+    if (!url && self.ownerLogin.length > 0 && self.repoName.length > 0 && tag.length > 0) {
+        url = [NSURL URLWithString:[NSString stringWithFormat:@"https://github.com/%@/%@/releases/tag/%@", self.ownerLogin, self.repoName, tag]];
+    }
+    if (!url) return;
+    NSString *title = [self.releaseInfo[@"name"] isKindOfClass:[NSString class]] && [self.releaseInfo[@"name"] length] > 0
+        ? self.releaseInfo[@"name"] : tag;
+    GHPresentLinkActionSheet(self, url, title);
 }
 
 - (void)compareRelease {

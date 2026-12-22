@@ -740,7 +740,17 @@ static NSString *GHRawPathEncode(NSString *path) {
 }
 
 - (void)readmeForOwner:(NSString *)owner repo:(NSString *)repo completion:(GHJSONCompletionBlock)completion {
+    [self readmeForOwner:owner repo:repo ref:nil completion:completion];
+}
+
+- (void)readmeForOwner:(NSString *)owner repo:(NSString *)repo ref:(NSString *)ref completion:(GHJSONCompletionBlock)completion {
     NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/readme", owner, repo];
+    if (ref.length > 0) {
+        NSString *encodedRef = [ref stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding];
+        path = [path stringByAppendingFormat:@"?ref=%@", encodedRef ?: ref];
+        [self getJSONFromPath:path completion:completion];
+        return;
+    }
     if ([GHAuthManager sharedManager].accessToken.length > 0) {
         [self getJSONFromPath:path completion:completion];
         return;
@@ -753,6 +763,11 @@ static NSString *GHRawPathEncode(NSString *path) {
         }
         [self getJSONFromPath:path completion:completion];
     }];
+}
+
+- (void)branchesForOwner:(NSString *)owner repo:(NSString *)repo completion:(GHJSONCompletionBlock)completion {
+    NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/branches?per_page=100", owner, repo];
+    [self getJSONFromPath:path completion:completion];
 }
 
 - (NSString *)contentsAPIPathForOwner:(NSString *)owner repo:(NSString *)repo path:(NSString *)path {
@@ -769,7 +784,16 @@ static NSString *GHRawPathEncode(NSString *path) {
 }
 
 - (void)fileContentsForOwner:(NSString *)owner repo:(NSString *)repo path:(NSString *)path completion:(GHJSONCompletionBlock)completion {
-    [self getJSONFromPath:[self contentsAPIPathForOwner:owner repo:repo path:path] completion:completion];
+    [self fileContentsForOwner:owner repo:repo path:path ref:nil completion:completion];
+}
+
+- (void)fileContentsForOwner:(NSString *)owner repo:(NSString *)repo path:(NSString *)path ref:(NSString *)ref completion:(GHJSONCompletionBlock)completion {
+    NSString *apiPath = [self contentsAPIPathForOwner:owner repo:repo path:path];
+    if (ref.length > 0) {
+        NSString *encodedRef = [ref stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding];
+        apiPath = [apiPath stringByAppendingFormat:@"?ref=%@", encodedRef ?: ref];
+    }
+    [self getJSONFromPath:apiPath completion:completion];
 }
 
 - (NSMutableURLRequest *)requestWithMethod:(NSString *)method path:(NSString *)path accept:(NSString *)accept {
@@ -904,8 +928,16 @@ static NSString *GHRawPathEncode(NSString *path) {
 }
 
 - (void)commitsForOwner:(NSString *)owner repo:(NSString *)repo page:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
+    [self commitsForOwner:owner repo:repo sha:nil page:page completion:completion];
+}
+
+- (void)commitsForOwner:(NSString *)owner repo:(NSString *)repo sha:(NSString *)sha page:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
     NSInteger safePage = page > 0 ? page : 1;
     NSString *path = [NSString stringWithFormat:@"/repos/%@/%@/commits?per_page=30&page=%ld", owner, repo, (long)safePage];
+    if (sha.length > 0) {
+        NSString *encodedSHA = [sha stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding];
+        path = [path stringByAppendingFormat:@"&sha=%@", encodedSHA ?: sha];
+    }
     [self getJSONFromPath:path completion:completion];
 }
 

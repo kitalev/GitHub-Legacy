@@ -1494,13 +1494,13 @@ static UIImage *GHBarButtonBackground(BOOL dark, BOOL pressed, BOOL silver) {
                                       [UIColor colorWithRed:bottom - 0.02 green:bottom blue:bottom + 0.03 alpha:1],
                                       border, pressed ? 0.04 : 0.10, 5, 31, emboss);
         } else {
-            UIColor *border = [UIColor colorWithRed:0.22 green:0.29 blue:0.40 alpha:1.0];
+            UIColor *border = [UIColor colorWithRed:0.20 green:0.29 blue:0.43 alpha:1.0];
             UIColor *emboss = [UIColor colorWithWhite:1.0 alpha:0.35];
             image = pressed
-                ? GHDrawGlossyImage([UIColor colorWithRed:0.34 green:0.43 blue:0.56 alpha:1.0],
-                                    [UIColor colorWithRed:0.22 green:0.31 blue:0.45 alpha:1.0], border, 0.04, 5, 31, emboss)
-                : GHDrawGlossyImage([UIColor colorWithRed:0.56 green:0.64 blue:0.75 alpha:1.0],
-                                    [UIColor colorWithRed:0.33 green:0.43 blue:0.57 alpha:1.0], border, 0.10, 5, 31, emboss);
+                ? GHDrawGlossyImage([UIColor colorWithRed:0.29 green:0.41 blue:0.59 alpha:1.0],
+                                    [UIColor colorWithRed:0.18 green:0.29 blue:0.47 alpha:1.0], border, 0.04, 5, 31, emboss)
+                : GHDrawGlossyImage([UIColor colorWithRed:0.48 green:0.60 blue:0.77 alpha:1.0],
+                                    [UIColor colorWithRed:0.27 green:0.41 blue:0.62 alpha:1.0], border, 0.10, 5, 31, emboss);
         }
         images[index] = image;
     }
@@ -2032,6 +2032,100 @@ static void GHEngraveLabel(UILabel *label, BOOL dark, UIColor *shadow, CGSize of
     } else if ([label.textColor isEqual:GHPrimaryTextColor()]) {
         label.textColor = dark ? [UIColor colorWithWhite:0.92 alpha:1.0] : [UIColor colorWithRed:0.20 green:0.23 blue:0.29 alpha:1.0];
     }
+}
+
+@interface GHLinkActionSheetDelegate : NSObject <UIActionSheetDelegate>
+@property (nonatomic, strong) NSURL *url;
+@property (nonatomic, assign) NSInteger copyIndex;
+@property (nonatomic, assign) NSInteger safariIndex;
+@property (nonatomic, strong) id selfRetain;
+@end
+
+@implementation GHLinkActionSheetDelegate
+
+- (void)actionSheet:(UIActionSheet *)actionSheet clickedButtonAtIndex:(NSInteger)buttonIndex {
+    if (buttonIndex == self.copyIndex && self.url.absoluteString.length > 0) {
+        Class pasteboardClass = NSClassFromString(@"UIPasteboard");
+        if (pasteboardClass && [pasteboardClass respondsToSelector:@selector(generalPasteboard)]) {
+            id pasteboard = [pasteboardClass performSelector:@selector(generalPasteboard)];
+            if ([pasteboard respondsToSelector:@selector(setString:)]) {
+                [pasteboard performSelector:@selector(setString:) withObject:self.url.absoluteString];
+            }
+        }
+    } else if (buttonIndex == self.safariIndex && self.url) {
+        [[UIApplication sharedApplication] openURL:self.url];
+    }
+    self.selfRetain = nil;
+}
+
+- (void)actionSheetCancel:(UIActionSheet *)actionSheet {
+    self.selfRetain = nil;
+}
+
+@end
+
+void GHPresentLinkActionSheet(UIViewController *controller, NSURL *url, NSString *title) {
+    if (!controller || !url) return;
+    GHLinkActionSheetDelegate *delegate = [[GHLinkActionSheetDelegate alloc] init];
+    delegate.url = url;
+    delegate.copyIndex = -1;
+    delegate.safariIndex = -1;
+    delegate.selfRetain = delegate;
+
+    UIActionSheet *sheet = [[UIActionSheet alloc] initWithTitle:(title.length > 0 ? title : url.absoluteString)
+                                                       delegate:delegate
+                                              cancelButtonTitle:nil
+                                         destructiveButtonTitle:nil
+                                              otherButtonTitles:nil];
+    if (NSClassFromString(@"UIPasteboard")) {
+        delegate.copyIndex = [sheet addButtonWithTitle:GHL(@"Скопировать ссылку")];
+    }
+    delegate.safariIndex = [sheet addButtonWithTitle:GHL(@"Открыть в Safari")];
+    sheet.cancelButtonIndex = [sheet addButtonWithTitle:GHL(@"Отмена")];
+    if (controller.tabBarController.tabBar && !controller.tabBarController.tabBar.hidden) {
+        [sheet showFromTabBar:controller.tabBarController.tabBar];
+    } else {
+        [sheet showInView:controller.view];
+    }
+}
+
+@interface GHRetryAlertDelegate : NSObject <UIAlertViewDelegate>
+@property (nonatomic, copy) void (^onRetry)(void);
+@property (nonatomic, strong) id selfRetain;
+@end
+
+@implementation GHRetryAlertDelegate
+
+- (void)alertView:(UIAlertView *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
+    void (^handler)(void) = self.onRetry;
+    self.onRetry = nil;
+    self.selfRetain = nil;
+    if (buttonIndex != alertView.cancelButtonIndex && handler) {
+        handler();
+    }
+}
+
+@end
+
+void GHPresentRetryAlert(NSString *title, NSString *message, void (^onRetry)(void)) {
+    if (!onRetry) {
+        UIAlertView *alert = [[UIAlertView alloc] initWithTitle:title
+                                                        message:message
+                                                       delegate:nil
+                                              cancelButtonTitle:@"OK"
+                                              otherButtonTitles:nil];
+        [alert show];
+        return;
+    }
+    GHRetryAlertDelegate *delegate = [[GHRetryAlertDelegate alloc] init];
+    delegate.onRetry = onRetry;
+    delegate.selfRetain = delegate;
+    UIAlertView *alert = [[UIAlertView alloc] initWithTitle:title
+                                                    message:message
+                                                   delegate:delegate
+                                          cancelButtonTitle:GHL(@"Отмена")
+                                          otherButtonTitles:GHL(@"Повторить"), nil];
+    [alert show];
 }
 
 void GHEngraveTextInView(UIView *view) {

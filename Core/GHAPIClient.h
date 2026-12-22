@@ -99,9 +99,24 @@ FOUNDATION_EXTERN const NSInteger GHAPIListPageSize;
                    repo:(NSString *)repo
              completion:(GHJSONCompletionBlock)completion;
 
+- (void)readmeForOwner:(NSString *)owner
+                   repo:(NSString *)repo
+                    ref:(NSString *)ref
+             completion:(GHJSONCompletionBlock)completion;
+
+- (void)branchesForOwner:(NSString *)owner
+                    repo:(NSString *)repo
+              completion:(GHJSONCompletionBlock)completion;
+
 - (void)fileContentsForOwner:(NSString *)owner
                           repo:(NSString *)repo
                           path:(NSString *)path
+                    completion:(GHJSONCompletionBlock)completion;
+
+- (void)fileContentsForOwner:(NSString *)owner
+                          repo:(NSString *)repo
+                          path:(NSString *)path
+                           ref:(NSString *)ref
                     completion:(GHJSONCompletionBlock)completion;
 
 // Close ("closed") or reopen ("open") an issue or a pull request.
@@ -127,6 +142,12 @@ FOUNDATION_EXTERN const NSInteger GHAPIListPageSize;
 
 - (void)commitsForOwner:(NSString *)owner
                     repo:(NSString *)repo
+                    page:(NSInteger)page
+              completion:(GHJSONCompletionBlock)completion;
+
+- (void)commitsForOwner:(NSString *)owner
+                    repo:(NSString *)repo
+                     sha:(NSString *)sha
                     page:(NSInteger)page
               completion:(GHJSONCompletionBlock)completion;
 

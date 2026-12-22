@@ -66,7 +66,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     return [NSString stringWithFormat:russian ? @"%ld г" : @"%ldy", (long)(days / 365)];
 }
 
-@interface RepoOverviewViewController ()
+@interface RepoOverviewViewController () <UIActionSheetDelegate>
 @property (nonatomic, assign) BOOL readmeLoading;
 @property (nonatomic, assign) BOOL readmeLoadAttempted;
 
@@ -94,6 +94,8 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 @property (nonatomic, assign) BOOL repoHasNoPullRequests;
 @property (nonatomic, assign) BOOL repoHasActions;
 @property (nonatomic, copy) NSString *readmeFileName;
+@property (nonatomic, copy) NSString *selectedBranch;
+@property (nonatomic, strong) NSArray *branchNames;
 @end
 
 @implementation RepoOverviewViewController
@@ -234,7 +236,19 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
                                                   name:kGHAppWillEnterForegroundNotification
                                                 object:nil];
 
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction
+                                                                                           target:self
+                                                                                           action:@selector(shareRepoLink)];
+
     [self applyTheme];
+}
+
+- (void)shareRepoLink {
+    NSString *owner = [self ownerLogin];
+    NSString *repo = [self repoName];
+    if (owner.length == 0 || repo.length == 0) return;
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://github.com/%@/%@", owner, repo]];
+    GHPresentLinkActionSheet(self, url, [NSString stringWithFormat:@"%@/%@", owner, repo]);
 }
 
 - (void)handleAppDidEnterBackground {
@@ -387,7 +401,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     self.readmeLoading = YES;
 
     __weak typeof(self) weakSelf = self;
-    [[GHAPIClient sharedClient] readmeForOwner:ownerLogin repo:repoName completion:^(id jsonObject, NSError *error) {
+    [[GHAPIClient sharedClient] readmeForOwner:ownerLogin repo:repoName ref:self.selectedBranch completion:^(id jsonObject, NSError *error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
 
         NSDictionary *readmeDict = [jsonObject isKindOfClass:[NSDictionary class]] ? jsonObject : nil;
@@ -579,7 +593,8 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     CGFloat width = cell ? floor(cell.contentView.bounds.size.width - xInset * 2.0) : 0;
     if (width <= 0) width = floor(self.tableView.bounds.size.width - 20.0 - xInset * 2.0);
     if (width <= 0) width = 300;
-    self.readmeWebView = [[UIWebView alloc] initWithFrame:CGRectMake(xInset, yInset, width, 1)];
+    CGFloat initialHeight = self.readmeWebViewHeight > yInset * 2.0 ? MAX(1.0, self.readmeWebViewHeight - yInset * 2.0) : 1.0;
+    self.readmeWebView = [[UIWebView alloc] initWithFrame:CGRectMake(xInset, yInset, width, initialHeight)];
     self.readmeWebView.delegate = self;
     self.readmeWebView.opaque = NO;
     self.readmeWebView.clipsToBounds = YES;
@@ -646,6 +661,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 }
 
 - (NSString *)repoDefaultBranch {
+    if (self.selectedBranch.length > 0) return self.selectedBranch;
     NSString *defaultBranch = [self safeStringForKey:@"default_branch" inDict:self.repo];
     return defaultBranch.length > 0 ? defaultBranch : @"main";
 }
@@ -668,16 +684,16 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     BOOL preIOS3 = kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0;
     CGFloat height = contentHeight + (preIOS3 ? 12.0 : 0.0);
 
-    if (self.readmeHTMLReady && fabs(height - self.readmeWebViewHeight) < 1) return;
-    BOOL needsAttachment = !self.readmeWebView.superview;
-    self.readmeWebViewHeight = height;
-    self.readmeHTMLReady = YES;
-
     CGRect frame = self.readmeWebView.frame;
     frame.origin.x = preIOS3 ? 2.0 : 0.0;
     frame.origin.y = preIOS3 ? 6.0 : 0.0;
     frame.size.height = contentHeight;
     self.readmeWebView.frame = frame;
+
+    BOOL needsAttachment = !self.readmeWebView.superview;
+    if (self.readmeHTMLReady && !needsAttachment && fabs(height - self.readmeWebViewHeight) < 1) return;
+    self.readmeWebViewHeight = height;
+    self.readmeHTMLReady = YES;
 
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -1364,7 +1380,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 
     if (kind == GHRepoRowKindBranch) {
         UITableViewCell *cell = [self menuCellForTableView:tableView style:UITableViewCellStyleSubtitle identifier:@"RepoBranchCell"];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.selectionStyle = UITableViewCellSelectionStyleBlue;
         cell.textLabel.text = GHL(@"Текущая ветка");
         cell.textLabel.font = [UIFont systemFontOfSize:13];
         cell.textLabel.textColor = GHSecondaryTextColor();
@@ -1372,6 +1388,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
         cell.detailTextLabel.font = [UIFont fontWithName:@"Menlo-Regular" size:16] ?: [UIFont fontWithName:@"Courier" size:17] ?: [UIFont systemFontOfSize:16];
         cell.detailTextLabel.textColor = GHPrimaryTextColor();
         cell.imageView.image = [self tileImageForRowKind:kind];
+        GHApplyDisclosureIndicator(cell);
         return cell;
     }
 
@@ -1502,11 +1519,15 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
         case GHRepoRowKindForks:
             [self openForks];
             return;
+        case GHRepoRowKindBranch:
+            [self openBranchPicker];
+            return;
         case GHRepoRowKindFiles: {
             RepoFilesViewController *filesVC = [[RepoFilesViewController alloc] init];
             filesVC.ownerLogin = [self ownerLogin];
             filesVC.repoName = [self repoName];
             filesVC.path = nil;
+            filesVC.branch = self.selectedBranch;
             filesVC.title = GHL(@"Файлы");
             [self.navigationController pushViewController:filesVC animated:YES];
             return;
@@ -1515,6 +1536,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
             CommitHistoryViewController *commitsVC = [[CommitHistoryViewController alloc] init];
             commitsVC.ownerLogin = [self ownerLogin];
             commitsVC.repoName = [self repoName];
+            commitsVC.branch = self.selectedBranch;
             [self.navigationController pushViewController:commitsVC animated:YES];
             return;
         }
@@ -1528,6 +1550,63 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
         default:
             return;
     }
+}
+
+- (void)openBranchPicker {
+    if (self.branchNames.count > 0) {
+        [self presentBranchActionSheet];
+        return;
+    }
+    NSString *owner = [self ownerLogin];
+    NSString *repo = [self repoName];
+    if (owner.length == 0 || repo.length == 0) return;
+    __weak typeof(self) weakSelf = self;
+    [[GHAPIClient sharedClient] branchesForOwner:owner repo:repo completion:^(id jsonObject, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        if (error || ![jsonObject isKindOfClass:[NSArray class]]) {
+            GHPresentRetryAlert(GHL(@"Ошибка"), error.localizedDescription, ^{
+                [strongSelf openBranchPicker];
+            });
+            return;
+        }
+        NSMutableArray *names = [NSMutableArray array];
+        for (NSDictionary *branch in jsonObject) {
+            NSString *name = [branch isKindOfClass:[NSDictionary class]] ? branch[@"name"] : nil;
+            if ([name isKindOfClass:[NSString class]] && name.length > 0) [names addObject:name];
+        }
+        if (names.count == 0) return;
+        strongSelf.branchNames = names;
+        [strongSelf presentBranchActionSheet];
+    }];
+}
+
+- (void)presentBranchActionSheet {
+    NSString *current = [self repoDefaultBranch];
+    UIActionSheet *sheet = [[UIActionSheet alloc] initWithTitle:GHL(@"Выбор ветки")
+                                                       delegate:self
+                                              cancelButtonTitle:nil
+                                         destructiveButtonTitle:nil
+                                              otherButtonTitles:nil];
+    for (NSString *name in self.branchNames) {
+        NSString *title = [name isEqualToString:current] ? [@"✓ " stringByAppendingString:name] : name;
+        [sheet addButtonWithTitle:title];
+    }
+    sheet.cancelButtonIndex = [sheet addButtonWithTitle:GHL(@"Отмена")];
+    if (self.tabBarController.tabBar && !self.tabBarController.tabBar.hidden) {
+        [sheet showFromTabBar:self.tabBarController.tabBar];
+    } else {
+        [sheet showInView:self.view];
+    }
+}
+
+- (void)actionSheet:(UIActionSheet *)actionSheet clickedButtonAtIndex:(NSInteger)buttonIndex {
+    if (buttonIndex == actionSheet.cancelButtonIndex || buttonIndex < 0 || buttonIndex >= (NSInteger)self.branchNames.count) return;
+    NSString *branch = self.branchNames[buttonIndex];
+    if ([branch isEqualToString:[self repoDefaultBranch]]) return;
+    self.selectedBranch = branch;
+    [self.tableView reloadData];
+    [self fetchReadme];
 }
 
 @end

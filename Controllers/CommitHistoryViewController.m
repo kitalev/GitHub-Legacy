@@ -255,7 +255,7 @@ static const NSInteger kCommitsPerPage = 30;
 - (void)fetchCommitPage:(NSInteger)page completion:(GHJSONCompletionBlock)completion {
     GHAPIClient *client = [GHAPIClient sharedClient];
     if (self.baseTag.length == 0) {
-        [client commitsForOwner:self.ownerLogin repo:self.repoName page:page completion:completion];
+        [client commitsForOwner:self.ownerLogin repo:self.repoName sha:self.branch page:page completion:completion];
         return;
     }
 
@@ -327,12 +327,9 @@ static const NSInteger kCommitsPerPage = 30;
             strongSelf.loadMoreFailed = strongSelf.hasMoreCommits;
             [strongSelf updatePagingFooter];
             [strongSelf updateFilesButton];
-            UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Ошибка")
-                                                             message:pageError.localizedDescription
-                                                            delegate:nil
-                                                   cancelButtonTitle:@"OK"
-                                                   otherButtonTitles:nil];
-            [alert show];
+            GHPresentRetryAlert(GHL(@"Ошибка"), pageError.localizedDescription, ^{
+                [strongSelf loadCommits];
+            });
             return;
         }
 

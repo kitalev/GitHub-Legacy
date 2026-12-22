@@ -1257,6 +1257,9 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     if (isBadge) {
         return [NSString stringWithFormat:@"https://wsrv.nl/?h=40&we&_badge=1&url=%@", encodedTarget];
     }
+    if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+        return [NSString stringWithFormat:@"https://wsrv.nl/?w=480&we&output=png&url=%@", encodedTarget];
+    }
     return [NSString stringWithFormat:@"https://wsrv.nl/?w=640&we&output=jpg&url=%@", encodedTarget];
 }
 

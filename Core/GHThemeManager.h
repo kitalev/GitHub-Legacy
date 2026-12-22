@@ -48,6 +48,8 @@ typedef NS_ENUM(NSInteger, GHButtonStyle) {
 
 UIButton *GHMakeButton(GHButtonStyle style);
 void GHStyleButton(UIButton *button, GHButtonStyle style);
+void GHPresentLinkActionSheet(UIViewController *controller, NSURL *url, NSString *title);
+void GHPresentRetryAlert(NSString *title, NSString *message, void (^onRetry)(void));
 
 // Automatic follows the OS. An explicit style overrides the app's appearance.
 BOOL GHUsesLegacyLook(void);

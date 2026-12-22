@@ -8,6 +8,7 @@
 @property (nonatomic, copy) NSString *repoName;
 
 @property (nonatomic, copy) NSString *path;
+@property (nonatomic, copy) NSString *branch;
 
 // For subclasses that list files from another source (gists).
 @property (nonatomic, strong, readonly) UIActivityIndicatorView *spinner;

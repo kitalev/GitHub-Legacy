@@ -311,12 +311,9 @@ static const NSUInteger kFeedPageSize = 10;
             [strongSelf.spinner stopAnimating];
             if (GHPullToRefreshAvailable()) { [strongSelf.refreshControl endRefreshing]; } else { [strongSelf.gh_legacyRefreshControl endRefreshing]; }
             strongSelf.loadAttempted = YES;
-            UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Ошибка")
-                                                             message:error.localizedDescription
-                                                            delegate:nil
-                                                   cancelButtonTitle:@"OK"
-                                                   otherButtonTitles:nil];
-            [alert show];
+            GHPresentRetryAlert(GHL(@"Ошибка"), error.localizedDescription, ^{
+                [strongSelf reload];
+            });
             [strongSelf.tableView reloadData];
             return;
         }

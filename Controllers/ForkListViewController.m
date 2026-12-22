@@ -509,12 +509,9 @@ static const NSInteger kSortActionSheetTag = 2;
             strongSelf.loadAttempted = YES;
             strongSelf.loadInProgress = NO;
             if (isInitialLoad) {
-                UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Ошибка")
-                                                                 message:error.localizedDescription
-                                                                delegate:nil
-                                                       cancelButtonTitle:@"OK"
-                                                       otherButtonTitles:nil];
-                [alert show];
+                GHPresentRetryAlert(GHL(@"Ошибка"), error.localizedDescription, ^{
+                    [strongSelf reloadForks];
+                });
             }
             [strongSelf.tableView reloadData];
             return;

@@ -331,12 +331,9 @@ static const NSInteger kPullRequestsDisplayBatchSize = 25;
                 strongSelf.closedLoadingMore = NO;
             }
             [strongSelf.tableView reloadData];
-            UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Ошибка")
-                                                             message:error.localizedDescription
-                                                            delegate:nil
-                                                   cancelButtonTitle:@"OK"
-                                                   otherButtonTitles:nil];
-            [alert show];
+            GHPresentRetryAlert(GHL(@"Ошибка"), error.localizedDescription, ^{
+                [strongSelf reloadCurrentTab];
+            });
             return;
         }
 

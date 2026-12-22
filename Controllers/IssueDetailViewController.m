@@ -169,10 +169,21 @@
     [self loadTriagePermission];
     UIColor *iconColor = [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)] ? GHTintColor() : [UIColor whiteColor];
     UIImage *icon = [GHIconRenderer commentIconWithColor:iconColor size:22];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithImage:icon
-                                                                              style:UIBarButtonItemStylePlain
-                                                                             target:self
-                                                                             action:@selector(showItemActions)];
+    UIBarButtonItem *commentItem = [[UIBarButtonItem alloc] initWithImage:icon
+                                                                    style:UIBarButtonItemStylePlain
+                                                                   target:self
+                                                                   action:@selector(showItemActions)];
+    UIBarButtonItem *shareItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction
+                                                                               target:self
+                                                                               action:@selector(shareIssueLink)];
+    self.navigationItem.rightBarButtonItems = @[commentItem, shareItem];
+}
+
+- (void)shareIssueLink {
+    NSInteger number = [[self safeNumberForKey:@"number" inDict:self.issue] integerValue];
+    if (self.ownerLogin.length == 0 || self.repoName.length == 0 || number <= 0) return;
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://github.com/%@/%@/issues/%ld", self.ownerLogin, self.repoName, (long)number]];
+    GHPresentLinkActionSheet(self, url, [NSString stringWithFormat:@"#%ld", (long)number]);
 }
 
 - (void)showItemActions {

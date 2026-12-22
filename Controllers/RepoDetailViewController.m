@@ -287,12 +287,9 @@ static const CGFloat kGHReleaseListSidePadding = 16.0;
         if (GHPullToRefreshAvailable()) { [strongSelf.refreshControl endRefreshing]; } else { [strongSelf.gh_legacyRefreshControl endRefreshing]; }
 
         if (error) {
-            UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Ошибка")
-                                                             message:error.localizedDescription
-                                                            delegate:nil
-                                                   cancelButtonTitle:@"OK"
-                                                   otherButtonTitles:nil];
-            [alert show];
+            GHPresentRetryAlert(GHL(@"Ошибка"), error.localizedDescription, ^{
+                [strongSelf loadReleases];
+            });
             return;
         }
 

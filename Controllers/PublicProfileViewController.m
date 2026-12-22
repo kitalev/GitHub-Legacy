@@ -20,7 +20,15 @@
     [super viewDidLoad];
     self.title = self.login.length > 0 ? self.login : GHL(@"Профиль");
 
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:self.spinner];
+    UIBarButtonItem *spinnerItem = [[UIBarButtonItem alloc] initWithCustomView:self.spinner];
+    if (self.login.length > 0) {
+        UIBarButtonItem *shareItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction
+                                                                                   target:self
+                                                                                   action:@selector(shareProfileLink)];
+        self.navigationItem.rightBarButtonItems = @[shareItem, spinnerItem];
+    } else {
+        self.navigationItem.rightBarButtonItem = spinnerItem;
+    }
 
     self.followButton = [UIButton buttonWithType:UIButtonTypeCustom];
     self.followButton.titleLabel.font = [UIFont boldSystemFontOfSize:15];
@@ -41,6 +49,12 @@
 
 - (NSString *)starredViewedLogin {
     return self.login;
+}
+
+- (void)shareProfileLink {
+    if (self.login.length == 0) return;
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://github.com/%@", self.login]];
+    GHPresentLinkActionSheet(self, url, self.login);
 }
 
 - (BOOL)isViewerOwnProfile {

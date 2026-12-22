@@ -85,6 +85,7 @@ static NSString * const kFileCellID = @"RepoFileCell";
     [[GHAPIClient sharedClient] fileContentsForOwner:self.ownerLogin
                                                   repo:self.repoName
                                                   path:self.path ?: @""
+                                                   ref:self.branch
                                             completion:^(id jsonObject, NSError *error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
@@ -764,6 +765,7 @@ static const NSInteger kCodeChunkSize = 300;
         childVC.ownerLogin = self.ownerLogin;
         childVC.repoName = self.repoName;
         childVC.path = entry[@"path"];
+        childVC.branch = self.branch;
         [self.navigationController pushViewController:childVC animated:YES];
         return;
     }

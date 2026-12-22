@@ -90,9 +90,24 @@
 
     self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:GHSpinnerStyle()];
     self.spinner.hidesWhenStopped = YES;
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:self.spinner];
+    UIBarButtonItem *spinnerItem = [[UIBarButtonItem alloc] initWithCustomView:self.spinner];
+    if (!self.comparisonFiles && self.sha.length > 0) {
+        UIBarButtonItem *shareItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction
+                                                                                   target:self
+                                                                                   action:@selector(shareCommitLink)];
+        self.navigationItem.rightBarButtonItems = @[shareItem, spinnerItem];
+    } else {
+        self.navigationItem.rightBarButtonItem = spinnerItem;
+    }
 
     [self loadCommitDetail];
+}
+
+- (void)shareCommitLink {
+    if (self.ownerLogin.length == 0 || self.repoName.length == 0 || self.sha.length == 0) return;
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://github.com/%@/%@/commit/%@", self.ownerLogin, self.repoName, self.sha]];
+    NSString *shortSHA = self.sha.length > 7 ? [self.sha substringToIndex:7] : self.sha;
+    GHPresentLinkActionSheet(self, url, shortSHA);
 }
 
 - (void)handlePullToRefresh {
@@ -135,12 +150,9 @@
         [strongSelf.legacyRefreshControl endRefreshing];
 
         if (error || ![jsonObject isKindOfClass:[NSDictionary class]]) {
-            UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Ошибка")
-                                                             message:error.localizedDescription ?: GHL(@"Не удалось загрузить коммит")
-                                                            delegate:nil
-                                                   cancelButtonTitle:@"OK"
-                                                   otherButtonTitles:nil];
-            [alert show];
+            GHPresentRetryAlert(GHL(@"Ошибка"), error.localizedDescription ?: GHL(@"Не удалось загрузить коммит"), ^{
+                [strongSelf loadCommitDetail];
+            });
             return;
         }
 

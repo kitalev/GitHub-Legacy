@@ -162,14 +162,16 @@ static const NSInteger kLabelSheetTag = 2;
 
     self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleGray];
     self.spinner.hidesWhenStopped = YES;
-    self.searchButton = [UIButton buttonWithType:UIButtonTypeCustom];
-    [self.searchButton addTarget:self action:@selector(searchButtonTapped) forControlEvents:UIControlEventTouchUpInside];
-    self.searchButton.accessibilityLabel = GHL(@"Поиск");
+    self.searchButton = nil;
+    UIBarButtonItem *searchItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSearch
+                                                                                target:self
+                                                                                action:@selector(searchButtonTapped)];
+    searchItem.accessibilityLabel = GHL(@"Поиск");
     self.createIssueItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd
-                                                                       target:self
-                                                                       action:@selector(newIssueTapped)];
+                                                                        target:self
+                                                                        action:@selector(newIssueTapped)];
     self.navigationItem.rightBarButtonItems = @[self.createIssueItem,
-                                                [[UIBarButtonItem alloc] initWithCustomView:self.searchButton],
+                                                searchItem,
                                                 [[UIBarButtonItem alloc] initWithCustomView:self.spinner]];
 
     if (GHPullToRefreshAvailable()) {
@@ -222,9 +224,6 @@ static const NSInteger kLabelSheetTag = 2;
     }
     self.searchBar.tintColor = GHUsesLegacyLook() ? (dark ? [UIColor colorWithWhite:0.20 alpha:1.0] : [UIColor colorWithRed:0.45 green:0.53 blue:0.65 alpha:1.0]) : GHTintColor();
 
-    BOOL legacy = GHUsesLegacyLook();
-    UIColor *searchIconColor = legacy ? [UIColor whiteColor] : (GHTintColor() ?: GHReactionAccentColor());
-    GHStyleBarIconButton(self.searchButton, [GHIconRenderer searchIconWithColor:searchIconColor size:legacy ? 19 : 22]);
     self.searchRow.backgroundColor = self.headerView.backgroundColor;
     [self layoutSearchRow];
 
@@ -707,12 +706,9 @@ static const NSInteger kIssuesDisplayBatchSize = 25;
                 strongSelf.closedLoadingMore = NO;
             }
             [strongSelf.tableView reloadData];
-            UIAlertView *alert = [[UIAlertView alloc] initWithTitle:GHL(@"Ошибка")
-                                                             message:error.localizedDescription
-                                                            delegate:nil
-                                                   cancelButtonTitle:@"OK"
-                                                   otherButtonTitles:nil];
-            [alert show];
+            GHPresentRetryAlert(GHL(@"Ошибка"), error.localizedDescription, ^{
+                [strongSelf reloadCurrentTab];
+            });
             return;
         }
 
