@@ -30,14 +30,46 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     return [regex stringByReplacingMatchesInString:string options:0 range:NSMakeRange(0, string.length) withTemplate:replacement];
 }
 
-static NSCache *GHInlineImageCache(void) {
-    static NSCache *cache = nil;
+static NSMutableDictionary *GHInlineImageDict(void) {
+    static NSMutableDictionary *dict = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        cache = [[NSCache alloc] init];
-        cache.countLimit = 24;
+        dict = [[NSMutableDictionary alloc] init];
     });
-    return cache;
+    return dict;
+}
+
+static NSMutableArray *GHInlineImageOrder(void) {
+    static NSMutableArray *order = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        order = [[NSMutableArray alloc] init];
+    });
+    return order;
+}
+
+static void GHInlineImageCacheSet(NSString *key, NSDictionary *entry) {
+    if (key.length == 0 || !entry) return;
+    @synchronized ([GHMarkdownRenderer class]) {
+        NSMutableDictionary *dict = GHInlineImageDict();
+        NSMutableArray *order = GHInlineImageOrder();
+        if (!dict[key]) {
+            [order addObject:key];
+            while (order.count > 24) {
+                NSString *oldest = order[0];
+                [dict removeObjectForKey:oldest];
+                [order removeObjectAtIndex:0];
+            }
+        }
+        dict[key] = entry;
+    }
+}
+
+static NSDictionary *GHInlineImageCacheGet(NSString *key) {
+    if (key.length == 0) return nil;
+    @synchronized ([GHMarkdownRenderer class]) {
+        return GHInlineImageDict()[key];
+    }
 }
 
 @interface GHInlineImageURLProtocol : NSURLProtocol
@@ -55,7 +87,7 @@ static NSCache *GHInlineImageCache(void) {
 
 - (void)startLoading {
     NSString *key = self.request.URL.lastPathComponent;
-    NSDictionary *entry = key.length > 0 ? [GHInlineImageCache() objectForKey:key] : nil;
+    NSDictionary *entry = GHInlineImageCacheGet(key);
     NSData *data = [entry isKindOfClass:[NSDictionary class]] ? entry[@"data"] : nil;
     NSString *mime = [entry isKindOfClass:[NSDictionary class]] ? entry[@"mime"] : nil;
     if (data.length == 0) {
@@ -77,23 +109,31 @@ static NSCache *GHInlineImageCache(void) {
 
 @end
 
-static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSString *ext) {
-    if (data.length == 0) return nil;
+static void GHRegisterInlineImageProtocol(void) {
     static dispatch_once_t protoOnce;
     dispatch_once(&protoOnce, ^{
         [NSURLProtocol registerClass:[GHInlineImageURLProtocol class]];
     });
+}
+
+static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSString *ext) {
+    if (data.length == 0) return nil;
+    GHRegisterInlineImageProtocol();
     static NSInteger counter = 0;
     NSInteger idx = 0;
-    @synchronized ([GHInlineImageURLProtocol class]) {
+    @synchronized ([GHMarkdownRenderer class]) {
         idx = ++counter;
     }
     NSString *key = [NSString stringWithFormat:@"img_%ld.%@", (long)idx, ext ?: @"png"];
-    [GHInlineImageCache() setObject:@{@"data": data, @"mime": (mime ?: @"image/png")} forKey:key];
+    GHInlineImageCacheSet(key, @{@"data": data, @"mime": (mime ?: @"image/png")});
     return [NSString stringWithFormat:@"http://gh-inline.local/%@", key];
 }
 
 @implementation GHMarkdownRenderer
+
++ (void)registerInlineImageProtocolIfNeeded {
+    GHRegisterInlineImageProtocol();
+}
 
 + (NSString *)replaceMatchesInString:(NSString *)string
                               pattern:(NSString *)pattern

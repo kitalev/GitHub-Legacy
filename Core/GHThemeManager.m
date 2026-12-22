@@ -1171,8 +1171,8 @@ void GHStyleSegmentedControl(UISegmentedControl *control) {
     self = [super initWithFrame:frame];
     if (self) {
         self.userInteractionEnabled = NO;
-        self.backgroundColor = [UIColor clearColor];
-        self.opaque = NO;
+        self.backgroundColor = GHCellBackgroundColor();
+        self.opaque = YES;
         self.contentMode = UIViewContentModeRedraw;
     }
     return self;
@@ -1309,6 +1309,7 @@ void GHStyleSegmentedControl(UISegmentedControl *control) {
         self.legacyFace.on = self.isOn;
         self.legacyFace.dark = [GHThemeManager sharedManager].darkModeEnabled;
         self.legacyFace.enabled = self.enabled;
+        self.legacyFace.backgroundColor = GHCellBackgroundColor();
         self.displayedOn = self.isOn;
         [self.legacyFace setNeedsDisplay];
         return;
@@ -1407,6 +1408,20 @@ void GHStyleNavigationTextBarButton(UIBarButtonItem *item) {
 
 UIBarButtonItem *GHMakeThemedTextBarButton(NSString *title, id target, SEL action) {
     if (!GHUsesLegacyLook()) {
+        if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iOS_7_0) {
+            UIButton *flatButton = [UIButton buttonWithType:UIButtonTypeCustom];
+            flatButton.backgroundColor = [UIColor clearColor];
+            flatButton.titleLabel.font = [UIFont systemFontOfSize:17];
+            [flatButton setTitle:title forState:UIControlStateNormal];
+            [flatButton setTitleColor:GHTintColor() forState:UIControlStateNormal];
+            [flatButton setTitleColor:[GHTintColor() colorWithAlphaComponent:0.45] forState:UIControlStateHighlighted];
+            [flatButton addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
+            [flatButton sizeToFit];
+            CGRect frame = flatButton.frame;
+            frame.size.height = 30;
+            flatButton.frame = frame;
+            return [[UIBarButtonItem alloc] initWithCustomView:flatButton];
+        }
         return [[UIBarButtonItem alloc] initWithTitle:title style:UIBarButtonItemStylePlain target:target action:action];
     }
     GHButtonStyle style = [GHThemeManager sharedManager].darkModeEnabled ? GHButtonStyleSecondary : GHButtonStylePrimary;
@@ -1682,6 +1697,47 @@ UIBarButtonItem *GHMakeShareBarButtonItem(id target, SEL action) {
     return item;
 }
 
+static void GHStyleSearchBarButton(UIButton *button) {
+    BOOL legacy = GHUsesLegacyLook();
+    UIColor *color = legacy ? [UIColor whiteColor] : GHSettingsIconColor();
+    UIImage *icon = [GHIconRenderer searchIconWithColor:color size:legacy ? 18 : 20];
+    GHStyleIconButton(button, icon, legacy && UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad);
+}
+
+@interface GHSearchBarButton : UIButton
+@end
+
+@implementation GHSearchBarButton
+
+- (id)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        GHStyleSearchBarButton(self);
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(handleThemeDidChange)
+                                                     name:kGHThemeDidChangeNotification
+                                                   object:nil];
+    }
+    return self;
+}
+
+- (void)handleThemeDidChange {
+    GHStyleSearchBarButton(self);
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+@end
+
+UIBarButtonItem *GHMakeSearchBarButtonItem(id target, SEL action) {
+    GHSearchBarButton *button = [GHSearchBarButton buttonWithType:UIButtonTypeCustom];
+    GHStyleSearchBarButton(button);
+    [button addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
+    return [[UIBarButtonItem alloc] initWithCustomView:button];
+}
+
 static UIImage *GHSolidColor1pxImage(UIColor *color) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(1, 1), NO, 0.0);
     [color setFill];
@@ -1728,6 +1784,22 @@ void GHStyleSearchBar(UISearchBar *searchBar, UIColor *backgroundColor) {
         }
     } else {
         searchBar.backgroundColor = legacy ? [UIColor clearColor] : bg;
+        static const NSInteger kGHFlatSearchBgTag = 175409;
+        UIView *flatBg = [searchBar viewWithTag:kGHFlatSearchBgTag];
+        if (!legacy) {
+            if (!flatBg) {
+                flatBg = [[UIView alloc] initWithFrame:searchBar.bounds];
+                flatBg.tag = kGHFlatSearchBgTag;
+                flatBg.userInteractionEnabled = NO;
+                flatBg.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+                [searchBar insertSubview:flatBg atIndex:0];
+            }
+            flatBg.hidden = NO;
+            flatBg.backgroundColor = bg;
+            flatBg.frame = searchBar.bounds;
+        } else if (flatBg) {
+            flatBg.hidden = YES;
+        }
         GHStyleSearchTextFieldsInView(searchBar, legacy, dark);
     }
 

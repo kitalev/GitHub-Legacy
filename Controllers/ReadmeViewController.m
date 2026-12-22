@@ -106,9 +106,7 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
 
     self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:GHSpinnerStyle()];
     self.spinner.hidesWhenStopped = YES;
-    UIBarButtonItem *findItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSearch
-                                                                              target:self
-                                                                              action:@selector(toggleFindBar)];
+    UIBarButtonItem *findItem = GHMakeSearchBarButtonItem(self, @selector(toggleFindBar));
     NSMutableArray *rightItems = [NSMutableArray arrayWithObject:findItem];
     if (self.rawText != nil || self.shareURL != nil) {
         [rightItems addObject:GHMakeShareBarButtonItem(self, @selector(showFileActions))];

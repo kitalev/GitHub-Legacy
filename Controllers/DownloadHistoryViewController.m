@@ -83,14 +83,37 @@ static BOOL GHUsesGlossyDownloadLayout(void) {
     }
     self.entries = [[DownloadManager sharedManager] downloadHistory];
     if (self.entries.count == 0) [self setEditing:NO animated:NO];
-    self.navigationItem.rightBarButtonItem = self.entries.count > 0 ? self.editButtonItem : nil;
-    GHStyleNavigationTextBarButton(self.editButtonItem);
-    self.editButtonItem.title = self.isEditing ? GHL(@"Готово") : GHL(@"Изменить");
+    [self updateEditButton];
     GHApplyGroupedTableBackground(self.tableView);
     if (!GHUsesLegacyLook()) self.tableView.backgroundColor = GHCellBackgroundColor();
     self.tableView.separatorColor = GHSeparatorColor();
     self.tableView.separatorStyle = GHUsesLegacyLook() ? UITableViewCellSeparatorStyleNone : UITableViewCellSeparatorStyleSingleLine;
     [self.tableView reloadData];
+}
+
+- (void)toggleEditingMode {
+    [self setEditing:!self.isEditing animated:YES];
+    [self updateEditButton];
+}
+
+- (void)setEditing:(BOOL)editing animated:(BOOL)animated {
+    [super setEditing:editing animated:animated];
+    [self updateEditButton];
+}
+
+- (void)updateEditButton {
+    if (self.entries.count == 0) {
+        self.navigationItem.rightBarButtonItem = nil;
+        return;
+    }
+    NSString *title = self.isEditing ? GHL(@"Готово") : GHL(@"Изменить");
+    if (!GHUsesLegacyLook() && kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iOS_7_0) {
+        self.navigationItem.rightBarButtonItem = GHMakeThemedTextBarButton(title, self, @selector(toggleEditingMode));
+        return;
+    }
+    self.navigationItem.rightBarButtonItem = self.editButtonItem;
+    GHStyleNavigationTextBarButton(self.editButtonItem);
+    self.editButtonItem.title = title;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -137,11 +160,6 @@ static BOOL GHUsesGlossyDownloadLayout(void) {
         cell.accessoryType = UITableViewCellAccessoryNone;
     }
     return cell;
-}
-
-- (void)setEditing:(BOOL)editing animated:(BOOL)animated {
-    [super setEditing:editing animated:animated];
-    self.editButtonItem.title = editing ? GHL(@"Готово") : GHL(@"Изменить");
 }
 
 - (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath {

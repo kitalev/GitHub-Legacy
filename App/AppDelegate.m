@@ -15,6 +15,7 @@
 #import "NewIssueViewController.h"
 #import "GHTwemojiURLProtocol.h"
 #import "GHLegacySVGURLProtocol.h"
+#import "GHMarkdownRenderer.h"
 #import "NotificationsViewController.h"
 #import "GHEmojiShortcodes.h"
 #import "GHSidebarViewController.h"
@@ -59,6 +60,7 @@ static BOOL GHShouldDeferExternalNavigation(void) {
 
     [GHTwemojiURLProtocol registerIfNeeded];
     [GHLegacySVGURLProtocol registerIfNeeded];
+    [GHMarkdownRenderer registerInlineImageProtocolIfNeeded];
 
     self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
     [self buildRootInterfaceSelectingSection:0];

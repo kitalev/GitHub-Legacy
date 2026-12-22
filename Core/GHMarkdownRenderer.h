@@ -32,6 +32,8 @@
 
 + (NSString *)htmlDocumentWrappingBody:(NSString *)bodyHTML;
 
++ (void)registerInlineImageProtocolIfNeeded;
+
 + (NSString *)inlineUserAttachmentImagesInHTML:(NSString *)html
                                      ownerLogin:(NSString *)ownerLogin
                                        repoName:(NSString *)repoName;
