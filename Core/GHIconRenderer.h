@@ -36,6 +36,8 @@
 
 + (UIImage *)linkIconWithColor:(UIColor *)color size:(CGFloat)size;
 + (UIImage *)externalLinkIconWithColor:(UIColor *)color size:(CGFloat)size;
++ (UIImage *)shareIconWithColor:(UIColor *)color size:(CGFloat)size;
++ (UIImage *)skeuomorphicShareIconWithSize:(CGFloat)size;
 + (UIImage *)locationIconWithColor:(UIColor *)color size:(CGFloat)size;
 + (UIImage *)organizationIconWithColor:(UIColor *)color size:(CGFloat)size;
 + (UIImage *)repoIconWithColor:(UIColor *)color size:(CGFloat)size;

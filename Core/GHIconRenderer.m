@@ -802,6 +802,129 @@ static NSCache *gGHIconCache = nil;
     return result;
 }
 
++ (UIImage *)shareIconWithColor:(UIColor *)color size:(CGFloat)size {
+    UIColor *strokeColor = color ?: [UIColor whiteColor];
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
+    CGFloat line = MAX(1.3, size * 0.08);
+    [strokeColor setStroke];
+
+    // Open box
+    UIBezierPath *box = [UIBezierPath bezierPath];
+    box.lineWidth = line;
+    box.lineCapStyle = kCGLineCapRound;
+    box.lineJoinStyle = kCGLineJoinRound;
+    CGFloat left = size * 0.18;
+    CGFloat right = size * 0.82;
+    CGFloat top = size * 0.40;
+    CGFloat bottom = size * 0.88;
+    CGFloat gapLeft = size * 0.36;
+    CGFloat gapRight = size * 0.64;
+    [box moveToPoint:CGPointMake(gapLeft, top)];
+    [box addLineToPoint:CGPointMake(left, top)];
+    [box addLineToPoint:CGPointMake(left, bottom)];
+    [box addLineToPoint:CGPointMake(right, bottom)];
+    [box addLineToPoint:CGPointMake(right, top)];
+    [box addLineToPoint:CGPointMake(gapRight, top)];
+    [box stroke];
+
+    // Straight upward arrow
+    UIBezierPath *arrow = [UIBezierPath bezierPath];
+    arrow.lineWidth = line;
+    arrow.lineCapStyle = kCGLineCapRound;
+    arrow.lineJoinStyle = kCGLineJoinRound;
+    CGFloat midX = size * 0.50;
+    [arrow moveToPoint:CGPointMake(midX, size * 0.64)];
+    [arrow addLineToPoint:CGPointMake(midX, size * 0.12)];
+    [arrow moveToPoint:CGPointMake(midX - size * 0.17, size * 0.28)];
+    [arrow addLineToPoint:CGPointMake(midX, size * 0.11)];
+    [arrow addLineToPoint:CGPointMake(midX + size * 0.17, size * 0.28)];
+    [arrow stroke];
+
+    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return result;
+}
+
++ (UIImage *)skeuomorphicShareIconWithSize:(CGFloat)size {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
+    CGContextRef context = UIGraphicsGetCurrentContext();
+
+    // Classic iOS 1-6 skeuomorphic share/action glyph: open rounded tray + curved arrow emerging right.
+    CGFloat strokeW = MAX(1.5, size * 0.095);
+    CGFloat r = size * 0.10;
+    CGFloat boxL = size * 0.12;
+    CGFloat boxR = size * 0.72;
+    CGFloat boxT = size * 0.34;
+    CGFloat boxB = size * 0.86;
+
+    UIBezierPath *tray = [UIBezierPath bezierPath];
+    // Start above top-left leaving a generous opening at the top for the arrow
+    [tray moveToPoint:CGPointMake(boxL + size * 0.22, boxT)];
+    [tray addLineToPoint:CGPointMake(boxL + r, boxT)];
+    [tray addQuadCurveToPoint:CGPointMake(boxL, boxT + r) controlPoint:CGPointMake(boxL, boxT)];
+    [tray addLineToPoint:CGPointMake(boxL, boxB - r)];
+    [tray addQuadCurveToPoint:CGPointMake(boxL + r, boxB) controlPoint:CGPointMake(boxL, boxB)];
+    [tray addLineToPoint:CGPointMake(boxR - r, boxB)];
+    [tray addQuadCurveToPoint:CGPointMake(boxR, boxB - r) controlPoint:CGPointMake(boxR, boxB)];
+    [tray addLineToPoint:CGPointMake(boxR, boxT + size * 0.22)];
+
+    tray.lineWidth = strokeW;
+    tray.lineCapStyle = kCGLineCapRound;
+    tray.lineJoinStyle = kCGLineJoinRound;
+
+    // Curved filled arrow rising out of the tray toward the upper-right
+    UIBezierPath *arrow = [UIBezierPath bezierPath];
+    CGPoint tip = CGPointMake(size * 0.93, size * 0.30);
+    CGPoint headTop = CGPointMake(size * 0.63, size * 0.07);
+    CGPoint neckTop = CGPointMake(size * 0.63, size * 0.20);
+    CGPoint tailTip = CGPointMake(size * 0.31, size * 0.65);
+    CGPoint neckBottom = CGPointMake(size * 0.63, size * 0.39);
+    CGPoint headBottom = CGPointMake(size * 0.63, size * 0.53);
+
+    [arrow moveToPoint:tip];
+    [arrow addLineToPoint:headTop];
+    [arrow addLineToPoint:neckTop];
+    [arrow addCurveToPoint:tailTip
+             controlPoint1:CGPointMake(size * 0.42, size * 0.20)
+             controlPoint2:CGPointMake(size * 0.28, size * 0.38)];
+    [arrow addCurveToPoint:neckBottom
+             controlPoint1:CGPointMake(size * 0.40, size * 0.48)
+             controlPoint2:CGPointMake(size * 0.49, size * 0.39)];
+    [arrow addLineToPoint:headBottom];
+    [arrow closePath];
+
+    CGContextSaveGState(context);
+    // Engraved dark shadow above the white/silver glyph matching native iOS 2-6 nav bar icons
+    CGContextSetShadowWithColor(context, CGSizeMake(0.0, -1.0), 0.0, [UIColor colorWithWhite:0.0 alpha:0.55].CGColor);
+
+    // Draw into a transparency layer so the vertical gradient covers both tray and arrow cleanly
+    CGContextBeginTransparencyLayer(context, NULL);
+    [[UIColor whiteColor] setStroke];
+    [[UIColor whiteColor] setFill];
+    [tray stroke];
+    [arrow fill];
+
+    // Apply subtle top-to-bottom glossy white-to-silver gradient inside the rendered glyph alpha
+    CGContextSetBlendMode(context, kCGBlendModeSourceIn);
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+    CGFloat components[8] = {
+        1.0, 1.0, 1.0, 1.0,
+        0.84, 0.87, 0.91, 1.0
+    };
+    CGFloat locations[2] = { 0.0, 1.0 };
+    CGGradientRef gradient = CGGradientCreateWithColorComponents(colorSpace, components, locations, 2);
+    CGContextDrawLinearGradient(context, gradient, CGPointMake(0.0, 0.0), CGPointMake(0.0, size), 0);
+    CGGradientRelease(gradient);
+    CGColorSpaceRelease(colorSpace);
+
+    CGContextEndTransparencyLayer(context);
+    CGContextRestoreGState(context);
+
+    UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return result;
+}
+
 static void GHStrokeRing(CGPoint center, CGFloat radius, CGFloat line) {
     UIBezierPath *ring = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(center.x - radius, center.y - radius, radius * 2, radius * 2)];
     ring.lineWidth = line;

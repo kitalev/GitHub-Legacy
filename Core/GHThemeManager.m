@@ -1541,6 +1541,48 @@ void GHStyleSettingsButton(UIButton *button) {
     GHStyleIconButton(button, gear, legacy && UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad);
 }
 
+void GHStyleShareButton(UIButton *button) {
+    BOOL legacy = GHUsesLegacyLook();
+    UIImage *icon = legacy
+        ? [GHIconRenderer skeuomorphicShareIconWithSize:20]
+        : [GHIconRenderer shareIconWithColor:GHSettingsIconColor() size:22];
+    GHStyleIconButton(button, icon, legacy && UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad);
+}
+
+@interface GHShareBarButton : UIButton
+@end
+
+@implementation GHShareBarButton
+
+- (id)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        GHStyleShareButton(self);
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(handleThemeDidChange)
+                                                     name:kGHThemeDidChangeNotification
+                                                   object:nil];
+    }
+    return self;
+}
+
+- (void)handleThemeDidChange {
+    GHStyleShareButton(self);
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+@end
+
+UIBarButtonItem *GHMakeShareBarButtonItem(id target, SEL action) {
+    GHShareBarButton *button = [GHShareBarButton buttonWithType:UIButtonTypeCustom];
+    GHStyleShareButton(button);
+    [button addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
+    return [[UIBarButtonItem alloc] initWithCustomView:button];
+}
+
 UIImage *GHGlossyDiscImage(UIImage *icon, CGFloat diameter) {
     return GHGlossyDiscImageWithColors(icon, diameter, nil, nil, nil);
 }

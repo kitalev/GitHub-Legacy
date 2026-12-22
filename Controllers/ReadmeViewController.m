@@ -111,9 +111,7 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
                                                                               action:@selector(toggleFindBar)];
     NSMutableArray *rightItems = [NSMutableArray arrayWithObject:findItem];
     if (self.rawText != nil) {
-        [rightItems addObject:[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction
-                                                                            target:self
-                                                                            action:@selector(showFileActions)]];
+        [rightItems addObject:GHMakeShareBarButtonItem(self, @selector(showFileActions))];
     }
     [rightItems addObject:[[UIBarButtonItem alloc] initWithCustomView:self.spinner]];
     self.navigationItem.rightBarButtonItems = rightItems;

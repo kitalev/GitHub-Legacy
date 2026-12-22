@@ -60,6 +60,8 @@ UIColor *GHLegacyAccentColor(void);
 // A navigation bar icon button: on iOS 3-6 drawn like a bordered bar button of the current bar.
 void GHStyleBarIconButton(UIButton *button, UIImage *icon);
 void GHStyleSettingsButton(UIButton *button);
+void GHStyleShareButton(UIButton *button);
+UIBarButtonItem *GHMakeShareBarButtonItem(id target, SEL action);
 // A round glossy badge with the icon on it, for screen headers on iOS 3-6.
 UIImage *GHGlossyDiscImage(UIImage *icon, CGFloat diameter);
 // iOS 3-6 grouped-screen pieces: background, text engraved into it, and a bordered card.

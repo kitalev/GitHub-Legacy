@@ -581,9 +581,7 @@ static CGFloat GHReleaseContentWidth(CGFloat tableWidth) {
     BOOL available = [tag isKindOfClass:[NSString class]] && [tag length] > 0 &&
         self.ownerLogin.length > 0 && self.repoName.length > 0 &&
         !([draft respondsToSelector:@selector(boolValue)] && [draft boolValue]);
-    UIBarButtonItem *shareItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction
-                                                                               target:self
-                                                                               action:@selector(shareReleaseLink)];
+    UIBarButtonItem *shareItem = GHMakeShareBarButtonItem(self, @selector(shareReleaseLink));
     if (available) {
         self.navigationItem.rightBarButtonItems = @[GHMakeThemedTextBarButton(GHL(@"Сравнить"), self, @selector(compareRelease)), shareItem];
     } else {

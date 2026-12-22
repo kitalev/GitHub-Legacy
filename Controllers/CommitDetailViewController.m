@@ -92,9 +92,7 @@
     self.spinner.hidesWhenStopped = YES;
     UIBarButtonItem *spinnerItem = [[UIBarButtonItem alloc] initWithCustomView:self.spinner];
     if (!self.comparisonFiles && self.sha.length > 0) {
-        UIBarButtonItem *shareItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction
-                                                                                   target:self
-                                                                                   action:@selector(shareCommitLink)];
+        UIBarButtonItem *shareItem = GHMakeShareBarButtonItem(self, @selector(shareCommitLink));
         self.navigationItem.rightBarButtonItems = @[shareItem, spinnerItem];
     } else {
         self.navigationItem.rightBarButtonItem = spinnerItem;

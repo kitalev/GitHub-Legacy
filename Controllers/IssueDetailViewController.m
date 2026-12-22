@@ -173,9 +173,7 @@
                                                                     style:UIBarButtonItemStylePlain
                                                                    target:self
                                                                    action:@selector(showItemActions)];
-    UIBarButtonItem *shareItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction
-                                                                               target:self
-                                                                               action:@selector(shareIssueLink)];
+    UIBarButtonItem *shareItem = GHMakeShareBarButtonItem(self, @selector(shareIssueLink));
     self.navigationItem.rightBarButtonItems = @[commentItem, shareItem];
 }
 

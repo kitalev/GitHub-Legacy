@@ -22,9 +22,7 @@
 
     UIBarButtonItem *spinnerItem = [[UIBarButtonItem alloc] initWithCustomView:self.spinner];
     if (self.login.length > 0) {
-        UIBarButtonItem *shareItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction
-                                                                                   target:self
-                                                                                   action:@selector(shareProfileLink)];
+        UIBarButtonItem *shareItem = GHMakeShareBarButtonItem(self, @selector(shareProfileLink));
         self.navigationItem.rightBarButtonItems = @[shareItem, spinnerItem];
     } else {
         self.navigationItem.rightBarButtonItem = spinnerItem;

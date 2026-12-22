@@ -236,9 +236,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
                                                   name:kGHAppWillEnterForegroundNotification
                                                 object:nil];
 
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction
-                                                                                           target:self
-                                                                                           action:@selector(shareRepoLink)];
+    self.navigationItem.rightBarButtonItem = GHMakeShareBarButtonItem(self, @selector(shareRepoLink));
 
     [self applyTheme];
 }

@@ -743,13 +743,49 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     text = [outputLines componentsJoinedByString:@"\n"];
     step(@"11-списки-таблицы");
 
+    static NSSet *blockTags = nil;
+    static NSRegularExpression *leadingTagRegex = nil;
+    static NSRegularExpression *htmlPlaceholderRegex = nil;
+    static dispatch_once_t blockOnceToken;
+    dispatch_once(&blockOnceToken, ^{
+        blockTags = [NSSet setWithObjects:
+            @"h1", @"h2", @"h3", @"h4", @"h5", @"h6",
+            @"p", @"div", @"ul", @"ol", @"li",
+            @"table", @"thead", @"tbody", @"tfoot", @"tr",
+            @"blockquote", @"pre", @"hr", @"details", @"summary",
+            @"center", @"figure", @"figcaption", @"section",
+            @"header", @"footer", @"nav", @"article", @"aside",
+            @"dl", @"dt", @"dd", @"form", nil];
+        leadingTagRegex = [NSRegularExpression regularExpressionWithPattern:@"^</?([a-zA-Z][a-zA-Z0-9]*)" options:0 error:nil];
+        htmlPlaceholderRegex = [NSRegularExpression regularExpressionWithPattern:@"^\x02HTMLTAG(\\d+)\x03" options:0 error:nil];
+    });
+
     NSArray *blocks = [text componentsSeparatedByString:@"\n\n"];
     NSMutableArray *paragraphs = [NSMutableArray array];
     for (NSString *block in blocks) {
         NSString *trimmed = [block stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
         if (trimmed.length == 0) continue;
 
-        BOOL isBlockTag = [trimmed hasPrefix:@"<"] || [trimmed hasPrefix:@"\x02CODEBLOCK"] || [trimmed hasPrefix:@"\x02HTMLTAG"];
+        BOOL isBlockTag = [trimmed hasPrefix:@"\x02CODEBLOCK"];
+        if (!isBlockTag) {
+            NSString *tagCandidate = nil;
+            if ([trimmed hasPrefix:@"<"]) {
+                tagCandidate = trimmed;
+            } else if ([trimmed hasPrefix:@"\x02HTMLTAG"]) {
+                NSTextCheckingResult *phMatch = [htmlPlaceholderRegex firstMatchInString:trimmed options:0 range:NSMakeRange(0, trimmed.length)];
+                if (phMatch) {
+                    NSUInteger idx = (NSUInteger)[[trimmed substringWithRange:[phMatch rangeAtIndex:1]] integerValue];
+                    if (idx < htmlTags.count) tagCandidate = htmlTags[idx];
+                }
+            }
+            if (tagCandidate.length > 0 && leadingTagRegex) {
+                NSTextCheckingResult *tagMatch = [leadingTagRegex firstMatchInString:tagCandidate options:0 range:NSMakeRange(0, tagCandidate.length)];
+                if (tagMatch) {
+                    NSString *tagName = [[tagCandidate substringWithRange:[tagMatch rangeAtIndex:1]] lowercaseString];
+                    isBlockTag = [blockTags containsObject:tagName];
+                }
+            }
+        }
 
         if (isBlockTag) {
             [paragraphs addObject:trimmed];
@@ -902,8 +938,8 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
             continue;
         }
 
-        BOOL skipInline = (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0);
-        if (!skipInline && inlinedCount < kMaxInlinedImages && inlinedBytes < kMaxTotalInlinedBytes) {
+        BOOL preIOS3 = (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0);
+        if (inlinedCount < kMaxInlinedImages && inlinedBytes < kMaxTotalInlinedBytes) {
             for (NSString *candidate in [self candidateSourceURLStringsForURLString:urlString]) {
                 NSString *failureReason = nil;
                 NSData *imageData = [self imageDataByFetchingURLString:candidate failureReason:&failureReason];
@@ -917,7 +953,22 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
 
                 BOOL gif = imageData.length >= 6 && (memcmp(imageData.bytes, "GIF87a", 6) == 0 ||
                                                      memcmp(imageData.bytes, "GIF89a", 6) == 0);
-                NSData *compressed = gif ? imageData : [self downscaledJPEGDataFromImageData:imageData];
+                BOOL directPNG = preIOS3 && !gif && imageData.length >= 8 && imageData.length <= 250 * 1024 &&
+                                 memcmp(imageData.bytes, "\x89PNG\r\n\x1a\n", 8) == 0;
+                NSData *compressed = nil;
+                NSString *mimePrefix = nil;
+                if (gif) {
+                    compressed = imageData;
+                    mimePrefix = @"data:image/gif;base64,";
+                } else if (directPNG) {
+                    compressed = imageData;
+                    mimePrefix = @"data:image/png;base64,";
+                } else {
+                    compressed = [self downscaledImageDataFromImageData:imageData
+                                                                 asPNG:preIOS3
+                                                              maxWidth:(preIOS3 ? 480.0 : 640.0)];
+                    mimePrefix = preIOS3 ? @"data:image/png;base64," : @"data:image/jpeg;base64,";
+                }
                 if (compressed.length == 0) {
 
                     [attemptFailures addObject:[NSString stringWithFormat:@"%@ — не удалось разобрать как картинку (%lu Б)",
@@ -934,7 +985,6 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
                 NSString *base64 = [self base64StringFromData:compressed];
                 if (base64.length == 0) break;
 
-                NSString *mimePrefix = gif ? @"data:image/gif;base64," : @"data:image/jpeg;base64,";
                 replacement = [mimePrefix stringByAppendingString:base64];
                 inlinedCount += 1;
                 inlinedBytes += compressed.length;
@@ -986,8 +1036,13 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     escaped = [escaped stringByReplacingOccurrencesOfString:@":" withString:@"%3A"];
 
     if (escaped.length > 0) {
-        [candidates addObject:[NSString stringWithFormat:@"https://wsrv.nl/?w=640&output=jpg&url=%@", escaped]];
-        [candidates addObject:[NSString stringWithFormat:@"https://images.weserv.nl/?w=640&output=jpg&url=%@", escaped]];
+        if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+            [candidates addObject:[NSString stringWithFormat:@"https://wsrv.nl/?w=480&we&output=png&url=%@", escaped]];
+            [candidates addObject:[NSString stringWithFormat:@"https://images.weserv.nl/?w=480&we&output=png&url=%@", escaped]];
+        } else {
+            [candidates addObject:[NSString stringWithFormat:@"https://wsrv.nl/?w=640&output=jpg&url=%@", escaped]];
+            [candidates addObject:[NSString stringWithFormat:@"https://images.weserv.nl/?w=640&output=jpg&url=%@", escaped]];
+        }
     }
     [candidates addObject:urlString];
 
@@ -1038,21 +1093,26 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
 }
 
 + (NSData *)downscaledJPEGDataFromImageData:(NSData *)imageData {
+    return [self downscaledImageDataFromImageData:imageData asPNG:NO maxWidth:640.0];
+}
+
++ (NSData *)downscaledImageDataFromImageData:(NSData *)imageData asPNG:(BOOL)asPNG maxWidth:(CGFloat)maxWidth {
     if (imageData.length == 0) return nil;
 
     __block NSData *result = nil;
     GHLegacyPerformUIKitDrawing(^{
-        result = [self unsafeDownscaledJPEGDataFromImageData:imageData];
+        @autoreleasepool {
+            result = [self unsafeDownscaledImageDataFromImageData:imageData asPNG:asPNG maxWidth:maxWidth];
+        }
     });
     return result;
 }
 
-+ (NSData *)unsafeDownscaledJPEGDataFromImageData:(NSData *)imageData {
++ (NSData *)unsafeDownscaledImageDataFromImageData:(NSData *)imageData asPNG:(BOOL)asPNG maxWidth:(CGFloat)maxWidth {
 
     UIImage *image = [UIImage imageWithData:imageData];
     if (image == nil || image.size.width <= 0 || image.size.height <= 0) return nil;
 
-    const CGFloat maxWidth = 640.0;
     CGSize targetSize = image.size;
     if (targetSize.width > maxWidth) {
         targetSize = CGSizeMake(maxWidth, floorf(image.size.height * (maxWidth / image.size.width)));
@@ -1064,7 +1124,7 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     UIGraphicsEndImageContext();
 
     if (resized == nil) return nil;
-    return UIImageJPEGRepresentation(resized, 0.6);
+    return asPNG ? UIImagePNGRepresentation(resized) : UIImageJPEGRepresentation(resized, 0.6);
 }
 
 + (NSString *)base64StringFromData:(NSData *)data {
@@ -1506,12 +1566,21 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
 
          "img.addEventListener('error',function(){"
          "if((img.src||'').indexOf('data:')===0){clearTimeout(timer);fallback(img);return;}"
-         "if(img.getAttribute('data-gh-retried')){clearTimeout(timer);fallback(img);return;}"
-         "img.setAttribute('data-gh-retried','1');"
+         "var retry=parseInt(img.getAttribute('data-gh-retry')||'0',10);"
+         "if(retry>=2){clearTimeout(timer);fallback(img);return;}"
+         "img.setAttribute('data-gh-retry',String(retry+1));"
          "setTimeout(function(){"
          "if(img.getAttribute('data-gh-done'))return;"
+         "if(retry===0){"
          "if(img.src.indexOf('https://wsrv.nl/')===0){img.src=img.src.replace('https://wsrv.nl/','https://images.weserv.nl/');}"
          "else{img.src=img.src+(img.src.indexOf('?')>=0?'&':'?')+'gh_retry=1';}"
+         "}else{"
+         "var m=img.src.match(/[?&]url=([^&]+)/);"
+         "if(img.src.indexOf('https://images.weserv.nl/')===0&&m){"
+         "try{img.src=decodeURIComponent(m[1]);return;}catch(e){}"
+         "}"
+         "clearTimeout(timer);fallback(img);"
+         "}"
          "},1200);"
          "});"
          "})(imgs[i]);"
