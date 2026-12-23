@@ -6,6 +6,7 @@
 #import "GHLegacySVGURLProtocol.h"
 #import "GHAuthManager.h"
 #import <UIKit/UIKit.h>
+#import <dlfcn.h>
 
 static const NSUInteger kStackTableColumnThreshold = 3;
 
@@ -31,122 +32,9 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     return [regex stringByReplacingMatchesInString:string options:0 range:NSMakeRange(0, string.length) withTemplate:replacement];
 }
 
-static NSMutableDictionary *GHInlineImageDict(void) {
-    static NSMutableDictionary *dict = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        dict = [[NSMutableDictionary alloc] init];
-    });
-    return dict;
-}
-
-static NSMutableArray *GHInlineImageOrder(void) {
-    static NSMutableArray *order = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        order = [[NSMutableArray alloc] init];
-    });
-    return order;
-}
-
-static void GHInlineImageCacheSet(NSString *key, NSDictionary *entry) {
-    if (key.length == 0 || !entry) return;
-    @synchronized ([GHMarkdownRenderer class]) {
-        NSMutableDictionary *dict = GHInlineImageDict();
-        NSMutableArray *order = GHInlineImageOrder();
-        if (!dict[key]) {
-            [order addObject:key];
-            while (order.count > 24) {
-                NSString *oldest = order[0];
-                [dict removeObjectForKey:oldest];
-                [order removeObjectAtIndex:0];
-            }
-        }
-        dict[key] = entry;
-    }
-}
-
-static NSDictionary *GHInlineImageCacheGet(NSString *key) {
-    if (key.length == 0) return nil;
-    @synchronized ([GHMarkdownRenderer class]) {
-        return GHInlineImageDict()[key];
-    }
-}
-
-@interface GHInlineImageURLProtocol : NSURLProtocol
-@end
-
-@implementation GHInlineImageURLProtocol
-
-+ (BOOL)canInitWithRequest:(NSURLRequest *)request {
-    return [request.URL.host isEqualToString:@"github.com"] &&
-           [request.URL.path hasPrefix:@"/__gh_inline__/"];
-}
-
-+ (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request {
-    return request;
-}
-
-- (void)startLoading {
-    NSString *key = self.request.URL.lastPathComponent;
-    NSDictionary *entry = GHInlineImageCacheGet(key);
-    NSData *data = [entry isKindOfClass:[NSDictionary class]] ? entry[@"data"] : nil;
-    NSString *mime = [entry isKindOfClass:[NSDictionary class]] ? entry[@"mime"] : nil;
-    if (data.length == 0) {
-        NSError *error = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorFileDoesNotExist userInfo:nil];
-        [self.client URLProtocol:self didFailWithError:error];
-        return;
-    }
-    NSString *resolvedMime = mime.length > 0 ? mime : @"image/png";
-    NSDictionary *headers = @{
-        @"Content-Type": resolvedMime,
-        @"Content-Length": [NSString stringWithFormat:@"%lu", (unsigned long)data.length],
-        @"Cache-Control": @"public, max-age=3600"
-    };
-    NSURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:self.request.URL
-                                                          statusCode:200
-                                                         HTTPVersion:@"HTTP/1.1"
-                                                        headerFields:headers];
-    if (!response) {
-        response = [[NSURLResponse alloc] initWithURL:self.request.URL
-                                             MIMEType:resolvedMime
-                                expectedContentLength:(NSInteger)data.length
-                                     textEncodingName:nil];
-    }
-    [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
-    [self.client URLProtocol:self didLoadData:data];
-    [self.client URLProtocolDidFinishLoading:self];
-}
-
-- (void)stopLoading {
-}
-
-@end
-
-static void GHRegisterInlineImageProtocol(void) {
-    static dispatch_once_t protoOnce;
-    dispatch_once(&protoOnce, ^{
-        [NSURLProtocol registerClass:[GHInlineImageURLProtocol class]];
-    });
-}
-
-static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSString *ext) {
-    if (data.length == 0) return nil;
-    GHRegisterInlineImageProtocol();
-    static NSInteger counter = 0;
-    NSInteger idx = 0;
-    @synchronized ([GHMarkdownRenderer class]) {
-        idx = ++counter;
-    }
-    NSString *key = [NSString stringWithFormat:@"img_%ld.%@", (long)idx, ext ?: @"png"];
-    GHInlineImageCacheSet(key, @{@"data": data, @"mime": (mime ?: @"image/png")});
-    return [NSString stringWithFormat:@"https://github.com/__gh_inline__/%@", key];
-}
-
 @implementation GHMarkdownRenderer
 
 + (void)registerInlineImageProtocolIfNeeded {
-    GHRegisterInlineImageProtocol();
 }
 
 + (NSString *)replaceMatchesInString:(NSString *)string
@@ -1095,6 +983,7 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
         : nil;
 
     NSMutableString *result = [html mutableCopy];
+    BOOL wsrvFailed = NO;
     for (NSString *urlString in urls) {
         NSString *replacement = nil;
 
@@ -1126,12 +1015,19 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
         }
         if (inlinedCount < kMaxInlinedImages && inlinedBytes < kMaxTotalInlinedBytes) {
             for (NSString *candidate in candidates) {
+                NSString *candidateHost = [NSURL URLWithString:candidate].host.lowercaseString ?: @"";
+                BOOL isWsrv = [candidateHost isEqualToString:@"wsrv.nl"] || [candidateHost isEqualToString:@"images.weserv.nl"];
+                if (isWsrv && wsrvFailed) continue;
+
                 NSString *failureReason = nil;
-                NSData *imageData = [self imageDataByFetchingURLString:candidate failureReason:&failureReason];
+                NSData *imageData = [self imageDataByFetchingURLString:candidate
+                                                               timeout:(isWsrv ? 5.0 : 12.0)
+                                                         failureReason:&failureReason];
 
                 if (imageData.length == 0) {
+                    if (isWsrv) wsrvFailed = YES;
                     [attemptFailures addObject:[NSString stringWithFormat:@"%@ — %@",
-                                                [NSURL URLWithString:candidate].host ?: candidate,
+                                                candidateHost.length > 0 ? candidateHost : candidate,
                                                 failureReason ?: @"нет данных"]];
                     continue;
                 }
@@ -1140,22 +1036,31 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
                                                      memcmp(imageData.bytes, "GIF89a", 6) == 0);
                 NSData *compressed = nil;
                 NSString *mimeType = nil;
-                NSString *ext = nil;
-                if (gif) {
+                if (gif && (!preIOS3 || imageData.length <= 24 * 1024)) {
                     compressed = imageData;
                     mimeType = @"image/gif";
-                    ext = @"gif";
+                } else if (preIOS3) {
+                    compressed = [self downscaledImageDataFromImageData:imageData
+                                                                 asPNG:NO
+                                                              maxWidth:300.0
+                                                               quality:0.72];
+                    if (compressed.length > 22 * 1024) {
+                        compressed = [self downscaledImageDataFromImageData:imageData
+                                                                     asPNG:NO
+                                                                  maxWidth:220.0
+                                                                   quality:0.55];
+                    }
+                    mimeType = @"image/jpeg";
                 } else {
                     compressed = [self downscaledImageDataFromImageData:imageData
-                                                                 asPNG:preIOS3
-                                                              maxWidth:(preIOS3 ? 320.0 : 640.0)];
-                    mimeType = preIOS3 ? @"image/png" : @"image/jpeg";
-                    ext = preIOS3 ? @"png" : @"jpg";
+                                                                 asPNG:NO
+                                                              maxWidth:640.0
+                                                               quality:0.6];
+                    mimeType = @"image/jpeg";
                 }
                 if (compressed.length == 0) {
-
                     [attemptFailures addObject:[NSString stringWithFormat:@"%@ — не удалось разобрать как картинку (%lu Б)",
-                                                [NSURL URLWithString:candidate].host ?: candidate,
+                                                candidateHost.length > 0 ? candidateHost : candidate,
                                                 (unsigned long)imageData.length]];
                     continue;
                 }
@@ -1165,14 +1070,9 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
                     break;
                 }
 
-                if (preIOS3) {
-                    replacement = GHRegisterInlineImageData(compressed, mimeType, ext);
-                    if (replacement.length == 0) break;
-                } else {
-                    NSString *base64 = [self base64StringFromData:compressed];
-                    if (base64.length == 0) break;
-                    replacement = [NSString stringWithFormat:@"data:%@;base64,%@", mimeType, base64];
-                }
+                NSString *base64 = [self base64StringFromData:compressed];
+                if (base64.length == 0) break;
+                replacement = [NSString stringWithFormat:@"data:%@;base64,%@", mimeType, base64];
                 inlinedCount += 1;
                 inlinedBytes += compressed.length;
                 break;
@@ -1236,6 +1136,12 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
 
 + (NSData *)imageDataByFetchingURLString:(NSString *)urlString
                           failureReason:(NSString **)failureReason {
+    return [self imageDataByFetchingURLString:urlString timeout:12.0 failureReason:failureReason];
+}
+
++ (NSData *)imageDataByFetchingURLString:(NSString *)urlString
+                                timeout:(NSTimeInterval)timeout
+                          failureReason:(NSString **)failureReason {
     if (urlString.length == 0) return nil;
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) {
@@ -1245,7 +1151,7 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
 
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url
                                                           cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
-                                                      timeoutInterval:12.0];
+                                                      timeoutInterval:timeout];
     request.HTTPMethod = @"GET";
     [request setValue:@"Mozilla/5.0 (iPhone; CPU iPhone OS 6_0 like Mac OS X) AppleWebKit/536.26 (KHTML, like Gecko) Version/6.0 Mobile/10A5376e Safari/8536.25"
    forHTTPHeaderField:@"User-Agent"];
@@ -1278,38 +1184,95 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
 }
 
 + (NSData *)downscaledJPEGDataFromImageData:(NSData *)imageData {
-    return [self downscaledImageDataFromImageData:imageData asPNG:NO maxWidth:640.0];
+    return [self downscaledImageDataFromImageData:imageData asPNG:NO maxWidth:640.0 quality:0.6];
 }
 
 + (NSData *)downscaledImageDataFromImageData:(NSData *)imageData asPNG:(BOOL)asPNG maxWidth:(CGFloat)maxWidth {
+    return [self downscaledImageDataFromImageData:imageData asPNG:asPNG maxWidth:maxWidth quality:0.6];
+}
+
++ (NSData *)downscaledImageDataFromImageData:(NSData *)imageData asPNG:(BOOL)asPNG maxWidth:(CGFloat)maxWidth quality:(CGFloat)quality {
     if (imageData.length == 0) return nil;
 
     __block NSData *result = nil;
     GHLegacyPerformUIKitDrawing(^{
         @autoreleasepool {
-            result = [self unsafeDownscaledImageDataFromImageData:imageData asPNG:asPNG maxWidth:maxWidth];
+            result = [self unsafeDownscaledImageDataFromImageData:imageData asPNG:asPNG maxWidth:maxWidth quality:quality];
         }
     });
     return result;
 }
 
-+ (NSData *)unsafeDownscaledImageDataFromImageData:(NSData *)imageData asPNG:(BOOL)asPNG maxWidth:(CGFloat)maxWidth {
+typedef const void *GHImageSourceRef;
+static GHImageSourceRef (*gh_CGImageSourceCreateWithData)(CFDataRef, CFDictionaryRef);
+static CGImageRef (*gh_CGImageSourceCreateThumbnailAtIndex)(GHImageSourceRef, size_t, CFDictionaryRef);
+static CFStringRef gh_kCGImageSourceCreateThumbnailFromImageAlways;
+static CFStringRef gh_kCGImageSourceThumbnailMaxPixelSize;
+static CFStringRef gh_kCGImageSourceCreateThumbnailWithTransform;
 
-    UIImage *image = [UIImage imageWithData:imageData];
+static BOOL GHLoadImageIO(void) {
+    static int state = 0;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        void *handle = dlopen("/System/Library/Frameworks/ImageIO.framework/ImageIO", RTLD_LAZY);
+        if (!handle) handle = RTLD_DEFAULT;
+        gh_CGImageSourceCreateWithData = dlsym(handle, "CGImageSourceCreateWithData");
+        gh_CGImageSourceCreateThumbnailAtIndex = dlsym(handle, "CGImageSourceCreateThumbnailAtIndex");
+        CFStringRef *always = dlsym(handle, "kCGImageSourceCreateThumbnailFromImageAlways");
+        CFStringRef *maxSize = dlsym(handle, "kCGImageSourceThumbnailMaxPixelSize");
+        CFStringRef *withTransform = dlsym(handle, "kCGImageSourceCreateThumbnailWithTransform");
+        gh_kCGImageSourceCreateThumbnailFromImageAlways = always ? *always : NULL;
+        gh_kCGImageSourceThumbnailMaxPixelSize = maxSize ? *maxSize : NULL;
+        gh_kCGImageSourceCreateThumbnailWithTransform = withTransform ? *withTransform : NULL;
+        state = (gh_CGImageSourceCreateWithData && gh_CGImageSourceCreateThumbnailAtIndex &&
+                 gh_kCGImageSourceCreateThumbnailFromImageAlways && gh_kCGImageSourceThumbnailMaxPixelSize &&
+                 gh_kCGImageSourceCreateThumbnailWithTransform) ? 1 : 2;
+    });
+    return state == 1;
+}
+
++ (UIImage *)thumbnailImageFromData:(NSData *)imageData maxPixelSize:(CGFloat)maxPixelSize {
+    if (imageData.length == 0 || maxPixelSize <= 0 || !GHLoadImageIO()) return nil;
+    GHImageSourceRef source = gh_CGImageSourceCreateWithData((__bridge CFDataRef)imageData, NULL);
+    if (!source) return nil;
+    NSDictionary *options = @{
+        (__bridge NSString *)gh_kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+        (__bridge NSString *)gh_kCGImageSourceThumbnailMaxPixelSize: @((NSInteger)ceil(maxPixelSize)),
+        (__bridge NSString *)gh_kCGImageSourceCreateThumbnailWithTransform: @YES
+    };
+    CGImageRef thumb = gh_CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)options);
+    CFRelease(source);
+    if (!thumb) return nil;
+    UIImage *result = [UIImage imageWithCGImage:thumb];
+    CGImageRelease(thumb);
+    return result;
+}
+
++ (NSData *)unsafeDownscaledImageDataFromImageData:(NSData *)imageData asPNG:(BOOL)asPNG maxWidth:(CGFloat)maxWidth quality:(CGFloat)quality {
+    UIImage *image = [self thumbnailImageFromData:imageData maxPixelSize:maxWidth];
+    if (image == nil) {
+        image = [UIImage imageWithData:imageData];
+    }
     if (image == nil || image.size.width <= 0 || image.size.height <= 0) return nil;
 
     CGSize targetSize = image.size;
     if (targetSize.width > maxWidth) {
         targetSize = CGSizeMake(maxWidth, floorf(image.size.height * (maxWidth / image.size.width)));
     }
+    if (targetSize.width < 1.0) targetSize.width = 1.0;
+    if (targetSize.height < 1.0) targetSize.height = 1.0;
 
-    UIGraphicsBeginImageContextWithOptions(targetSize, NO, 1.0);
+    UIGraphicsBeginImageContextWithOptions(targetSize, !asPNG, 1.0);
+    if (!asPNG) {
+        [GHWebViewBackgroundColor() setFill];
+        UIRectFill(CGRectMake(0, 0, targetSize.width, targetSize.height));
+    }
     [image drawInRect:CGRectMake(0, 0, targetSize.width, targetSize.height)];
     UIImage *resized = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
 
     if (resized == nil) return nil;
-    return asPNG ? UIImagePNGRepresentation(resized) : UIImageJPEGRepresentation(resized, 0.6);
+    return asPNG ? UIImagePNGRepresentation(resized) : UIImageJPEGRepresentation(resized, quality);
 }
 
 + (NSString *)base64StringFromData:(NSData *)data {
@@ -1710,10 +1673,10 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
         ".table-stack-label{color:#888;}"
         ".show-more{color:#408cff !important;border-color:#383838;background:#262626;-webkit-tap-highlight-color:rgba(64,140,255,0.2);}"
         ".show-more-chev{border-color:#408cff;}"
-        ".gh-legacy .show-more{color:#ffffff !important;border-color:#101318;text-shadow:0 -1px 0 #0a0c10;"
-        "background:-webkit-gradient(linear,left top,left bottom,from(#5c6473),color-stop(0.49,#3e4552),color-stop(0.50,#272c36),to(#313744));"
+        ".gh-legacy .show-more{color:#ffffff !important;border-color:#050505;text-shadow:0 -1px 0 rgba(0,0,0,0.6);"
+        "background:-webkit-gradient(linear,left top,left bottom,from(#737373),color-stop(0.49,#595959),color-stop(0.50,#474747),to(#292929));"
         "-webkit-box-shadow:inset 0 1px 0 rgba(255,255,255,0.22),0 1px 2px rgba(0,0,0,0.45);}"
-        ".gh-legacy .show-more:active{background:#1f242c;}.gh-legacy .show-more-chev{border-color:#ffffff;}"
+        ".gh-legacy .show-more:active{background:#242424;}.gh-legacy .show-more-chev{border-color:#ffffff;}"
         ".readme-clip::after{background:-webkit-gradient(linear,left top,left bottom,from(rgba(18,18,18,0)),to(rgba(18,18,18,1)));"
         "background:-webkit-linear-gradient(top,rgba(18,18,18,0),rgba(18,18,18,1));}"
         ".readme-loading{color:#999;}"
@@ -1793,7 +1756,7 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
             if (btnURI.length > 0) {
                 legacyCSS = [legacyCSS stringByAppendingFormat:
                     @".show-more{background:%@ url('%@') left top repeat-x;}",
-                    isDark ? @"#272c36" : @"#2a579e", btnURI];
+                    isDark ? @"#292929" : @"#455e87", btnURI];
             }
         }
     }
@@ -1819,11 +1782,11 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
             ".gh-state{text-shadow:0 -1px 0 rgba(0,0,0,0.35);}"
             ".show-more{width:auto;min-height:0;margin:8px 0 3px;padding:9px 14px;font-size:14px;font-weight:bold;"
             "-webkit-box-sizing:border-box;-webkit-border-radius:8px;border-radius:8px;color:#ffffff !important;"
-            "border:1px solid #1e3d6e;"
-            "background:-webkit-gradient(linear,left top,left bottom,from(#5d87c8),color-stop(0.49,#3f6cb0),color-stop(0.50,#2a579e),to(#3666b3));"
+            "border:1px solid #2e405e;"
+            "background:-webkit-gradient(linear,left top,left bottom,from(#96accb),color-stop(0.49,#7a90b1),color-stop(0.50,#657ea4),to(#455e87));"
             "text-shadow:0 -1px 0 rgba(0,0,0,0.45);"
             "-webkit-box-shadow:inset 0 1px 0 rgba(255,255,255,0.45),0 1px 2px rgba(0,0,0,0.22);}"
-            ".show-more:active{background:-webkit-gradient(linear,left top,left bottom,from(#224782),to(#315d9e));}"
+            ".show-more:active{background:-webkit-gradient(linear,left top,left bottom,from(#546b91),to(#304569));}"
             ".show-more-chev{border-color:#ffffff;}";
 }
 

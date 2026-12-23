@@ -634,6 +634,10 @@ UIColor *GHTintColor(void) {
         : nil;
 }
 
+UIColor *GHFlatAccentColor(void) {
+    return GHFlatTabColor(YES);
+}
+
 UIColor *GHAccentColor(void) {
     return [UIColor colorWithRed:0.25 green:0.55 blue:1.0 alpha:1.0];
 }
@@ -835,14 +839,14 @@ NSString *GHGlossyButtonDataURI(BOOL dark, CGFloat height) {
         if (cached) return cached;
     }
 
-    UIColor *topA = dark ? [UIColor colorWithRed:0x5c/255.0 green:0x64/255.0 blue:0x73/255.0 alpha:1.0]
-                         : [UIColor colorWithRed:0x5d/255.0 green:0x87/255.0 blue:0xc8/255.0 alpha:1.0];
-    UIColor *topB = dark ? [UIColor colorWithRed:0x3e/255.0 green:0x45/255.0 blue:0x52/255.0 alpha:1.0]
-                         : [UIColor colorWithRed:0x3f/255.0 green:0x6c/255.0 blue:0xb0/255.0 alpha:1.0];
-    UIColor *botA = dark ? [UIColor colorWithRed:0x27/255.0 green:0x2c/255.0 blue:0x36/255.0 alpha:1.0]
-                         : [UIColor colorWithRed:0x2a/255.0 green:0x57/255.0 blue:0x9e/255.0 alpha:1.0];
-    UIColor *botB = dark ? [UIColor colorWithRed:0x31/255.0 green:0x37/255.0 blue:0x44/255.0 alpha:1.0]
-                         : [UIColor colorWithRed:0x36/255.0 green:0x66/255.0 blue:0xb3/255.0 alpha:1.0];
+    UIColor *topA = dark ? [UIColor colorWithRed:0x73/255.0 green:0x73/255.0 blue:0x73/255.0 alpha:1.0]
+                         : [UIColor colorWithRed:0x96/255.0 green:0xac/255.0 blue:0xcb/255.0 alpha:1.0];
+    UIColor *topB = dark ? [UIColor colorWithRed:0x59/255.0 green:0x59/255.0 blue:0x59/255.0 alpha:1.0]
+                         : [UIColor colorWithRed:0x7a/255.0 green:0x90/255.0 blue:0xb1/255.0 alpha:1.0];
+    UIColor *botA = dark ? [UIColor colorWithRed:0x47/255.0 green:0x47/255.0 blue:0x47/255.0 alpha:1.0]
+                         : [UIColor colorWithRed:0x65/255.0 green:0x7e/255.0 blue:0xa4/255.0 alpha:1.0];
+    UIColor *botB = dark ? [UIColor colorWithRed:0x29/255.0 green:0x29/255.0 blue:0x29/255.0 alpha:1.0]
+                         : [UIColor colorWithRed:0x45/255.0 green:0x5e/255.0 blue:0x87/255.0 alpha:1.0];
 
     CGSize size = CGSizeMake(1.0, (CGFloat)h);
     CGFloat half = floor(size.height / 2.0);
@@ -1457,9 +1461,10 @@ UIBarButtonItem *GHMakeThemedTextBarButton(NSString *title, id target, SEL actio
             UIButton *flatButton = [UIButton buttonWithType:UIButtonTypeCustom];
             flatButton.backgroundColor = [UIColor clearColor];
             flatButton.titleLabel.font = [UIFont systemFontOfSize:17];
+            UIColor *tint = GHFlatAccentColor();
             [flatButton setTitle:title forState:UIControlStateNormal];
-            [flatButton setTitleColor:GHTintColor() forState:UIControlStateNormal];
-            [flatButton setTitleColor:[GHTintColor() colorWithAlphaComponent:0.45] forState:UIControlStateHighlighted];
+            [flatButton setTitleColor:tint forState:UIControlStateNormal];
+            [flatButton setTitleColor:[tint colorWithAlphaComponent:0.45] forState:UIControlStateHighlighted];
             [flatButton addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
             [flatButton sizeToFit];
             CGRect frame = flatButton.frame;
@@ -1831,7 +1836,7 @@ static void GHStyleSearchTextFieldsInView(UIView *view, BOOL legacy, BOOL dark, 
                 }
                 overlay.frame = button.bounds;
                 overlay.backgroundColor = barBg ?: GHBackgroundColor();
-                overlay.textColor = GHTintColor();
+                overlay.textColor = GHFlatAccentColor();
                 NSString *title = [button titleForState:UIControlStateNormal];
                 overlay.text = title.length > 0 ? title : GHL(@"Отмена");
                 [button bringSubviewToFront:overlay];

@@ -1372,6 +1372,23 @@ static void GHStrokeSegment(CGPoint from, CGPoint to, CGFloat line) {
     return result;
 }
 
++ (UIImage *)clockIconWithColor:(UIColor *)color size:(CGFloat)size {
+    NSString *key = [NSString stringWithFormat:@"clock|%@|%.1f", [self cacheKeyForColor:color], (double)size];
+    return [self cachedImageForKey:key drawing:^UIImage *{
+        UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
+        CGFloat line = MAX(1.2, size * 0.085);
+        [color setStroke];
+        CGPoint center = CGPointMake(size * 0.50, size * 0.50);
+        CGFloat r = size * 0.40;
+        GHStrokeRing(center, r, line);
+        GHStrokeSegment(center, CGPointMake(center.x, center.y - r * 0.56), line);
+        GHStrokeSegment(center, CGPointMake(center.x + r * 0.44, center.y + r * 0.24), line);
+        UIImage *result = UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+        return result;
+    }];
+}
+
 + (UIImage *)calendarIconWithColor:(UIColor *)color size:(CGFloat)size {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0.0);
     CGFloat line = MAX(1.2, size * 0.08);

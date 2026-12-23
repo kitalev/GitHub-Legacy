@@ -532,13 +532,21 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
         cell.textLabel.textAlignment = NSTextAlignmentLeft;
 
         if (indexPath.row == self.searchHistory.count) {
+            cell.imageView.image = nil;
             cell.textLabel.text = GHL(@"Очистить историю");
             cell.textLabel.textColor = [UIColor redColor];
             cell.textLabel.textAlignment = NSTextAlignmentCenter;
             return cell;
         }
 
-        cell.textLabel.text = [NSString stringWithFormat:@"%@  %@", GHEmojiForDisplay(@"🕓"), self.searchHistory[indexPath.row]];
+        BOOL useVectorIcon = [[[UIDevice currentDevice] systemVersion] floatValue] < 5.0f;
+        if (useVectorIcon) {
+            cell.imageView.image = [GHIconRenderer clockIconWithColor:GHSecondaryTextColor() size:18];
+            cell.textLabel.text = self.searchHistory[indexPath.row];
+        } else {
+            cell.imageView.image = nil;
+            cell.textLabel.text = [NSString stringWithFormat:@"%@  %@", GHEmojiForDisplay(@"🕓"), self.searchHistory[indexPath.row]];
+        }
         cell.textLabel.textColor = GHPrimaryTextColor();
         return cell;
     }

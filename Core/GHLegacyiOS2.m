@@ -612,8 +612,20 @@ static NSString *GHAccessibilityText(id object, SEL selector) {
     return objc_getAssociatedObject(object, key);
 }
 
+static IMP originalLabelSetTextColor;
+
+static void GHLabelSetTextColor(UILabel *label, SEL selector, UIColor *color) {
+    if (!color) color = [UIColor blackColor];
+    ((void (*)(id, SEL, UIColor *))originalLabelSetTextColor)(label, selector, color);
+}
+
 void GHInstallIOS2Methods(void) {
     if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
+        Method setTextColor = class_getInstanceMethod([UILabel class], @selector(setTextColor:));
+        if (setTextColor) {
+            originalLabelSetTextColor = method_getImplementation(setTextColor);
+            class_replaceMethod([UILabel class], @selector(setTextColor:), (IMP)GHLabelSetTextColor, method_getTypeEncoding(setTextColor));
+        }
         Class targets[] = { [UIView class], [UIBarItem class] };
         for (unsigned i = 0; i < sizeof(targets) / sizeof(targets[0]); i++) {
             Class target = targets[i];

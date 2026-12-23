@@ -133,8 +133,10 @@ static BOOL GHUsesGlossyDownloadLayout(void) {
         UIBarButtonItem *existing = self.navigationItem.rightBarButtonItem;
         if ([existing.customView isKindOfClass:[UIButton class]]) {
             UIButton *button = (UIButton *)existing.customView;
+            UIColor *tint = GHFlatAccentColor();
             [button setTitle:title forState:UIControlStateNormal];
-            [button setTitleColor:GHTintColor() forState:UIControlStateNormal];
+            [button setTitleColor:tint forState:UIControlStateNormal];
+            [button setTitleColor:[tint colorWithAlphaComponent:0.45] forState:UIControlStateHighlighted];
             [button sizeToFit];
             CGRect frame = button.frame;
             frame.size.height = 30;

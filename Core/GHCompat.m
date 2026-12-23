@@ -505,8 +505,17 @@ static NSString *GHStringByRemovingUnsupportedEmoji(NSString *text) {
     return [result stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
 }
 
+static BOOL GHDeviceSupportsSoftBankEmoji(void) {
+    static BOOL supported = NO;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        supported = [[[UIDevice currentDevice] systemVersion] floatValue] >= 2.2f;
+    });
+    return supported;
+}
+
 NSString *GHSoftBankEmojiOrNil(NSString *emoji) {
-    if (emoji.length == 0) return nil;
+    if (emoji.length == 0 || !GHDeviceSupportsSoftBankEmoji()) return nil;
     NSMutableString *stripped = [emoji mutableCopy];
     [stripped replaceOccurrencesOfString:@"️" withString:@"" options:0 range:NSMakeRange(0, stripped.length)];
     NSString *mapped = GHSoftBankEmoji(stripped);
@@ -527,7 +536,10 @@ NSString *GHEmojiForDisplay(NSString *emoji) {
                               withString:@""
                                  options:0
                                    range:NSMakeRange(0, stripped.length)];
-    if (GHLegacyRuntimeIsActive() || NSFoundationVersionNumber < 881.0) return GHStringByRemovingUnsupportedEmoji(GHSoftBankEmoji(stripped));
+    if (GHLegacyRuntimeIsActive() || NSFoundationVersionNumber < 881.0) {
+        NSString *source = GHDeviceSupportsSoftBankEmoji() ? GHSoftBankEmoji(stripped) : stripped;
+        return GHStringByRemovingUnsupportedEmoji(source);
+    }
     return stripped;
 }
 

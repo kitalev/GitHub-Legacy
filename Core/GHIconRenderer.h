@@ -30,6 +30,7 @@
 + (UIImage *)actionsIconWithColor:(UIColor *)color size:(CGFloat)size;
 + (UIImage *)sidebarIconWithColor:(UIColor *)color size:(CGFloat)size;
 + (UIImage *)stopwatchIconWithColor:(UIColor *)color size:(CGFloat)size;
++ (UIImage *)clockIconWithColor:(UIColor *)color size:(CGFloat)size;
 + (UIImage *)calendarIconWithColor:(UIColor *)color size:(CGFloat)size;
 + (UIImage *)devicesIconWithColor:(UIColor *)color size:(CGFloat)size;
 + (UIImage *)keyIconWithColor:(UIColor *)color size:(CGFloat)size;

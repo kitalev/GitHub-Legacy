@@ -34,6 +34,7 @@ UIColor *GHSecondaryTextColor(void);
 UIColor *GHProfileHeaderSecondaryTextColor(void);
 UIColor *GHSeparatorColor(void);
 UIColor *GHTintColor(void);
+UIColor *GHFlatAccentColor(void);
 UIColor *GHAccentColor(void);
 UIColor *GHReactionAccentColor(void);
 UIColor *GHReactionPillBackgroundColor(void);

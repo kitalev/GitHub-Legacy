@@ -66,33 +66,86 @@ static NSString * const GHWeeklySnapshotKey = @"GHWeeklyTrendingPageSnapshot";
 - (void)fetchTrendingURL:(NSString *)url completion:(void (^)(NSArray *, NSError *))completion {
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]
                                                            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
-                                                       timeoutInterval:25];
+                                                       timeoutInterval:30];
     [request setValue:@"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" forHTTPHeaderField:@"User-Agent"];
     [request setValue:@"text/html" forHTTPHeaderField:@"Accept"];
-    [NSURLConnection sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
-        completionHandler:^(NSURLResponse *response, NSData *data, NSError *error) {
-        NSInteger status = [(NSHTTPURLResponse *)response statusCode];
-        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            NSArray *repos = nil;
-            if (!error && status == 200 && data.length) {
-                NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-                if (html.length) repos = [self parseTrendingHTML:html];
+    [request setValue:@"gzip, deflate" forHTTPHeaderField:@"Accept-Encoding"];
+    [request setValue:@"en-US,en;q=0.9" forHTTPHeaderField:@"Accept-Language"];
+
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSURLResponse *response = nil;
+        NSError *error = nil;
+        NSData *data = [NSURLConnection sendSynchronousRequest:request returningResponse:&response error:&error];
+        BOOL isHTTP = [response isKindOfClass:[NSHTTPURLResponse class]];
+        NSInteger status = isHTTP ? [(NSHTTPURLResponse *)response statusCode] : 0;
+        BOOL okStatus = !isHTTP || status == 200;
+
+        NSArray *repos = nil;
+        if (!error && okStatus && data.length > 0) {
+            NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+            if (html.length == 0) {
+                html = [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding];
             }
-            dispatch_async(dispatch_get_main_queue(), ^{
-                NSError *failure = error ?: [NSError errorWithDomain:@"GHTrendingClient" code:status userInfo:nil];
-                completion(repos, repos.count ? nil : failure);
-            });
+            if (html.length > 0) {
+                repos = [self parseTrendingHTML:html];
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSError *failure = error ?: [NSError errorWithDomain:@"GHTrendingClient" code:status userInfo:nil];
+            if (completion) completion(repos, repos.count ? nil : failure);
         });
-    }];
+    });
+}
+
+- (NSString *)stripHTMLTags:(NSString *)text {
+    if (text.length == 0 || [text rangeOfString:@"<"].location == NSNotFound) return text;
+    NSMutableString *out = [NSMutableString stringWithCapacity:text.length];
+    NSUInteger len = text.length;
+    NSUInteger idx = 0;
+    while (idx < len) {
+        NSRange lt = [text rangeOfString:@"<" options:0 range:NSMakeRange(idx, len - idx)];
+        if (lt.location == NSNotFound) {
+            [out appendString:[text substringFromIndex:idx]];
+            break;
+        }
+        if (lt.location > idx) {
+            [out appendString:[text substringWithRange:NSMakeRange(idx, lt.location - idx)]];
+        }
+        NSRange gt = [text rangeOfString:@">" options:0 range:NSMakeRange(lt.location + 1, len - lt.location - 1)];
+        if (gt.location == NSNotFound) break;
+        idx = gt.location + 1;
+    }
+    return out;
+}
+
+- (NSString *)extractCountTokenFromString:(NSString *)text {
+    if (text.length == 0) return nil;
+    NSUInteger len = text.length;
+    NSUInteger start = 0;
+    while (start < len) {
+        unichar c = [text characterAtIndex:start];
+        if (c >= '0' && c <= '9') break;
+        start++;
+    }
+    if (start >= len) return nil;
+    NSUInteger end = start;
+    while (end < len) {
+        unichar c = [text characterAtIndex:end];
+        if ((c >= '0' && c <= '9') || c == ',') end++;
+        else break;
+    }
+    return end > start ? [text substringWithRange:NSMakeRange(start, end - start)] : nil;
 }
 
 - (NSArray *)parseTrendingHTML:(NSString *)html {
-    NSMutableArray *articles = [NSMutableArray array];
+    NSMutableArray *results = [NSMutableArray array];
     NSUInteger searchLocation = 0;
     NSUInteger htmlLength = html.length;
+    NSCharacterSet *slashSet = [NSCharacterSet characterSetWithCharactersInString:@"/"];
+
     while (searchLocation < htmlLength) {
         NSRange openRange = [html rangeOfString:@"<article"
-                                        options:0
+                                        options:NSCaseInsensitiveSearch
                                           range:NSMakeRange(searchLocation, htmlLength - searchLocation)];
         if (openRange.location == NSNotFound) break;
         NSUInteger tagSearchStart = NSMaxRange(openRange);
@@ -102,63 +155,92 @@ static NSString * const GHWeeklySnapshotKey = @"GHWeeklyTrendingPageSnapshot";
         if (openEndRange.location == NSNotFound) break;
         NSUInteger bodyStart = NSMaxRange(openEndRange);
         NSRange closeRange = [html rangeOfString:@"</article"
-                                         options:0
+                                         options:NSCaseInsensitiveSearch
                                            range:NSMakeRange(bodyStart, htmlLength - bodyStart)];
         if (closeRange.location == NSNotFound) break;
-        [articles addObject:[html substringWithRange:NSMakeRange(bodyStart, closeRange.location - bodyStart)]];
+
+        NSString *article = [html substringWithRange:NSMakeRange(bodyStart, closeRange.location - bodyStart)];
         searchLocation = NSMaxRange(closeRange);
-    }
+        NSUInteger artLen = article.length;
 
-    NSRegularExpression *ownerRepoRegex = [NSRegularExpression regularExpressionWithPattern:
-        @"<h2\\b[^>]*>[\\s\\S]*?<a\\b[^>]*\\shref=\"/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/?\""
-                                                                                      options:0
-                                                                                        error:nil];
-    NSRegularExpression *descriptionRegex = [NSRegularExpression regularExpressionWithPattern:
-        @"<p class=\"col-9 color-fg-muted my-1[^\"]*\">\\s*([\\s\\S]*?)\\s*</p>"
-                                                                                        options:0
-                                                                                          error:nil];
-    NSRegularExpression *languageRegex = [NSRegularExpression regularExpressionWithPattern:
-        @"itemprop=\"programmingLanguage\">([^<]*)<"
-                                                                                     options:0
-                                                                                       error:nil];
-    NSRegularExpression *totalStarsRegex = [NSRegularExpression regularExpressionWithPattern:
-        @"/stargazers\"[^>]*>[\\s\\S]*?</svg>\\s*([\\d,]+)</a>"
-                                                                                       options:0
-                                                                                         error:nil];
-    NSRegularExpression *weekStarsRegex = [NSRegularExpression regularExpressionWithPattern:
-        @"float-sm-right\">\\s*<svg[\\s\\S]*?</svg>\\s*([\\d,]+) stars this (?:week|month|today)"
-                                                                                      options:0
-                                                                                        error:nil];
-
-    NSMutableArray *results = [NSMutableArray array];
-
-    for (NSString *article in articles) {
-
-        NSTextCheckingResult *ownerRepoMatch = [ownerRepoRegex firstMatchInString:article options:0 range:NSMakeRange(0, article.length)];
-        if (ownerRepoMatch == nil) continue;
+        // Owner / repo from <h2 ... href="/owner/repo" ... </h2>
+        NSRange h2Open = [article rangeOfString:@"<h2" options:NSCaseInsensitiveSearch];
+        if (h2Open.location == NSNotFound) continue;
+        NSRange h2Close = [article rangeOfString:@"</h2>"
+                                         options:NSCaseInsensitiveSearch
+                                           range:NSMakeRange(NSMaxRange(h2Open), artLen - NSMaxRange(h2Open))];
+        if (h2Close.location == NSNotFound) continue;
+        NSRange h2Range = NSMakeRange(h2Open.location, NSMaxRange(h2Close) - h2Open.location);
+        NSRange hrefStart = [article rangeOfString:@"href=\"/" options:0 range:h2Range];
+        if (hrefStart.location == NSNotFound) continue;
+        NSUInteger slugStart = NSMaxRange(hrefStart);
+        NSRange hrefQuote = [article rangeOfString:@"\"" options:0 range:NSMakeRange(slugStart, NSMaxRange(h2Range) - slugStart)];
+        if (hrefQuote.location == NSNotFound) continue;
+        NSString *slug = [article substringWithRange:NSMakeRange(slugStart, hrefQuote.location - slugStart)];
+        NSRange queryRange = [slug rangeOfString:@"?"];
+        if (queryRange.location != NSNotFound) slug = [slug substringToIndex:queryRange.location];
+        NSRange hashRange = [slug rangeOfString:@"#"];
+        if (hashRange.location != NSNotFound) slug = [slug substringToIndex:hashRange.location];
+        slug = [slug stringByTrimmingCharactersInSet:slashSet];
+        NSArray *parts = [slug componentsSeparatedByString:@"/"];
+        if (parts.count != 2) continue;
+        NSString *owner = [self htmlUnescape:parts[0]];
+        NSString *repoName = [self htmlUnescape:parts[1]];
+        if (owner.length == 0 || repoName.length == 0) continue;
 
         GHTrendingRepo *repo = [[GHTrendingRepo alloc] init];
-        repo.ownerLogin = [self htmlUnescape:[article substringWithRange:[ownerRepoMatch rangeAtIndex:1]]];
-        repo.repoName = [self htmlUnescape:[article substringWithRange:[ownerRepoMatch rangeAtIndex:2]]];
+        repo.ownerLogin = owner;
+        repo.repoName = repoName;
 
-        NSTextCheckingResult *descMatch = [descriptionRegex firstMatchInString:article options:0 range:NSMakeRange(0, article.length)];
-        if (descMatch) {
-            repo.repoDescription = [self htmlUnescape:[article substringWithRange:[descMatch rangeAtIndex:1]]];
+        // Description from <p class="col-9 ...">...</p>
+        NSRange descOpen = [article rangeOfString:@"<p class=\"col-9" options:0];
+        if (descOpen.location != NSNotFound) {
+            NSRange descGT = [article rangeOfString:@">" options:0 range:NSMakeRange(NSMaxRange(descOpen), artLen - NSMaxRange(descOpen))];
+            if (descGT.location != NSNotFound) {
+                NSUInteger textStart = NSMaxRange(descGT);
+                NSRange descClose = [article rangeOfString:@"</p>" options:NSCaseInsensitiveSearch range:NSMakeRange(textStart, artLen - textStart)];
+                if (descClose.location != NSNotFound) {
+                    NSString *rawDesc = [article substringWithRange:NSMakeRange(textStart, descClose.location - textStart)];
+                    repo.repoDescription = [self htmlUnescape:[self stripHTMLTags:rawDesc]];
+                }
+            }
         }
 
-        NSTextCheckingResult *langMatch = [languageRegex firstMatchInString:article options:0 range:NSMakeRange(0, article.length)];
-        if (langMatch) {
-            repo.language = [self htmlUnescape:[article substringWithRange:[langMatch rangeAtIndex:1]]];
+        // Language from itemprop="programmingLanguage">...<
+        NSRange langMarker = [article rangeOfString:@"itemprop=\"programmingLanguage\">" options:0];
+        if (langMarker.location != NSNotFound) {
+            NSUInteger langStart = NSMaxRange(langMarker);
+            NSRange langEnd = [article rangeOfString:@"<" options:0 range:NSMakeRange(langStart, artLen - langStart)];
+            if (langEnd.location != NSNotFound) {
+                repo.language = [self htmlUnescape:[article substringWithRange:NSMakeRange(langStart, langEnd.location - langStart)]];
+            }
         }
 
-        NSTextCheckingResult *totalMatch = [totalStarsRegex firstMatchInString:article options:0 range:NSMakeRange(0, article.length)];
-        if (totalMatch) {
-            repo.totalStarsText = [article substringWithRange:[totalMatch rangeAtIndex:1]];
+        // Total stars from /stargazers" ... </svg> ... </a>
+        NSRange starsMarker = [article rangeOfString:@"/stargazers\"" options:0];
+        if (starsMarker.location != NSNotFound) {
+            NSUInteger afterStars = NSMaxRange(starsMarker);
+            NSRange svgEnd = [article rangeOfString:@"</svg>" options:NSCaseInsensitiveSearch range:NSMakeRange(afterStars, artLen - afterStars)];
+            if (svgEnd.location != NSNotFound) {
+                NSUInteger countStart = NSMaxRange(svgEnd);
+                NSRange aEnd = [article rangeOfString:@"</a>" options:NSCaseInsensitiveSearch range:NSMakeRange(countStart, artLen - countStart)];
+                if (aEnd.location != NSNotFound) {
+                    NSString *starsRaw = [article substringWithRange:NSMakeRange(countStart, aEnd.location - countStart)];
+                    repo.totalStarsText = [self extractCountTokenFromString:starsRaw];
+                }
+            }
         }
 
-        NSTextCheckingResult *weekMatch = [weekStarsRegex firstMatchInString:article options:0 range:NSMakeRange(0, article.length)];
-        if (weekMatch) {
-            repo.starsThisWeekText = [article substringWithRange:[weekMatch rangeAtIndex:1]];
+        // Period stars from float-sm-right"> ... </svg> ... <digits>
+        NSRange weekMarker = [article rangeOfString:@"float-sm-right\">" options:0];
+        if (weekMarker.location != NSNotFound) {
+            NSUInteger afterWeek = NSMaxRange(weekMarker);
+            NSRange svgEnd = [article rangeOfString:@"</svg>" options:NSCaseInsensitiveSearch range:NSMakeRange(afterWeek, artLen - afterWeek)];
+            if (svgEnd.location != NSNotFound) {
+                NSUInteger countStart = NSMaxRange(svgEnd);
+                NSString *tail = [article substringWithRange:NSMakeRange(countStart, MIN((NSUInteger)64, artLen - countStart))];
+                repo.starsThisWeekText = [self extractCountTokenFromString:tail];
+            }
         }
 
         [results addObject:repo];
