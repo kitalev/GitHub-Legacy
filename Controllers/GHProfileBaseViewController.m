@@ -815,6 +815,12 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
         self.readmePreview.dataDetectorTypes = UIDataDetectorTypeNone;
     }
     if (self.readmePreview.superview != cell.contentView) [cell.contentView addSubview:self.readmePreview];
+    CGFloat maxWidth = (cell.contentView.frame.origin.x <= 0 && self.tableView.bounds.size.width > 0)
+        ? floor(self.tableView.bounds.size.width - (preIOS3 ? 24.0 : 0.0))
+        : CGRectGetWidth(targetFrame);
+    if (maxWidth > 0 && CGRectGetWidth(targetFrame) > maxWidth) {
+        targetFrame.size.width = maxWidth;
+    }
     self.readmePreview.frame = targetFrame;
     CGFloat width = CGRectGetWidth(targetFrame);
     if (width <= 0 || fabs(width - self.readmePreviewWidth) < 1) return;
@@ -851,7 +857,9 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
         }
         [UIView setAnimationsEnabled:animationsEnabled];
         if ([cell isKindOfClass:[UITableViewCell class]]) {
-            preview.frame = preIOS3 ? CGRectInset(cell.contentView.bounds, 2.0, 6.0) : cell.contentView.bounds;
+            CGRect nextFrame = preIOS3 ? CGRectInset(cell.contentView.bounds, 2.0, 6.0) : cell.contentView.bounds;
+            preview.frame = nextFrame;
+            GHSetWebViewViewportWidth(preview, floor(nextFrame.size.width));
         }
     });
 }

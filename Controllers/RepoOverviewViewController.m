@@ -624,6 +624,10 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     CGFloat xInset = preIOS3 ? 2.0 : 0.0;
     CGFloat yInset = preIOS3 ? 6.0 : 0.0;
     CGFloat width = floor(cell.contentView.bounds.size.width - xInset * 2.0);
+    if (cell.contentView.frame.origin.x <= 0 && self.tableView.bounds.size.width > 0) {
+        CGFloat clamped = floor(self.tableView.bounds.size.width - 20.0 - xInset * 2.0);
+        if (clamped > 0 && width > clamped) width = clamped;
+    }
     CGRect frame = self.readmeWebView.frame;
     if (width <= 0) return;
     if (frame.origin.x != xInset || frame.origin.y != yInset) {
@@ -634,8 +638,8 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     if (width == frame.size.width) return;
     frame.size.width = width;
     self.readmeWebView.frame = frame;
+    [self updateInlineReadmeViewport];
     if (self.readmeViewportWidth > 0) {
-        [self updateInlineReadmeViewport];
         [self recomputeReadmeWebViewHeight];
     }
 }

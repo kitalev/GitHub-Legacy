@@ -43,6 +43,7 @@ static NSString * const GHWeeklySnapshotKey = @"GHWeeklyTrendingPageSnapshot";
         if (rows.count == 3) break;
     }
     [[NSUserDefaults standardUserDefaults] setObject:@{@"date": [NSDate date], @"repos": rows} forKey:GHWeeklySnapshotKey];
+    [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
 - (void)trendingRepositoriesSince:(NSString *)since completion:(void (^)(NSArray *repos, NSError *error))completion {
@@ -63,10 +64,11 @@ static NSString * const GHWeeklySnapshotKey = @"GHWeeklyTrendingPageSnapshot";
 }
 
 - (void)fetchTrendingURL:(NSString *)url completion:(void (^)(NSArray *, NSError *))completion {
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
-    [request setValue:@"GitHubLegacy" forHTTPHeaderField:@"User-Agent"];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]
+                                                           cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                                       timeoutInterval:25];
+    [request setValue:@"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" forHTTPHeaderField:@"User-Agent"];
     [request setValue:@"text/html" forHTTPHeaderField:@"Accept"];
-    [request setTimeoutInterval:15];
     [NSURLConnection sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
         completionHandler:^(NSURLResponse *response, NSData *data, NSError *error) {
         NSInteger status = [(NSHTTPURLResponse *)response statusCode];

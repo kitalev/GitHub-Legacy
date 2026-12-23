@@ -16,6 +16,28 @@ static BOOL GHUsesGlossyDownloadLayout(void) {
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+    if (!GHUsesLegacyLook() && kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iOS_7_0) {
+        static const NSInteger kGHFlatDeleteOverlayTag = 175410;
+        for (UIView *sub in self.subviews) {
+            if ([NSStringFromClass([sub class]) rangeOfString:@"DeleteConfirmation"].location != NSNotFound) {
+                UILabel *overlay = (UILabel *)[sub viewWithTag:kGHFlatDeleteOverlayTag];
+                if (!overlay) {
+                    overlay = [[UILabel alloc] initWithFrame:sub.bounds];
+                    overlay.tag = kGHFlatDeleteOverlayTag;
+                    overlay.userInteractionEnabled = NO;
+                    overlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+                    overlay.textAlignment = NSTextAlignmentCenter;
+                    overlay.font = [UIFont systemFontOfSize:16];
+                    overlay.textColor = [UIColor whiteColor];
+                    overlay.backgroundColor = [UIColor colorWithRed:1.0 green:0.23 blue:0.19 alpha:1.0];
+                    [sub addSubview:overlay];
+                }
+                overlay.frame = sub.bounds;
+                overlay.text = GHL(@"Удалить");
+                [sub bringSubviewToFront:overlay];
+            }
+        }
+    }
     if (!GHUsesGlossyDownloadLayout()) return;
 
     CGFloat textRight = CGRectGetMaxX(self.contentView.bounds) - 12;

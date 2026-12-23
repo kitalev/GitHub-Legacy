@@ -1607,13 +1607,13 @@ static UIImage *GHBarButtonBackground(BOOL dark, BOOL pressed, BOOL silver) {
                                       [UIColor colorWithRed:bottom - 0.02 green:bottom blue:bottom + 0.03 alpha:1],
                                       border, pressed ? 0.04 : 0.10, 5, 31, emboss);
         } else {
-            UIColor *border = [UIColor colorWithRed:0.22 green:0.29 blue:0.40 alpha:1.0];
+            UIColor *border = [UIColor colorWithRed:0.19 green:0.28 blue:0.43 alpha:1.0];
             UIColor *emboss = [UIColor colorWithWhite:1.0 alpha:0.35];
             image = pressed
-                ? GHDrawGlossyImage([UIColor colorWithRed:0.34 green:0.43 blue:0.56 alpha:1.0],
-                                    [UIColor colorWithRed:0.22 green:0.31 blue:0.45 alpha:1.0], border, 0.04, 5, 31, emboss)
-                : GHDrawGlossyImage([UIColor colorWithRed:0.56 green:0.64 blue:0.75 alpha:1.0],
-                                    [UIColor colorWithRed:0.33 green:0.43 blue:0.57 alpha:1.0], border, 0.10, 5, 31, emboss);
+                ? GHDrawGlossyImage([UIColor colorWithRed:0.28 green:0.40 blue:0.58 alpha:1.0],
+                                    [UIColor colorWithRed:0.16 green:0.27 blue:0.46 alpha:1.0], border, 0.04, 5, 31, emboss)
+                : GHDrawGlossyImage([UIColor colorWithRed:0.46 green:0.59 blue:0.76 alpha:1.0],
+                                    [UIColor colorWithRed:0.27 green:0.41 blue:0.62 alpha:1.0], border, 0.10, 5, 31, emboss);
         }
         images[index] = image;
     }
@@ -1754,12 +1754,20 @@ static void GHStyleSearchTextFieldsInView(UIView *view, BOOL legacy, BOOL dark) 
         }
         if ([sub isKindOfClass:[UITextField class]]) {
             UITextField *field = (UITextField *)sub;
-            if (!legacy && dark) {
+            if (!legacy && [[UIDevice currentDevice].systemVersion floatValue] < 7.0f) {
+                field.borderStyle = UITextBorderStyleNone;
+                if ([field respondsToSelector:@selector(setBackground:)]) {
+                    field.background = nil;
+                }
                 field.textColor = GHPrimaryTextColor();
-                field.backgroundColor = GHCellBackgroundColor();
+                UIColor *fill = dark ? [UIColor colorWithWhite:0.18 alpha:1.0]
+                                     : [UIColor colorWithWhite:0.89 alpha:1.0];
+                GHStyleLegacyRoundedView(field, 8.0, fill, nil);
             } else {
+                field.borderStyle = UITextBorderStyleRoundedRect;
                 field.textColor = [UIColor blackColor];
                 field.backgroundColor = [UIColor clearColor];
+                [[field viewWithTag:175405] removeFromSuperview];
             }
         }
         if (sub.subviews.count > 0) {

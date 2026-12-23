@@ -157,19 +157,6 @@ static id GHCellComponent(UITableViewCell *cell, SEL selector) {
 
 @end
 
-static BOOL GHColorIsDarkOpaque(UIColor *color) {
-    if (!color) return NO;
-    CGColorRef cgColor = color.CGColor;
-    if (!cgColor) return NO;
-    size_t count = CGColorGetNumberOfComponents(cgColor);
-    const CGFloat *comps = CGColorGetComponents(cgColor);
-    if (count < 2) return NO;
-    CGFloat alpha = comps[count - 1];
-    if (alpha < 0.5f) return NO;
-    CGFloat luminance = (count == 2) ? comps[0] : (0.299f * comps[0] + 0.587f * comps[1] + 0.114f * comps[2]);
-    return luminance < 0.5f;
-}
-
 static void GHUpdateLegacyGroupedCellBackground(UITableViewCell *cell) {
     UIView *parent = cell.superview;
     UITableView *table = nil;
@@ -187,7 +174,8 @@ static void GHUpdateLegacyGroupedCellBackground(UITableViewCell *cell) {
     BOOL isSystemBg = existingBg && [NSStringFromClass([existingBg class]) rangeOfString:@"GroupTableViewCellBackground"].location != NSNotFound;
     if (existingBg && !isOurBg && !isSystemBg) return;
 
-    if (GHColorIsDarkOpaque(cell.backgroundColor)) {
+    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
+    if (dark) {
         NSIndexPath *ip = [table indexPathForCell:cell];
         NSInteger rows = ip ? [table numberOfRowsInSection:ip.section] : 1;
         UIRectCorner corners = 0;
@@ -201,7 +189,7 @@ static void GHUpdateLegacyGroupedCellBackground(UITableViewCell *cell) {
         GHLegacyGroupedCellBackground *bg = isOurBg
             ? (GHLegacyGroupedCellBackground *)existingBg
             : [[[GHLegacyGroupedCellBackground alloc] initWithFrame:cell.bounds] autorelease];
-        bg.fillColor = cell.backgroundColor;
+        bg.fillColor = GHCellBackgroundColor();
         bg.borderColor = [UIColor colorWithWhite:0.24f alpha:1.0f];
         bg.roundedCorners = corners;
         bg.drawBottomSeparator = (ip != nil && ip.row < rows - 1);

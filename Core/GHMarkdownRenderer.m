@@ -78,7 +78,8 @@ static NSDictionary *GHInlineImageCacheGet(NSString *key) {
 @implementation GHInlineImageURLProtocol
 
 + (BOOL)canInitWithRequest:(NSURLRequest *)request {
-    return [request.URL.host isEqualToString:@"gh-inline.local"];
+    return [request.URL.host isEqualToString:@"github.com"] &&
+           [request.URL.path hasPrefix:@"/__gh_inline__/"];
 }
 
 + (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request {
@@ -126,7 +127,7 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
     }
     NSString *key = [NSString stringWithFormat:@"img_%ld.%@", (long)idx, ext ?: @"png"];
     GHInlineImageCacheSet(key, @{@"data": data, @"mime": (mime ?: @"image/png")});
-    return [NSString stringWithFormat:@"http://gh-inline.local/%@", key];
+    return [NSString stringWithFormat:@"https://github.com/__gh_inline__/%@", key];
 }
 
 @implementation GHMarkdownRenderer
@@ -1630,9 +1631,10 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
         ".table-stack-label{color:#888;}"
         ".show-more{color:#408cff !important;border-color:#383838;background:#262626;-webkit-tap-highlight-color:rgba(64,140,255,0.2);}"
         ".show-more-chev{border-color:#408cff;}"
-        ".gh-legacy .show-more{color:#eee !important;border-color:#555e6a;text-shadow:0 -1px #14181e;"
-        "background:-webkit-gradient(linear,left top,left bottom,from(#484f5c),to(#292e38));}"
-        ".gh-legacy .show-more:active{background:#252b34;}.gh-legacy .show-more-chev{border-color:#c5cbd6;}"
+        ".gh-legacy .show-more{color:#f2f4f7 !important;border-color:#12151a;text-shadow:0 -1px 0 #0e1116;"
+        "background:-webkit-gradient(linear,left top,left bottom,from(#555d6b),color-stop(0.49,#3f4653),color-stop(0.50,#313743),to(#252a33));"
+        "-webkit-box-shadow:inset 0 1px 0 rgba(255,255,255,0.18),0 1px 1px rgba(0,0,0,0.45);}"
+        ".gh-legacy .show-more:active{background:#21262e;}.gh-legacy .show-more-chev{border-color:#cfd5de;}"
         ".readme-clip::after{background:-webkit-gradient(linear,left top,left bottom,from(rgba(18,18,18,0)),to(rgba(18,18,18,1)));"
         "background:-webkit-linear-gradient(top,rgba(18,18,18,0),rgba(18,18,18,1));}"
         ".readme-loading{color:#999;}"
@@ -1708,15 +1710,15 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
                 fadeURI];
         }
         if (GHUsesLegacyLook()) {
-            UIColor *btnTop = isDark ? [UIColor colorWithRed:0x48/255.0 green:0x4f/255.0 blue:0x5c/255.0 alpha:1.0]
+            UIColor *btnTop = isDark ? [UIColor colorWithRed:0x55/255.0 green:0x5d/255.0 blue:0x6b/255.0 alpha:1.0]
                                      : [UIColor colorWithRed:1.0 green:1.0 blue:1.0 alpha:1.0];
-            UIColor *btnBottom = isDark ? [UIColor colorWithRed:0x29/255.0 green:0x2e/255.0 blue:0x38/255.0 alpha:1.0]
-                                        : [UIColor colorWithRed:0xcf/255.0 green:0xd8/255.0 blue:0xe5/255.0 alpha:1.0];
+            UIColor *btnBottom = isDark ? [UIColor colorWithRed:0x25/255.0 green:0x2a/255.0 blue:0x33/255.0 alpha:1.0]
+                                        : [UIColor colorWithRed:0xc8/255.0 green:0xd4/255.0 blue:0xe4/255.0 alpha:1.0];
             NSString *btnURI = GHVerticalGradientDataURI(btnTop, btnBottom, 36.0);
             if (btnURI.length > 0) {
                 legacyCSS = [legacyCSS stringByAppendingFormat:
                     @".show-more{background:%@ url('%@') left top repeat-x;}",
-                    isDark ? @"#292e38" : @"#cfd8e5", btnURI];
+                    isDark ? @"#252a33" : @"#c8d4e4", btnURI];
             }
         }
     }
@@ -1740,11 +1742,14 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
             "color-stop(0.5,rgba(0,0,0,0)),to(rgba(0,0,0,0.10))) !important;"
             "border:1px solid rgba(0,0,0,0.28);-webkit-box-shadow:inset 0 1px 0 rgba(255,255,255,0.35);}"
             ".gh-state{text-shadow:0 -1px 0 rgba(0,0,0,0.35);}"
-            ".show-more{width:auto;min-height:0;margin:8px 0 3px;padding:8px 14px;font-size:14px;"
-            "-webkit-box-sizing:border-box;-webkit-border-radius:6px;border-radius:6px;color:#304a6c !important;"
-            "border:1px solid #8f9db0;background:-webkit-gradient(linear,left top,left bottom,from(#fff),to(#cfd8e5));"
-            "text-shadow:0 1px #fff;-webkit-box-shadow:inset 0 1px 0 rgba(255,255,255,.6);}"
-            ".show-more:active{background:#b6c6db;}.show-more-chev{border-color:#536f94;}";
+            ".show-more{width:auto;min-height:0;margin:8px 0 3px;padding:9px 14px;font-size:14px;font-weight:bold;"
+            "-webkit-box-sizing:border-box;-webkit-border-radius:8px;border-radius:8px;color:#243b5a !important;"
+            "border:1px solid #6b7d96;"
+            "background:-webkit-gradient(linear,left top,left bottom,from(#ffffff),color-stop(0.49,#eef3f9),color-stop(0.50,#dce4ef),to(#c8d4e4));"
+            "text-shadow:0 1px 0 rgba(255,255,255,0.85);"
+            "-webkit-box-shadow:inset 0 1px 0 rgba(255,255,255,0.85),0 1px 1px rgba(0,0,0,0.12);}"
+            ".show-more:active{background:-webkit-gradient(linear,left top,left bottom,from(#b5c5dc),to(#d4deec));}"
+            ".show-more-chev{border-color:#2c4668;}";
 }
 
 + (NSString *)themeToggleScriptForDarkModeEnabled:(BOOL)darkModeEnabled {

@@ -278,7 +278,7 @@ void GHDisposeWebView(UIWebView *webView) {
     } else {
         // On iPhone OS 2, WebThread can still execute queued invocations referencing the web view.
         // Avoid queuing loadHTMLString:@"" and keep the instance alive briefly so WebThread drains.
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             (void)webView;
         });
     }
