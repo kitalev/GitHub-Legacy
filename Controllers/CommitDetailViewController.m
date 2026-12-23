@@ -193,7 +193,7 @@
             [self.refreshControl addTarget:self action:@selector(handlePullToRefresh) forControlEvents:UIControlEventValueChanged];
         }
         [self.webView.scrollView addSubview:self.refreshControl];
-    } else if (self.legacyRefreshControl == nil) {
+    } else if (self.legacyRefreshControl == nil && [self.webView respondsToSelector:@selector(scrollView)]) {
         self.legacyRefreshControl = [GHLegacyRefreshControl gh_attachToScrollView:self.webView.scrollView];
         [self.legacyRefreshControl addTarget:self action:@selector(handlePullToRefresh) forControlEvents:UIControlEventValueChanged];
         self.webView.scrollView.delegate = self;
@@ -293,7 +293,9 @@
     self.stickyHeaderView = header;
     [self.view addSubview:header];
 
-    self.webView.scrollView.delegate = self;
+    if ([self.webView respondsToSelector:@selector(scrollView)]) {
+        self.webView.scrollView.delegate = self;
+    }
     if (self.view.window != nil) [self gh_startStickyPolling];
 }
 
@@ -604,7 +606,9 @@
     [NSObject cancelPreviousPerformRequestsWithTarget:self
                                              selector:@selector(gh_syncStickyDomIndex)
                                                object:nil];
-    self.webView.scrollView.delegate = nil;
+    if ([self.webView respondsToSelector:@selector(scrollView)]) {
+        self.webView.scrollView.delegate = nil;
+    }
     [self.refreshControl removeFromSuperview];
     [self.legacyRefreshControl removeFromSuperview];
     self.legacyRefreshControl = nil;
@@ -650,7 +654,9 @@
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-    if (_webView.scrollView.delegate == self) _webView.scrollView.delegate = nil;
+    if ([_webView respondsToSelector:@selector(scrollView)] && _webView.scrollView.delegate == self) {
+        _webView.scrollView.delegate = nil;
+    }
     GHDisposeWebView(_webView);
 }
 

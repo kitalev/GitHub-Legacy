@@ -1,4 +1,54 @@
 #import "GHTrendingClient.h"
+#import <dlfcn.h>
+#import <zlib.h>
+
+static NSData *GHGunzipDataIfNeeded(NSData *data) {
+    if (data.length < 2) return data;
+    const unsigned char *bytes = (const unsigned char *)data.bytes;
+    if (bytes[0] != 0x1f || bytes[1] != 0x8b) return data;
+
+    typedef int (*InflateInit2Fn)(z_streamp, int, const char *, int);
+    typedef int (*InflateFn)(z_streamp, int);
+    typedef int (*InflateEndFn)(z_streamp);
+
+    static InflateInit2Fn fnInit2 = NULL;
+    static InflateFn fnInflate = NULL;
+    static InflateEndFn fnEnd = NULL;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        void *handle = dlopen("/usr/lib/libz.1.dylib", RTLD_LAZY);
+        if (handle) {
+            fnInit2 = (InflateInit2Fn)dlsym(handle, "inflateInit2_");
+            fnInflate = (InflateFn)dlsym(handle, "inflate");
+            fnEnd = (InflateEndFn)dlsym(handle, "inflateEnd");
+        }
+    });
+    if (!fnInit2 || !fnInflate || !fnEnd) return data;
+
+    z_stream strm;
+    memset(&strm, 0, sizeof(strm));
+    strm.next_in = (Bytef *)data.bytes;
+    strm.avail_in = (uInt)data.length;
+
+    if (fnInit2(&strm, 15 + 32, ZLIB_VERSION, (int)sizeof(z_stream)) != Z_OK) {
+        return data;
+    }
+
+    NSMutableData *decompressed = [NSMutableData dataWithLength:data.length * 3];
+    int status = Z_OK;
+    while (status == Z_OK) {
+        if (strm.total_out >= decompressed.length) {
+            [decompressed increaseLengthBy:MAX((NSUInteger)16384, data.length)];
+        }
+        strm.next_out = (Bytef *)((unsigned char *)decompressed.mutableBytes + strm.total_out);
+        strm.avail_out = (uInt)(decompressed.length - strm.total_out);
+        status = fnInflate(&strm, Z_NO_FLUSH);
+    }
+    fnEnd(&strm);
+    if (status != Z_STREAM_END) return data;
+    [decompressed setLength:strm.total_out];
+    return decompressed;
+}
 
 @implementation GHTrendingRepo
 @end
@@ -69,7 +119,6 @@ static NSString * const GHWeeklySnapshotKey = @"GHWeeklyTrendingPageSnapshot";
                                                        timeoutInterval:30];
     [request setValue:@"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" forHTTPHeaderField:@"User-Agent"];
     [request setValue:@"text/html" forHTTPHeaderField:@"Accept"];
-    [request setValue:@"gzip, deflate" forHTTPHeaderField:@"Accept-Encoding"];
     [request setValue:@"en-US,en;q=0.9" forHTTPHeaderField:@"Accept-Language"];
 
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
@@ -82,6 +131,7 @@ static NSString * const GHWeeklySnapshotKey = @"GHWeeklyTrendingPageSnapshot";
 
         NSArray *repos = nil;
         if (!error && okStatus && data.length > 0) {
+            data = GHGunzipDataIfNeeded(data);
             NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
             if (html.length == 0) {
                 html = [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding];

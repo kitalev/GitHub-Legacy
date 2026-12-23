@@ -212,7 +212,7 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
                               forControlEvents:UIControlEventValueChanged];
             }
             [self.webView.scrollView addSubview:self.refreshControl];
-        } else if (self.legacyRefreshControl == nil) {
+        } else if (self.legacyRefreshControl == nil && [self.webView respondsToSelector:@selector(scrollView)]) {
             self.legacyRefreshControl = [GHLegacyRefreshControl gh_attachToScrollView:self.webView.scrollView];
             [self.legacyRefreshControl addTarget:self action:@selector(handlePullToRefresh) forControlEvents:UIControlEventValueChanged];
             self.webView.scrollView.delegate = self;
@@ -238,7 +238,9 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
 - (void)destroyWebView {
     if (self.webView == nil) return;
 
-    self.webView.scrollView.delegate = nil;
+    if ([self.webView respondsToSelector:@selector(scrollView)]) {
+        self.webView.scrollView.delegate = nil;
+    }
     self.webViewDidFinishLoading = NO;
     [self.legacyRefreshControl removeFromSuperview];
     self.legacyRefreshControl = nil;
@@ -542,7 +544,9 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
 
     if (self.isMovingFromParentViewController) {
         self.webView.delegate = nil;
-        self.webView.scrollView.delegate = nil;
+        if ([self.webView respondsToSelector:@selector(scrollView)]) {
+            self.webView.scrollView.delegate = nil;
+        }
         [self.webView stopLoading];
         self.webViewDidFinishLoading = NO;
         if (kCFCoreFoundationVersionNumber >= kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
@@ -553,7 +557,9 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-    if (_webView.scrollView.delegate == self) _webView.scrollView.delegate = nil;
+    if ([_webView respondsToSelector:@selector(scrollView)] && _webView.scrollView.delegate == self) {
+        _webView.scrollView.delegate = nil;
+    }
     GHDisposeWebView(_webView);
 }
 
