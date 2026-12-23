@@ -7,11 +7,6 @@
 #import "GHAuthManager.h"
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
-#import <sys/socket.h>
-#import <netinet/in.h>
-#import <arpa/inet.h>
-#import <unistd.h>
-#import <pthread.h>
 
 static const NSUInteger kStackTableColumnThreshold = 3;
 
@@ -37,162 +32,97 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     return [regex stringByReplacingMatchesInString:string options:0 range:NSMakeRange(0, string.length) withTemplate:replacement];
 }
 
-static const NSUInteger kLocalImageCacheLimit = 32;
-static NSMutableDictionary *gLocalImageStore = nil;
-static NSMutableArray *gLocalImageOrder = nil;
-static NSUInteger gLocalImageNextID = 1;
-static uint16_t gLocalImageServerPort = 0;
-static int gLocalImageListenFD = -1;
+static const NSUInteger kInlineImageCacheLimit = 48;
+static NSMutableDictionary *gInlineImageStore = nil;
+static NSMutableArray *gInlineImageOrder = nil;
+static NSUInteger gInlineImageNextID = 1;
 
-static void GHSendAll(int fd, const void *buf, size_t len) {
-    const unsigned char *ptr = (const unsigned char *)buf;
-    size_t remaining = len;
-    while (remaining > 0) {
-        ssize_t sent = send(fd, ptr, remaining, 0);
-        if (sent <= 0) break;
-        ptr += sent;
-        remaining -= (size_t)sent;
-    }
-}
-
-static void *GHLocalImageServerThread(void *arg) {
-    (void)arg;
-    for (;;) {
-        struct sockaddr_in clientAddr;
-        socklen_t clientLen = sizeof(clientAddr);
-        int clientFD = accept(gLocalImageListenFD, (struct sockaddr *)&clientAddr, &clientLen);
-        if (clientFD < 0) continue;
-
-        @autoreleasepool {
-            int one = 1;
-            setsockopt(clientFD, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
-            struct timeval tv;
-            tv.tv_sec = 3;
-            tv.tv_usec = 0;
-            setsockopt(clientFD, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-            setsockopt(clientFD, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-
-            char reqBuf[1024];
-            ssize_t n = recv(clientFD, reqBuf, sizeof(reqBuf) - 1, 0);
-            if (n > 0) {
-                reqBuf[n] = '\0';
-                NSString *reqLine = nil;
-                char *nl = strpbrk(reqBuf, "\r\n");
-                if (nl) *nl = '\0';
-                reqLine = [NSString stringWithUTF8String:reqBuf];
-
-                NSString *key = nil;
-                if (reqLine.length > 0) {
-                    NSArray *parts = [reqLine componentsSeparatedByString:@" "];
-                    if (parts.count >= 2 && [parts[0] isEqualToString:@"GET"]) {
-                        NSString *path = parts[1];
-                        if ([path hasPrefix:@"/"]) path = [path substringFromIndex:1];
-                        NSRange q = [path rangeOfString:@"?"];
-                        if (q.location != NSNotFound) path = [path substringToIndex:q.location];
-                        key = path;
-                    }
-                }
-
-                NSDictionary *entry = nil;
-                if (key.length > 0) {
-                    @synchronized([GHMarkdownRenderer class]) {
-                        entry = gLocalImageStore[key];
-                    }
-                }
-
-                NSData *imgData = entry[@"data"];
-                NSString *mime = entry[@"mime"];
-                if (imgData.length > 0 && mime.length > 0) {
-                    NSString *header = [NSString stringWithFormat:
-                        @"HTTP/1.1 200 OK\r\n"
-                         "Content-Type: %@\r\n"
-                         "Content-Length: %lu\r\n"
-                         "Connection: close\r\n\r\n",
-                        mime, (unsigned long)imgData.length];
-                    NSData *headerData = [header dataUsingEncoding:NSUTF8StringEncoding];
-                    GHSendAll(clientFD, headerData.bytes, headerData.length);
-                    GHSendAll(clientFD, imgData.bytes, imgData.length);
-                } else {
-                    const char *notFound = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-                    GHSendAll(clientFD, notFound, strlen(notFound));
-                }
-            }
-            close(clientFD);
-        }
-    }
-    return NULL;
-}
-
-static uint16_t GHStartLocalImageServerIfNeeded(void) {
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        int fd = socket(AF_INET, SOCK_STREAM, 0);
-        if (fd < 0) return;
-
-        int one = 1;
-        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
-
-        struct sockaddr_in addr;
-        memset(&addr, 0, sizeof(addr));
-        addr.sin_len = sizeof(addr);
-        addr.sin_family = AF_INET;
-        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        addr.sin_port = 0;
-
-        if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
-            close(fd);
-            return;
-        }
-        socklen_t addrLen = sizeof(addr);
-        if (getsockname(fd, (struct sockaddr *)&addr, &addrLen) != 0) {
-            close(fd);
-            return;
-        }
-        if (listen(fd, 16) != 0) {
-            close(fd);
-            return;
-        }
-
-        gLocalImageListenFD = fd;
-        gLocalImageServerPort = ntohs(addr.sin_port);
-
-        pthread_t thread;
-        pthread_attr_t attr;
-        pthread_attr_init(&attr);
-        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-        if (pthread_create(&thread, &attr, GHLocalImageServerThread, NULL) != 0) {
-            gLocalImageServerPort = 0;
-        }
-        pthread_attr_destroy(&attr);
-    });
-    return gLocalImageServerPort;
-}
-
-static NSString *GHRegisterLocalImageData(NSData *data, NSString *mime, NSString *ext) {
-    if (data.length == 0 || mime.length == 0 || ext.length == 0) return nil;
-    uint16_t port = GHStartLocalImageServerIfNeeded();
-    if (port == 0) return nil;
-
-    NSString *key = nil;
+static void GHInlineImageCacheSet(NSString *key, NSDictionary *entry) {
+    if (key.length == 0 || !entry) return;
     @synchronized([GHMarkdownRenderer class]) {
-        if (!gLocalImageStore) gLocalImageStore = [[NSMutableDictionary alloc] init];
-        if (!gLocalImageOrder) gLocalImageOrder = [[NSMutableArray alloc] init];
-        key = [NSString stringWithFormat:@"img_%lu.%@", (unsigned long)gLocalImageNextID++, ext];
-        gLocalImageStore[key] = @{@"data": data, @"mime": mime};
-        [gLocalImageOrder addObject:key];
-        while (gLocalImageOrder.count > kLocalImageCacheLimit) {
-            NSString *evict = gLocalImageOrder[0];
-            [gLocalImageOrder removeObjectAtIndex:0];
-            [gLocalImageStore removeObjectForKey:evict];
+        if (!gInlineImageStore) gInlineImageStore = [[NSMutableDictionary alloc] init];
+        if (!gInlineImageOrder) gInlineImageOrder = [[NSMutableArray alloc] init];
+        if (!gInlineImageStore[key]) {
+            [gInlineImageOrder addObject:key];
+            while (gInlineImageOrder.count > kInlineImageCacheLimit) {
+                NSString *evict = gInlineImageOrder[0];
+                [gInlineImageStore removeObjectForKey:evict];
+                [gInlineImageOrder removeObjectAtIndex:0];
+            }
         }
+        gInlineImageStore[key] = entry;
     }
-    return [NSString stringWithFormat:@"http://127.0.0.1:%u/%@", (unsigned)port, key];
+}
+
+static NSDictionary *GHInlineImageCacheGet(NSString *key) {
+    if (key.length == 0) return nil;
+    @synchronized([GHMarkdownRenderer class]) {
+        return gInlineImageStore[key];
+    }
+}
+
+@interface GHInlineImageURLProtocol : NSURLProtocol
+@end
+
+@implementation GHInlineImageURLProtocol
+
++ (BOOL)canInitWithRequest:(NSURLRequest *)request {
+    return [request.URL.host isEqualToString:@"raw.githubusercontent.com"] &&
+           [request.URL.path hasPrefix:@"/__gh_inline__/"];
+}
+
++ (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request {
+    return request;
+}
+
+- (void)startLoading {
+    NSString *key = self.request.URL.lastPathComponent;
+    NSDictionary *entry = GHInlineImageCacheGet(key);
+    NSData *data = [entry isKindOfClass:[NSDictionary class]] ? entry[@"data"] : nil;
+    NSString *mime = [entry isKindOfClass:[NSDictionary class]] ? entry[@"mime"] : nil;
+    if (data.length == 0) {
+        NSError *error = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorFileDoesNotExist userInfo:nil];
+        [self.client URLProtocol:self didFailWithError:error];
+        return;
+    }
+    NSString *resolvedMime = mime.length > 0 ? mime : @"image/png";
+    NSURLResponse *response = [[NSURLResponse alloc] initWithURL:self.request.URL
+                                                        MIMEType:resolvedMime
+                                           expectedContentLength:(NSInteger)data.length
+                                                textEncodingName:nil];
+    [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
+    [self.client URLProtocol:self didLoadData:data];
+    [self.client URLProtocolDidFinishLoading:self];
+}
+
+- (void)stopLoading {
+}
+
+@end
+
+static void GHRegisterInlineImageProtocol(void) {
+    static dispatch_once_t protoOnce;
+    dispatch_once(&protoOnce, ^{
+        [NSURLProtocol registerClass:[GHInlineImageURLProtocol class]];
+    });
+}
+
+static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSString *ext) {
+    if (data.length == 0 || mime.length == 0 || ext.length == 0) return nil;
+    GHRegisterInlineImageProtocol();
+    NSUInteger idx = 0;
+    @synchronized([GHMarkdownRenderer class]) {
+        idx = gInlineImageNextID++;
+    }
+    NSString *key = [NSString stringWithFormat:@"img_%lu.%@", (unsigned long)idx, ext];
+    GHInlineImageCacheSet(key, @{@"data": data, @"mime": mime});
+    return [NSString stringWithFormat:@"https://raw.githubusercontent.com/__gh_inline__/%@", key];
 }
 
 @implementation GHMarkdownRenderer
 
 + (void)registerInlineImageProtocolIfNeeded {
+    GHRegisterInlineImageProtocol();
 }
 
 + (NSString *)replaceMatchesInString:(NSString *)string
@@ -1064,6 +994,9 @@ static NSString *GHRegisterLocalImageData(NSData *data, NSString *mime, NSString
     NSData *data = [NSURLConnection sendSynchronousRequest:request returningResponse:&response error:&error];
     if (error || data.length == 0) return @{};
     NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    if (html.length == 0) {
+        html = [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding];
+    }
     if (html.length == 0) return @{};
 
     NSMutableDictionary *map = [NSMutableDictionary dictionary];
@@ -1202,13 +1135,28 @@ static NSString *GHRegisterLocalImageData(NSData *data, NSString *mime, NSString
                                                                  asPNG:NO
                                                               maxWidth:300.0
                                                                quality:0.72];
-                    if (compressed.length > 22 * 1024) {
-                        compressed = [self downscaledImageDataFromImageData:imageData
-                                                                     asPNG:NO
-                                                                  maxWidth:220.0
-                                                                   quality:0.55];
+                    if (compressed.length > 28 * 1024) {
+                        NSData *smaller = [self downscaledImageDataFromImageData:compressed
+                                                                           asPNG:NO
+                                                                        maxWidth:240.0
+                                                                         quality:0.55];
+                        if (smaller.length > 0) compressed = smaller;
                     }
-                    mimeType = @"image/jpeg";
+                    if (compressed.length > 0) {
+                        mimeType = @"image/jpeg";
+                    } else if (imageData.length <= 600 * 1024) {
+                        const unsigned char *bytes = (const unsigned char *)imageData.bytes;
+                        if (imageData.length >= 8 && memcmp(bytes, "\x89PNG", 4) == 0) {
+                            compressed = imageData;
+                            mimeType = @"image/png";
+                        } else if (imageData.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xD8) {
+                            compressed = imageData;
+                            mimeType = @"image/jpeg";
+                        } else if (imageData.length >= 4 && memcmp(bytes, "GIF8", 4) == 0) {
+                            compressed = imageData;
+                            mimeType = @"image/gif";
+                        }
+                    }
                 } else {
                     compressed = [self downscaledImageDataFromImageData:imageData
                                                                  asPNG:NO
@@ -1229,8 +1177,8 @@ static NSString *GHRegisterLocalImageData(NSData *data, NSString *mime, NSString
                 }
 
                 if (preIOS3) {
-                    NSString *ext = [mimeType isEqualToString:@"image/gif"] ? @"gif" : @"jpg";
-                    replacement = GHRegisterLocalImageData(compressed, mimeType, ext);
+                    NSString *ext = [mimeType isEqualToString:@"image/gif"] ? @"gif" : ([mimeType isEqualToString:@"image/png"] ? @"png" : @"jpg");
+                    replacement = GHRegisterInlineImageData(compressed, mimeType, ext);
                 }
                 if (replacement.length == 0) {
                     NSString *base64 = [self base64StringFromData:compressed];
@@ -1252,7 +1200,7 @@ static NSString *GHRegisterLocalImageData(NSData *data, NSString *mime, NSString
 
         if (replacement.length == 0) continue;
         [result replaceOccurrencesOfString:[NSString stringWithFormat:@"src=\"%@\"", urlString]
-                                 withString:[NSString stringWithFormat:@"src=\"%@\"", replacement]
+                                 withString:[NSString stringWithFormat:@"src=\"%@\"", [self escapeHTMLAttribute:replacement]]
                                     options:0
                                       range:NSMakeRange(0, result.length)];
     }
@@ -1767,8 +1715,8 @@ static BOOL GHLoadImageIO(void) {
         "hr{border:none;border-top:1px solid #ddd;margin:14px 0;}"
 
         "table{border-collapse:collapse;margin:10px 0;font-size:14px;box-sizing:border-box;}"
-        ".table-scroll{overflow-x:auto;margin:10px 0;-webkit-overflow-scrolling:touch;}"
-        ".table-scroll table{margin:0;width:auto;}"
+        ".table-scroll{overflow-x:auto;overflow-y:hidden;width:100%;max-width:100%;margin:10px 0;-webkit-overflow-scrolling:touch;}"
+        ".table-scroll table{margin:0;width:auto;min-width:100%;}"
 
         ".table-scroll th,.table-scroll td{min-width:110px;}"
 
@@ -2012,14 +1960,62 @@ static BOOL GHLoadImageIO(void) {
         @"(function(){"
         "var st=document.documentElement.style;"
         "if('webkitOverflowScrolling' in st||'WebkitOverflowScrolling' in st)return;"
+        "function contentChild(el){"
+        "for(var c=el.firstChild;c;c=c.nextSibling){if(c.nodeType===1)return c;}"
+        "return null;"
+        "}"
+        "function maxScrollX(el){"
+        "var child=contentChild(el);"
+        "var sw=Math.max(el.scrollWidth||0,child?(child.offsetWidth||0):0);"
+        "return Math.max(0,sw-(el.clientWidth||0));"
+        "}"
+        "function hasClass(el,name){return(' '+(el.className||'')+' ').indexOf(' '+name+' ')>=0;}"
+        "function useShift(el){return(hasClass(el,'table-scroll')&&!!contentChild(el))||!!el._ghUseShift;}"
+        "function getX(el){return useShift(el)?(el._ghX||0):(el.scrollLeft||0);}"
+        "function setX(el,x){"
+        "var mx=maxScrollX(el);"
+        "if(x<0)x=0;else if(x>mx)x=mx;"
+        "var child=contentChild(el);"
+        "if(useShift(el)&&child){"
+        "el.style.overflowX='hidden';el.style.overflowY='hidden';el.style.position='relative';"
+        "child.style.position='relative';child.style.left=(-Math.round(x))+'px';"
+        "el._ghX=x;return;"
+        "}"
+        "el.scrollLeft=x;"
+        "if(x>2&&el.scrollLeft===0&&child){"
+        "el._ghUseShift=true;"
+        "el.style.overflowX='hidden';el.style.overflowY='hidden';el.style.position='relative';"
+        "child.style.position='relative';child.style.left=(-Math.round(x))+'px';"
+        "el._ghX=x;"
+        "}"
+        "}"
+        "function prepareScrollers(){"
+        "var nodes=[];"
+        "if(document.querySelectorAll){"
+        "var ts=document.querySelectorAll('.table-scroll,pre');"
+        "for(var i=0;i<ts.length;i++)nodes.push(ts[i]);"
+        "}else{"
+        "var ds=document.getElementsByTagName('div');"
+        "for(var j=0;j<ds.length;j++){if(hasClass(ds[j],'table-scroll'))nodes.push(ds[j]);}"
+        "var ps=document.getElementsByTagName('pre');"
+        "for(var k=0;k<ps.length;k++)nodes.push(ps[k]);"
+        "}"
+        "for(var n=0;n<nodes.length;n++){"
+        "var el=nodes[n];"
+        "if(!el.ontouchstart)el.ontouchstart=function(){};"
+        "if(useShift(el)&&maxScrollX(el)>1){"
+        "el.style.overflowX='hidden';el.style.overflowY='hidden';el.style.position='relative';"
+        "}"
+        "}"
+        "}"
+        "if(document.addEventListener)document.addEventListener('DOMContentLoaded',prepareScrollers,false);"
         "function scroller(el){"
         "if(el&&el.nodeType===3)el=el.parentNode;"
         "while(el&&el.nodeType===1){"
         "var cs=window.getComputedStyle?window.getComputedStyle(el,null):null;"
         "var ox=cs?(cs.overflowX||cs.overflow):'';"
-        "var cls=' '+(el.className||'')+' ';"
-        "var scrollable=(ox==='auto'||ox==='scroll'||cls.indexOf(' table-scroll ')>=0||el.nodeName==='PRE');"
-        "if(scrollable&&el.scrollWidth>el.clientWidth+1)return el;"
+        "var scrollable=(ox==='auto'||ox==='scroll'||hasClass(el,'table-scroll')||el.nodeName==='PRE');"
+        "if(scrollable&&maxScrollX(el)>1)return el;"
         "el=el.parentNode;"
         "}"
         "return null;"
@@ -2031,22 +2027,23 @@ static BOOL GHLoadImageIO(void) {
         "var t=e.touches[0];"
         "target=scroller(e.target);"
         "if(!target)return;"
-        "sx=lx=t.pageX;sy=t.pageY;sl=target.scrollLeft;mode=0;lt=new Date().getTime();vel=0;"
+        "sx=lx=t.pageX;sy=t.pageY;sl=getX(target);mode=0;lt=new Date().getTime();vel=0;"
         "},false);"
         "document.addEventListener('touchmove',function(e){"
         "if(!target||e.touches.length!==1)return;"
         "var t=e.touches[0],dx=t.pageX-sx,dy=t.pageY-sy;"
         "if(mode===0){"
-        "if(Math.abs(dx)<6&&Math.abs(dy)<6)return;"
-        "mode=Math.abs(dx)>Math.abs(dy)?1:2;"
+        "if(Math.abs(dx)<4&&Math.abs(dy)<4)return;"
+        "mode=Math.abs(dx)>=Math.abs(dy)?1:2;"
         "}"
         "if(mode!==1)return;"
         "e.preventDefault();"
-        "target.scrollLeft=sl-dx;"
+        "setX(target,sl-dx);"
         "var now=new Date().getTime();"
         "if(now>lt)vel=(t.pageX-lx)/(now-lt);"
         "lx=t.pageX;lt=now;"
         "},false);"
+        "document.addEventListener('touchcancel',function(){target=null;mode=0;},false);"
         "document.addEventListener('touchend',function(){"
         "var el=target,v=vel*16,id=glide;"
         "target=null;"
@@ -2054,7 +2051,12 @@ static BOOL GHLoadImageIO(void) {
         "if(new Date().getTime()-lt>80)return;"
         "(function step(){"
         "if(id!==glide||Math.abs(v)<0.5)return;"
-        "el.scrollLeft-=v;v*=0.92;"
+        "var cur=getX(el);"
+        "var next=cur-v;"
+        "var mx=maxScrollX(el);"
+        "if(next<=0){setX(el,0);return;}"
+        "if(next>=mx){setX(el,mx);return;}"
+        "setX(el,next);v*=0.92;"
         "setTimeout(step,16);"
         "})();"
         "},false);"

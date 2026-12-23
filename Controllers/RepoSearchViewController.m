@@ -190,6 +190,11 @@ typedef NS_ENUM(NSInteger, GHSearchScope) {
     [self.tableView reloadData];
 }
 
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [self.searchBar resignFirstResponder];
+}
+
 - (void)applyTheme {
     GHStyleSettingsButton(self.settingsButton);
 

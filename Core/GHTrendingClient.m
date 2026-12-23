@@ -1,11 +1,15 @@
 #import "GHTrendingClient.h"
+#import "GHAuthManager.h"
+#import "GHJSONSerialization.h"
 #import <dlfcn.h>
 #import <zlib.h>
 
 static NSData *GHGunzipDataIfNeeded(NSData *data) {
     if (data.length < 2) return data;
     const unsigned char *bytes = (const unsigned char *)data.bytes;
-    if (bytes[0] != 0x1f || bytes[1] != 0x8b) return data;
+    BOOL isGzip = (bytes[0] == 0x1f && bytes[1] == 0x8b);
+    BOOL isZlib = (bytes[0] == 0x78 && (bytes[1] == 0x01 || bytes[1] == 0x9c || bytes[1] == 0xda));
+    if (!isGzip && !isZlib) return data;
 
     typedef int (*InflateInit2Fn)(z_streamp, int, const char *, int);
     typedef int (*InflateFn)(z_streamp, int);
@@ -96,21 +100,112 @@ static NSString * const GHWeeklySnapshotKey = @"GHWeeklyTrendingPageSnapshot";
     [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
+static NSString *GHFormatStarsCount(NSInteger count) {
+    if (count < 0) count = 0;
+    NSString *digits = [NSString stringWithFormat:@"%ld", (long)count];
+    if (digits.length <= 3) return digits;
+    NSMutableString *out = [NSMutableString stringWithCapacity:digits.length + digits.length / 3];
+    NSUInteger len = digits.length;
+    for (NSUInteger i = 0; i < len; i++) {
+        if (i > 0 && ((len - i) % 3) == 0) [out appendString:@","];
+        [out appendFormat:@"%C", [digits characterAtIndex:i]];
+    }
+    return out;
+}
+
 - (void)trendingRepositoriesSince:(NSString *)since completion:(void (^)(NSArray *repos, NSError *error))completion {
     NSString *period = since.length ? since : @"weekly";
     NSString *url = [NSString stringWithFormat:@"https://github.com/trending?since=%@", period];
+    void (^fallbackToAPI)(NSError *) = ^(NSError *scrapeError) {
+        [self fetchTrendingFromSearchAPISince:period completion:^(NSArray *fallbackRepos, NSError *apiError) {
+            if (fallbackRepos.count && [period isEqualToString:@"weekly"]) {
+                [self saveWeeklyRepositories:fallbackRepos];
+            }
+            if (completion) completion(fallbackRepos, fallbackRepos.count ? nil : (apiError ?: scrapeError));
+        }];
+    };
     [self fetchTrendingURL:url completion:^(NSArray *repos, NSError *error) {
-        if (repos.count || ![period isEqualToString:@"weekly"]) {
-            if (repos.count && [period isEqualToString:@"weekly"]) [self saveWeeklyRepositories:repos];
-            if (completion) completion(repos, error);
+        if (repos.count) {
+            if ([period isEqualToString:@"weekly"]) [self saveWeeklyRepositories:repos];
+            if (completion) completion(repos, nil);
+            return;
+        }
+        if (![period isEqualToString:@"weekly"]) {
+            fallbackToAPI(error);
             return;
         }
         // GitHub also serves the same ranking with its spoken-language filter explicitly empty.
         [self fetchTrendingURL:[url stringByAppendingString:@"&spoken_language_code="] completion:^(NSArray *retry, NSError *retryError) {
-            if (retry.count) [self saveWeeklyRepositories:retry];
-            if (completion) completion(retry, retryError);
+            if (retry.count) {
+                [self saveWeeklyRepositories:retry];
+                if (completion) completion(retry, nil);
+                return;
+            }
+            fallbackToAPI(retryError ?: error);
         }];
     }];
+}
+
+- (void)fetchTrendingFromSearchAPISince:(NSString *)period completion:(void (^)(NSArray *repos, NSError *error))completion {
+    NSInteger days = [period isEqualToString:@"daily"] ? 2 : ([period isEqualToString:@"monthly"] ? 30 : 7);
+    NSDate *cutoff = [NSDate dateWithTimeIntervalSinceNow:-(NSTimeInterval)(days * 24 * 60 * 60)];
+    NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
+    formatter.locale = [[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"];
+    formatter.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+    formatter.dateFormat = @"yyyy-MM-dd";
+    NSString *dateString = [formatter stringFromDate:cutoff];
+
+    NSString *urlString = [NSString stringWithFormat:
+        @"https://api.github.com/search/repositories?q=created:%%3E%@&sort=stars&order=desc&per_page=10",
+        dateString];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]
+                                                           cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                                       timeoutInterval:20];
+    [request setValue:@"application/vnd.github.v3+json" forHTTPHeaderField:@"Accept"];
+    [request setValue:@"GitHubLegacy-iOS6" forHTTPHeaderField:@"User-Agent"];
+    NSString *token = [GHAuthManager sharedManager].accessToken;
+    if (token.length > 0) {
+        [request setValue:[NSString stringWithFormat:@"Bearer %@", token] forHTTPHeaderField:@"Authorization"];
+    }
+
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSURLResponse *response = nil;
+        NSError *error = nil;
+        NSData *data = [NSURLConnection sendSynchronousRequest:request returningResponse:&response error:&error];
+        BOOL isHTTP = [response isKindOfClass:[NSHTTPURLResponse class]];
+        NSInteger status = isHTTP ? [(NSHTTPURLResponse *)response statusCode] : 0;
+        BOOL okStatus = !isHTTP || status == 200;
+
+        NSMutableArray *repos = [NSMutableArray array];
+        if (!error && okStatus && data.length > 0) {
+            id json = [GHJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            NSArray *items = [json isKindOfClass:[NSDictionary class]] ? json[@"items"] : nil;
+            if ([items isKindOfClass:[NSArray class]]) {
+                for (id item in items) {
+                    if (![item isKindOfClass:[NSDictionary class]]) continue;
+                    NSDictionary *ownerDict = [item[@"owner"] isKindOfClass:[NSDictionary class]] ? item[@"owner"] : nil;
+                    NSString *owner = [ownerDict[@"login"] isKindOfClass:[NSString class]] ? ownerDict[@"login"] : nil;
+                    NSString *name = [item[@"name"] isKindOfClass:[NSString class]] ? item[@"name"] : nil;
+                    if (owner.length == 0 || name.length == 0) continue;
+
+                    GHTrendingRepo *repo = [[GHTrendingRepo alloc] init];
+                    repo.ownerLogin = owner;
+                    repo.repoName = name;
+                    if ([item[@"language"] isKindOfClass:[NSString class]]) repo.language = item[@"language"];
+                    if ([item[@"description"] isKindOfClass:[NSString class]]) repo.repoDescription = item[@"description"];
+                    if ([item[@"stargazers_count"] respondsToSelector:@selector(integerValue)]) {
+                        repo.totalStarsText = GHFormatStarsCount([item[@"stargazers_count"] integerValue]);
+                    }
+                    repo.starsThisWeekText = nil;
+                    [repos addObject:repo];
+                }
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSError *failure = error ?: [NSError errorWithDomain:@"GHTrendingClient" code:status userInfo:nil];
+            if (completion) completion(repos, repos.count ? nil : failure);
+        });
+    });
 }
 
 - (void)fetchTrendingURL:(NSString *)url completion:(void (^)(NSArray *, NSError *))completion {

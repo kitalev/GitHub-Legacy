@@ -3,50 +3,50 @@
 <plist version="1.0">
 <dict>
 	<key>date</key>
-	<date>2026-11-27T18:42:17Z</date>
+	<date>2026-12-23T21:15:00Z</date>
 	<key>repos</key>
 	<array>
 		<dict>
 			<key>ownerLogin</key>
-			<string>backnotprop</string>
+			<string>Leonxlnx</string>
 			<key>repoName</key>
-			<string>plannotator</string>
+			<string>cinetic</string>
 			<key>language</key>
 			<string>TypeScript</string>
 			<key>repoDescription</key>
-			<string>The workspace to stay in the loop and on top of agents - shape, decide, plan, annotate, review code, share with team, and send all feedback to agents with one click.</string>
+			<string>Cinematic launch films and motion design from code, directed by your coding agent.</string>
 			<key>totalStarsText</key>
-			<string>15,394</string>
+			<string>11,484</string>
 			<key>starsThisWeekText</key>
-			<string>1,631</string>
+			<string>8,028</string>
 		</dict>
 		<dict>
 			<key>ownerLogin</key>
-			<string>google-labs-code</string>
+			<string>openai</string>
 			<key>repoName</key>
-			<string>stitch-skills</string>
+			<string>plugins</string>
 			<key>language</key>
-			<string>TypeScript</string>
+			<string>JavaScript</string>
 			<key>repoDescription</key>
-			<string>A library of Agent Skills designed to work with the Stitch MCP server. Each skill follows the Agent Skills open standard, for compatibility with coding agents such as Antigravity, Gemini CLI, Claude Code, Cursor.</string>
+			<string>OpenAI Plugins</string>
 			<key>totalStarsText</key>
-			<string>13,521</string>
+			<string>12,925</string>
 			<key>starsThisWeekText</key>
-			<string>2,619</string>
+			<string>3,920</string>
 		</dict>
 		<dict>
 			<key>ownerLogin</key>
-			<string>GoogleChrome</string>
+			<string>shanraisshan</string>
 			<key>repoName</key>
-			<string>modern-web-guidance-src</string>
+			<string>claude-code-best-practice</string>
 			<key>language</key>
-			<string>TypeScript</string>
+			<string>HTML</string>
 			<key>repoDescription</key>
-			<string>Keep your coding agent up to date with the latest web best practices</string>
+			<string>from vibe coding to agentic engineering - practice makes claude perfect</string>
 			<key>totalStarsText</key>
-			<string>11,415</string>
+			<string>75,414</string>
 			<key>starsThisWeekText</key>
-			<string>2,209</string>
+			<string>5,211</string>
 		</dict>
 	</array>
 </dict>

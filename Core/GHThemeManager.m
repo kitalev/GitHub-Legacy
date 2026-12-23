@@ -1814,11 +1814,11 @@ static void GHStyleSearchTextFieldsInView(UIView *view, BOOL legacy, BOOL dark, 
                 UIColor *fill = dark ? [UIColor colorWithWhite:0.18 alpha:1.0]
                                      : [UIColor colorWithWhite:0.89 alpha:1.0];
                 GHStyleLegacyRoundedView(field, 8.0, fill, nil);
-            } else {
+            } else if ([field viewWithTag:175405]) {
+                [[field viewWithTag:175405] removeFromSuperview];
                 field.borderStyle = UITextBorderStyleRoundedRect;
                 field.textColor = [UIColor blackColor];
                 field.backgroundColor = [UIColor clearColor];
-                [[field viewWithTag:175405] removeFromSuperview];
             }
         }
         if ([sub isKindOfClass:[UIButton class]]) {

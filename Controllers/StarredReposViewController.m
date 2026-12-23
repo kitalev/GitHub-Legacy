@@ -134,7 +134,10 @@
     [self layoutSearchHeader];
     GHStyleSearchBar(self.searchBar, self.searchHeader.backgroundColor);
     [self updateSignInHeader];
+    self.searchBar.text = @"";
     [self.tableView scrollRectToVisible:self.searchHeader.frame animated:NO];
+    [self.searchBar setNeedsLayout];
+    [self.searchBar layoutIfNeeded];
     [self.searchBar becomeFirstResponder];
 }
 
@@ -186,7 +189,10 @@
 }
 
 - (void)searchBarCancelButtonClicked:(UISearchBar *)searchBar {
+    searchBar.text = @"";
     [searchBar resignFirstResponder];
+    searchBar.delegate = nil;
+    [searchBar removeFromSuperview];
     self.searchBar = nil;
     self.searchHeader = nil;
     self.closeSearchButton = nil;
@@ -233,6 +239,11 @@
     if (self.viewedLogin.length == 0) {
         self.title = GHL(@"Избранное");
     }
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [self.searchBar resignFirstResponder];
 }
 
 - (void)reload {
