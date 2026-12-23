@@ -87,11 +87,27 @@ static NSString * const GHWeeklySnapshotKey = @"GHWeeklyTrendingPageSnapshot";
 }
 
 - (NSArray *)parseTrendingHTML:(NSString *)html {
-    NSRegularExpression *articleRegex = [NSRegularExpression regularExpressionWithPattern:
-        @"<article\\b[^>]*>([\\s\\S]*?)</article\\s*>"
-                                                                                    options:0
-                                                                                      error:nil];
-    NSArray *articleMatches = [articleRegex matchesInString:html options:0 range:NSMakeRange(0, html.length)];
+    NSMutableArray *articles = [NSMutableArray array];
+    NSUInteger searchLocation = 0;
+    NSUInteger htmlLength = html.length;
+    while (searchLocation < htmlLength) {
+        NSRange openRange = [html rangeOfString:@"<article"
+                                        options:0
+                                          range:NSMakeRange(searchLocation, htmlLength - searchLocation)];
+        if (openRange.location == NSNotFound) break;
+        NSUInteger tagSearchStart = NSMaxRange(openRange);
+        NSRange openEndRange = [html rangeOfString:@">"
+                                           options:0
+                                             range:NSMakeRange(tagSearchStart, htmlLength - tagSearchStart)];
+        if (openEndRange.location == NSNotFound) break;
+        NSUInteger bodyStart = NSMaxRange(openEndRange);
+        NSRange closeRange = [html rangeOfString:@"</article"
+                                         options:0
+                                           range:NSMakeRange(bodyStart, htmlLength - bodyStart)];
+        if (closeRange.location == NSNotFound) break;
+        [articles addObject:[html substringWithRange:NSMakeRange(bodyStart, closeRange.location - bodyStart)]];
+        searchLocation = NSMaxRange(closeRange);
+    }
 
     NSRegularExpression *ownerRepoRegex = [NSRegularExpression regularExpressionWithPattern:
         @"<h2\\b[^>]*>[\\s\\S]*?<a\\b[^>]*\\shref=\"/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/?\""
@@ -116,8 +132,7 @@ static NSString * const GHWeeklySnapshotKey = @"GHWeeklyTrendingPageSnapshot";
 
     NSMutableArray *results = [NSMutableArray array];
 
-    for (NSTextCheckingResult *articleMatch in articleMatches) {
-        NSString *article = [html substringWithRange:[articleMatch rangeAtIndex:1]];
+    for (NSString *article in articles) {
 
         NSTextCheckingResult *ownerRepoMatch = [ownerRepoRegex firstMatchInString:article options:0 range:NSMakeRange(0, article.length)];
         if (ownerRepoMatch == nil) continue;

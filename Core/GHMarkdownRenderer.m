@@ -4,6 +4,7 @@
 #import "GHLegacyRuntime.h"
 #import "GHEmojiShortcodes.h"
 #import "GHLegacySVGURLProtocol.h"
+#import "GHAuthManager.h"
 #import <UIKit/UIKit.h>
 
 static const NSUInteger kStackTableColumnThreshold = 3;
@@ -96,10 +97,22 @@ static NSDictionary *GHInlineImageCacheGet(NSString *key) {
         [self.client URLProtocol:self didFailWithError:error];
         return;
     }
-    NSURLResponse *response = [[NSURLResponse alloc] initWithURL:self.request.URL
-                                                        MIMEType:(mime.length > 0 ? mime : @"image/png")
-                                           expectedContentLength:(NSInteger)data.length
-                                                textEncodingName:nil];
+    NSString *resolvedMime = mime.length > 0 ? mime : @"image/png";
+    NSDictionary *headers = @{
+        @"Content-Type": resolvedMime,
+        @"Content-Length": [NSString stringWithFormat:@"%lu", (unsigned long)data.length],
+        @"Cache-Control": @"public, max-age=3600"
+    };
+    NSURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:self.request.URL
+                                                          statusCode:200
+                                                         HTTPVersion:@"HTTP/1.1"
+                                                        headerFields:headers];
+    if (!response) {
+        response = [[NSURLResponse alloc] initWithURL:self.request.URL
+                                             MIMEType:resolvedMime
+                                expectedContentLength:(NSInteger)data.length
+                                     textEncodingName:nil];
+    }
     [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
     [self.client URLProtocol:self didLoadData:data];
     [self.client URLProtocolDidFinishLoading:self];
@@ -984,6 +997,49 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
     return [markdown stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
 }
 
++ (NSDictionary *)signedUserAttachmentURLsForOwner:(NSString *)owner repo:(NSString *)repo {
+    if (owner.length == 0 || repo.length == 0) return @{};
+    NSString *apiURLString = [NSString stringWithFormat:@"https://api.github.com/repos/%@/%@/readme", owner, repo];
+    NSURL *apiURL = [NSURL URLWithString:apiURLString];
+    if (!apiURL) return @{};
+
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:apiURL
+                                                           cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                                       timeoutInterval:12.0];
+    [request setValue:@"application/vnd.github.html+json" forHTTPHeaderField:@"Accept"];
+    [request setValue:@"GitHubLegacy" forHTTPHeaderField:@"User-Agent"];
+    NSString *token = [GHAuthManager sharedManager].accessToken;
+    if (token.length > 0) {
+        [request setValue:[NSString stringWithFormat:@"token %@", token] forHTTPHeaderField:@"Authorization"];
+    }
+
+    NSURLResponse *response = nil;
+    NSError *error = nil;
+    NSData *data = [NSURLConnection sendSynchronousRequest:request returningResponse:&response error:&error];
+    if (error || data.length == 0) return @{};
+    NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    if (html.length == 0) return @{};
+
+    NSMutableDictionary *map = [NSMutableDictionary dictionary];
+    NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:@"https://private-user-images\\.githubusercontent\\.com/[^\"]+"
+                                                                           options:0
+                                                                             error:nil];
+    NSRegularExpression *uuidRegex = [NSRegularExpression regularExpressionWithPattern:@"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+                                                                               options:0
+                                                                                 error:nil];
+    if (!regex || !uuidRegex) return map;
+
+    [regex enumerateMatchesInString:html options:0 range:NSMakeRange(0, html.length)
+                         usingBlock:^(NSTextCheckingResult *match, NSMatchingFlags flags, BOOL *stop) {
+        NSString *rawURL = [[html substringWithRange:match.range] stringByReplacingOccurrencesOfString:@"&amp;" withString:@"&"];
+        NSTextCheckingResult *uuidMatch = [uuidRegex firstMatchInString:rawURL options:0 range:NSMakeRange(0, rawURL.length)];
+        if (!uuidMatch) return;
+        NSString *uuid = [[rawURL substringWithRange:uuidMatch.range] lowercaseString];
+        if (!map[uuid]) map[uuid] = rawURL;
+    }];
+    return map;
+}
+
 + (NSString *)inlineUserAttachmentImagesInHTML:(NSString *)html
                                      ownerLogin:(NSString *)ownerLogin
                                        repoName:(NSString *)repoName {
@@ -1024,6 +1080,20 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
 
     NSMutableArray *diagnostics = [NSMutableArray array];
 
+    BOOL needsSignedMap = NO;
+    for (NSString *u in urls) {
+        if ([u rangeOfString:@"github.com/user-attachments/assets/" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+            needsSignedMap = YES;
+            break;
+        }
+    }
+    NSDictionary *signedByUUID = needsSignedMap ? [self signedUserAttachmentURLsForOwner:ownerLogin repo:repoName] : @{};
+    NSRegularExpression *uuidRegex = needsSignedMap
+        ? [NSRegularExpression regularExpressionWithPattern:@"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+                                                    options:0
+                                                      error:nil]
+        : nil;
+
     NSMutableString *result = [html mutableCopy];
     for (NSString *urlString in urls) {
         NSString *replacement = nil;
@@ -1043,8 +1113,19 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
         }
 
         BOOL preIOS3 = (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0);
+        NSString *signedURL = nil;
+        if (uuidRegex && signedByUUID.count > 0) {
+            NSTextCheckingResult *uuidMatch = [uuidRegex firstMatchInString:urlString options:0 range:NSMakeRange(0, urlString.length)];
+            if (uuidMatch) {
+                signedURL = signedByUUID[[[urlString substringWithRange:uuidMatch.range] lowercaseString]];
+            }
+        }
+        NSMutableArray *candidates = [[self candidateSourceURLStringsForURLString:urlString] mutableCopy];
+        if (signedURL.length > 0) {
+            [candidates insertObject:signedURL atIndex:MIN((NSUInteger)1, candidates.count)];
+        }
         if (inlinedCount < kMaxInlinedImages && inlinedBytes < kMaxTotalInlinedBytes) {
-            for (NSString *candidate in [self candidateSourceURLStringsForURLString:urlString]) {
+            for (NSString *candidate in candidates) {
                 NSString *failureReason = nil;
                 NSData *imageData = [self imageDataByFetchingURLString:candidate failureReason:&failureReason];
 
@@ -1067,7 +1148,7 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
                 } else {
                     compressed = [self downscaledImageDataFromImageData:imageData
                                                                  asPNG:preIOS3
-                                                              maxWidth:(preIOS3 ? 480.0 : 640.0)];
+                                                              maxWidth:(preIOS3 ? 320.0 : 640.0)];
                     mimeType = preIOS3 ? @"image/png" : @"image/jpeg";
                     ext = preIOS3 ? @"png" : @"jpg";
                 }
@@ -1099,12 +1180,10 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
         }
 
         if (replacement.length == 0) {
-
-            replacement = [self proxiedImageURLStringForURLString:urlString];
-
-            if (replacement.length == 0) {
+            if (attemptFailures.count > 0) {
                 [diagnostics addObjectsFromArray:attemptFailures];
             }
+            replacement = signedURL.length > 0 ? signedURL : [self proxiedImageURLStringForURLString:urlString];
         }
 
         if (replacement.length == 0) continue;
@@ -1143,8 +1222,8 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
 
     if (escaped.length > 0) {
         if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
-            [candidates addObject:[NSString stringWithFormat:@"https://wsrv.nl/?w=480&we&output=png&url=%@", escaped]];
-            [candidates addObject:[NSString stringWithFormat:@"https://images.weserv.nl/?w=480&we&output=png&url=%@", escaped]];
+            [candidates addObject:[NSString stringWithFormat:@"https://wsrv.nl/?w=320&we&output=png&url=%@", escaped]];
+            [candidates addObject:[NSString stringWithFormat:@"https://images.weserv.nl/?w=320&we&output=png&url=%@", escaped]];
         } else {
             [candidates addObject:[NSString stringWithFormat:@"https://wsrv.nl/?w=640&output=jpg&url=%@", escaped]];
             [candidates addObject:[NSString stringWithFormat:@"https://images.weserv.nl/?w=640&output=jpg&url=%@", escaped]];
@@ -1631,10 +1710,10 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
         ".table-stack-label{color:#888;}"
         ".show-more{color:#408cff !important;border-color:#383838;background:#262626;-webkit-tap-highlight-color:rgba(64,140,255,0.2);}"
         ".show-more-chev{border-color:#408cff;}"
-        ".gh-legacy .show-more{color:#f2f4f7 !important;border-color:#12151a;text-shadow:0 -1px 0 #0e1116;"
-        "background:-webkit-gradient(linear,left top,left bottom,from(#555d6b),color-stop(0.49,#3f4653),color-stop(0.50,#313743),to(#252a33));"
-        "-webkit-box-shadow:inset 0 1px 0 rgba(255,255,255,0.18),0 1px 1px rgba(0,0,0,0.45);}"
-        ".gh-legacy .show-more:active{background:#21262e;}.gh-legacy .show-more-chev{border-color:#cfd5de;}"
+        ".gh-legacy .show-more{color:#ffffff !important;border-color:#101318;text-shadow:0 -1px 0 #0a0c10;"
+        "background:-webkit-gradient(linear,left top,left bottom,from(#5c6473),color-stop(0.49,#3e4552),color-stop(0.50,#272c36),to(#313744));"
+        "-webkit-box-shadow:inset 0 1px 0 rgba(255,255,255,0.22),0 1px 2px rgba(0,0,0,0.45);}"
+        ".gh-legacy .show-more:active{background:#1f242c;}.gh-legacy .show-more-chev{border-color:#ffffff;}"
         ".readme-clip::after{background:-webkit-gradient(linear,left top,left bottom,from(rgba(18,18,18,0)),to(rgba(18,18,18,1)));"
         "background:-webkit-linear-gradient(top,rgba(18,18,18,0),rgba(18,18,18,1));}"
         ".readme-loading{color:#999;}"
@@ -1710,15 +1789,11 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
                 fadeURI];
         }
         if (GHUsesLegacyLook()) {
-            UIColor *btnTop = isDark ? [UIColor colorWithRed:0x55/255.0 green:0x5d/255.0 blue:0x6b/255.0 alpha:1.0]
-                                     : [UIColor colorWithRed:1.0 green:1.0 blue:1.0 alpha:1.0];
-            UIColor *btnBottom = isDark ? [UIColor colorWithRed:0x25/255.0 green:0x2a/255.0 blue:0x33/255.0 alpha:1.0]
-                                        : [UIColor colorWithRed:0xc8/255.0 green:0xd4/255.0 blue:0xe4/255.0 alpha:1.0];
-            NSString *btnURI = GHVerticalGradientDataURI(btnTop, btnBottom, 36.0);
+            NSString *btnURI = GHGlossyButtonDataURI(isDark, 38.0);
             if (btnURI.length > 0) {
                 legacyCSS = [legacyCSS stringByAppendingFormat:
                     @".show-more{background:%@ url('%@') left top repeat-x;}",
-                    isDark ? @"#252a33" : @"#c8d4e4", btnURI];
+                    isDark ? @"#272c36" : @"#2a579e", btnURI];
             }
         }
     }
@@ -1743,13 +1818,13 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
             "border:1px solid rgba(0,0,0,0.28);-webkit-box-shadow:inset 0 1px 0 rgba(255,255,255,0.35);}"
             ".gh-state{text-shadow:0 -1px 0 rgba(0,0,0,0.35);}"
             ".show-more{width:auto;min-height:0;margin:8px 0 3px;padding:9px 14px;font-size:14px;font-weight:bold;"
-            "-webkit-box-sizing:border-box;-webkit-border-radius:8px;border-radius:8px;color:#243b5a !important;"
-            "border:1px solid #6b7d96;"
-            "background:-webkit-gradient(linear,left top,left bottom,from(#ffffff),color-stop(0.49,#eef3f9),color-stop(0.50,#dce4ef),to(#c8d4e4));"
-            "text-shadow:0 1px 0 rgba(255,255,255,0.85);"
-            "-webkit-box-shadow:inset 0 1px 0 rgba(255,255,255,0.85),0 1px 1px rgba(0,0,0,0.12);}"
-            ".show-more:active{background:-webkit-gradient(linear,left top,left bottom,from(#b5c5dc),to(#d4deec));}"
-            ".show-more-chev{border-color:#2c4668;}";
+            "-webkit-box-sizing:border-box;-webkit-border-radius:8px;border-radius:8px;color:#ffffff !important;"
+            "border:1px solid #1e3d6e;"
+            "background:-webkit-gradient(linear,left top,left bottom,from(#5d87c8),color-stop(0.49,#3f6cb0),color-stop(0.50,#2a579e),to(#3666b3));"
+            "text-shadow:0 -1px 0 rgba(0,0,0,0.45);"
+            "-webkit-box-shadow:inset 0 1px 0 rgba(255,255,255,0.45),0 1px 2px rgba(0,0,0,0.22);}"
+            ".show-more:active{background:-webkit-gradient(linear,left top,left bottom,from(#224782),to(#315d9e));}"
+            ".show-more-chev{border-color:#ffffff;}";
 }
 
 + (NSString *)themeToggleScriptForDarkModeEnabled:(BOOL)darkModeEnabled {

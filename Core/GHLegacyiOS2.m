@@ -175,33 +175,29 @@ static void GHUpdateLegacyGroupedCellBackground(UITableViewCell *cell) {
     if (existingBg && !isOurBg && !isSystemBg) return;
 
     BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
-    if (dark) {
-        NSIndexPath *ip = [table indexPathForCell:cell];
-        NSInteger rows = ip ? [table numberOfRowsInSection:ip.section] : 1;
-        UIRectCorner corners = 0;
-        if (rows <= 1) {
-            corners = UIRectCornerAllCorners;
-        } else if (ip.row == 0) {
-            corners = UIRectCornerTopLeft | UIRectCornerTopRight;
-        } else if (ip.row == rows - 1) {
-            corners = UIRectCornerBottomLeft | UIRectCornerBottomRight;
-        }
-        GHLegacyGroupedCellBackground *bg = isOurBg
-            ? (GHLegacyGroupedCellBackground *)existingBg
-            : [[[GHLegacyGroupedCellBackground alloc] initWithFrame:cell.bounds] autorelease];
-        bg.fillColor = GHCellBackgroundColor();
-        bg.borderColor = [UIColor colorWithWhite:0.24f alpha:1.0f];
-        bg.roundedCorners = corners;
-        bg.drawBottomSeparator = (ip != nil && ip.row < rows - 1);
-        if (!isOurBg) {
-            cell.backgroundView = bg;
-        } else {
-            [bg setNeedsDisplay];
-        }
-        cell.contentView.backgroundColor = [UIColor clearColor];
-    } else if (isOurBg) {
-        cell.backgroundView = nil;
+    NSIndexPath *ip = [table indexPathForCell:cell];
+    NSInteger rows = ip ? [table numberOfRowsInSection:ip.section] : 1;
+    UIRectCorner corners = 0;
+    if (rows <= 1) {
+        corners = UIRectCornerAllCorners;
+    } else if (ip.row == 0) {
+        corners = UIRectCornerTopLeft | UIRectCornerTopRight;
+    } else if (ip.row == rows - 1) {
+        corners = UIRectCornerBottomLeft | UIRectCornerBottomRight;
     }
+    GHLegacyGroupedCellBackground *bg = isOurBg
+        ? (GHLegacyGroupedCellBackground *)existingBg
+        : [[[GHLegacyGroupedCellBackground alloc] initWithFrame:cell.bounds] autorelease];
+    bg.fillColor = GHCellBackgroundColor();
+    bg.borderColor = dark ? [UIColor colorWithWhite:0.24f alpha:1.0f] : [UIColor colorWithWhite:0.80f alpha:1.0f];
+    bg.roundedCorners = corners;
+    bg.drawBottomSeparator = (ip != nil && ip.row < rows - 1);
+    if (!isOurBg) {
+        cell.backgroundView = bg;
+    } else {
+        [bg setNeedsDisplay];
+    }
+    cell.contentView.backgroundColor = [UIColor clearColor];
 }
 
 static void GHLayoutCell(UITableViewCell *cell, SEL selector) {

@@ -6,6 +6,7 @@
 #import "GHLocalization.h"
 #import "AppDelegate.h"
 #import "SettingsViewController.h"
+#import "DownloadHistoryViewController.h"
 
 NSString * const kGHThemeDidChangeNotification = @"GHThemeDidChangeNotification";
 static NSString * const kDarkModeDefaultsKey = @"GHDarkModeEnabled";
@@ -262,7 +263,8 @@ static void GHPrepareFlatNavigationTitle(UINavigationItem *item, BOOL create) {
 - (void)pushViewController:(UIViewController *)controller animated:(BOOL)animated {
     GHPrepareFlatNavigationTitle(controller.navigationItem, YES);
     [self prepareBackButtonForItem:controller.navigationItem previousItem:self.topViewController.navigationItem];
-    if ([[UIDevice currentDevice].systemVersion integerValue] <= 3 && [controller isKindOfClass:[SettingsViewController class]]) {
+    if ([[UIDevice currentDevice].systemVersion integerValue] <= 3 &&
+        ([controller isKindOfClass:[SettingsViewController class]] || [controller isKindOfClass:[DownloadHistoryViewController class]])) {
         animated = NO;
     }
     [super pushViewController:controller animated:animated];
@@ -816,6 +818,49 @@ NSString *GHVerticalGradientDataURI(UIColor *top, UIColor *bottom, CGFloat heigh
     if (!png.length) return @"";
     NSString *uri = [@"data:image/png;base64," stringByAppendingString:GHThemeBase64String(png)];
     [cache setObject:uri forKey:key];
+    return uri;
+}
+
+NSString *GHGlossyButtonDataURI(BOOL dark, CGFloat height) {
+    if (height < 2.0) return @"";
+    static NSMutableDictionary *cache = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [[NSMutableDictionary alloc] init];
+    });
+    NSInteger h = (NSInteger)ceil(height);
+    NSString *key = [NSString stringWithFormat:@"%d|%ld", dark ? 1 : 0, (long)h];
+    @synchronized (cache) {
+        NSString *cached = cache[key];
+        if (cached) return cached;
+    }
+
+    UIColor *topA = dark ? [UIColor colorWithRed:0x5c/255.0 green:0x64/255.0 blue:0x73/255.0 alpha:1.0]
+                         : [UIColor colorWithRed:0x5d/255.0 green:0x87/255.0 blue:0xc8/255.0 alpha:1.0];
+    UIColor *topB = dark ? [UIColor colorWithRed:0x3e/255.0 green:0x45/255.0 blue:0x52/255.0 alpha:1.0]
+                         : [UIColor colorWithRed:0x3f/255.0 green:0x6c/255.0 blue:0xb0/255.0 alpha:1.0];
+    UIColor *botA = dark ? [UIColor colorWithRed:0x27/255.0 green:0x2c/255.0 blue:0x36/255.0 alpha:1.0]
+                         : [UIColor colorWithRed:0x2a/255.0 green:0x57/255.0 blue:0x9e/255.0 alpha:1.0];
+    UIColor *botB = dark ? [UIColor colorWithRed:0x31/255.0 green:0x37/255.0 blue:0x44/255.0 alpha:1.0]
+                         : [UIColor colorWithRed:0x36/255.0 green:0x66/255.0 blue:0xb3/255.0 alpha:1.0];
+
+    CGSize size = CGSizeMake(1.0, (CGFloat)h);
+    CGFloat half = floor(size.height / 2.0);
+    UIGraphicsBeginImageContextWithOptions(size, YES, 1.0);
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    GHFillVerticalGradient(context, CGRectMake(0, 0, 1.0, half), topA, topB);
+    GHFillVerticalGradient(context, CGRectMake(0, half, 1.0, size.height - half), botA, botB);
+    [[UIColor colorWithWhite:1.0 alpha:(dark ? 0.25 : 0.45)] setFill];
+    UIRectFillUsingBlendMode(CGRectMake(0, 0, 1.0, 1.0), kCGBlendModeSourceAtop);
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+
+    NSData *png = image ? UIImagePNGRepresentation(image) : nil;
+    if (!png.length) return @"";
+    NSString *uri = [@"data:image/png;base64," stringByAppendingString:GHThemeBase64String(png)];
+    @synchronized (cache) {
+        cache[key] = uri;
+    }
     return uri;
 }
 
@@ -1747,7 +1792,8 @@ static UIImage *GHSolidColor1pxImage(UIColor *color) {
     return image;
 }
 
-static void GHStyleSearchTextFieldsInView(UIView *view, BOOL legacy, BOOL dark) {
+static void GHStyleSearchTextFieldsInView(UIView *view, BOOL legacy, BOOL dark, UIColor *barBg) {
+    static const NSInteger kGHFlatCancelOverlayTag = 175411;
     for (UIView *sub in view.subviews) {
         if ([NSStringFromClass([sub class]) rangeOfString:@"SearchBarBackground"].location != NSNotFound) {
             sub.hidden = !legacy;
@@ -1770,8 +1816,31 @@ static void GHStyleSearchTextFieldsInView(UIView *view, BOOL legacy, BOOL dark) 
                 [[field viewWithTag:175405] removeFromSuperview];
             }
         }
+        if ([sub isKindOfClass:[UIButton class]]) {
+            UIButton *button = (UIButton *)sub;
+            if (!legacy && [[UIDevice currentDevice].systemVersion floatValue] < 7.0f) {
+                UILabel *overlay = (UILabel *)[button viewWithTag:kGHFlatCancelOverlayTag];
+                if (!overlay) {
+                    overlay = [[UILabel alloc] initWithFrame:button.bounds];
+                    overlay.tag = kGHFlatCancelOverlayTag;
+                    overlay.userInteractionEnabled = NO;
+                    overlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+                    overlay.font = [UIFont systemFontOfSize:16];
+                    overlay.textAlignment = NSTextAlignmentCenter;
+                    [button addSubview:overlay];
+                }
+                overlay.frame = button.bounds;
+                overlay.backgroundColor = barBg ?: GHBackgroundColor();
+                overlay.textColor = GHTintColor();
+                NSString *title = [button titleForState:UIControlStateNormal];
+                overlay.text = title.length > 0 ? title : GHL(@"Отмена");
+                [button bringSubviewToFront:overlay];
+            } else {
+                [[button viewWithTag:kGHFlatCancelOverlayTag] removeFromSuperview];
+            }
+        }
         if (sub.subviews.count > 0) {
-            GHStyleSearchTextFieldsInView(sub, legacy, dark);
+            GHStyleSearchTextFieldsInView(sub, legacy, dark, barBg);
         }
     }
 }
@@ -1808,7 +1877,7 @@ void GHStyleSearchBar(UISearchBar *searchBar, UIColor *backgroundColor) {
         } else if (flatBg) {
             flatBg.hidden = YES;
         }
-        GHStyleSearchTextFieldsInView(searchBar, legacy, dark);
+        GHStyleSearchTextFieldsInView(searchBar, legacy, dark, bg);
     }
 
     if (legacy && [[UIDevice currentDevice].systemVersion floatValue] < 7.0f) {

@@ -130,6 +130,17 @@ static BOOL GHUsesGlossyDownloadLayout(void) {
     }
     NSString *title = self.isEditing ? GHL(@"Готово") : GHL(@"Изменить");
     if (!GHUsesLegacyLook() && kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iOS_7_0) {
+        UIBarButtonItem *existing = self.navigationItem.rightBarButtonItem;
+        if ([existing.customView isKindOfClass:[UIButton class]]) {
+            UIButton *button = (UIButton *)existing.customView;
+            [button setTitle:title forState:UIControlStateNormal];
+            [button setTitleColor:GHTintColor() forState:UIControlStateNormal];
+            [button sizeToFit];
+            CGRect frame = button.frame;
+            frame.size.height = 30;
+            button.frame = frame;
+            return;
+        }
         self.navigationItem.rightBarButtonItem = GHMakeThemedTextBarButton(title, self, @selector(toggleEditingMode));
         return;
     }
