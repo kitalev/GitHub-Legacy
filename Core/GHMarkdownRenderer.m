@@ -639,7 +639,7 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
         }
         [tableHTML appendString:@"</div>"];
     } else {
-        [tableHTML appendString:@"<div class=\"table-scroll\"><table><thead><tr>"];
+        [tableHTML appendString:@"<div class=\"table-scroll\"><div class=\"table-scroll-inner\"><table><thead><tr>"];
         for (id headerCell in headerCells) {
             [tableHTML appendFormat:@"<th>%@</th>", [self htmlFromTableCell:headerCell]];
         }
@@ -658,7 +658,7 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
             }
             [tableHTML appendString:@"</tr>"];
         }
-        [tableHTML appendString:@"</tbody></table></div>"];
+        [tableHTML appendString:@"</tbody></table></div></div>"];
     }
     return tableHTML;
 }
@@ -941,12 +941,14 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
 
     BOOL hasRepoContext = repoOwner.length > 0 && repoName.length > 0;
     NSString *tagAlternative = @"(<[^>]+>)";
+    NSString *markdownTargetAlternative = @"(\\]\\([^)\\s]+\\))";
+    NSString *parenURLAlternative = @"(\\(https?://[^\\s<>()\"']+\\))";
     NSString *urlAlternative = @"(?<![(\"'])(https?://[^\\s<>()\"']+)";
 
-    NSString *shaAlternative = @"(?<![\\w/@\"'#=-])([0-9a-fA-F]{7,40})(?![\\w-])";
+    NSString *shaAlternative = @"(?<![a-zA-Z0-9_/@\"'#=-])([0-9a-fA-F]{7,40})(?![a-zA-Z0-9_-])";
     NSString *combinedPattern = hasRepoContext
-        ? [NSString stringWithFormat:@"%@|%@|%@", tagAlternative, urlAlternative, shaAlternative]
-        : [NSString stringWithFormat:@"%@|%@", tagAlternative, urlAlternative];
+        ? [NSString stringWithFormat:@"%@|%@|%@|%@|%@", tagAlternative, markdownTargetAlternative, parenURLAlternative, urlAlternative, shaAlternative]
+        : [NSString stringWithFormat:@"%@|%@|%@|%@", tagAlternative, markdownTargetAlternative, parenURLAlternative, urlAlternative];
 
     text = [self replaceMatchesInString:text
         pattern:combinedPattern
@@ -954,8 +956,12 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
         transform:^NSString *(NSArray *groups) {
             NSString *htmlTag = groups[0];
             if (htmlTag.length > 0) return htmlTag;
-            NSString *url = groups.count > 1 ? groups[1] : @"";
-            NSString *bareSHA = (hasRepoContext && groups.count > 2) ? groups[2] : @"";
+            NSString *mdTarget = groups.count > 1 ? groups[1] : @"";
+            if (mdTarget.length > 0) return mdTarget;
+            NSString *parenURL = groups.count > 2 ? groups[2] : @"";
+            if (parenURL.length > 0) return parenURL;
+            NSString *url = groups.count > 3 ? groups[3] : @"";
+            NSString *bareSHA = (hasRepoContext && groups.count > 4) ? groups[4] : @"";
 
             if (url.length > 0) {
 
@@ -2019,6 +2025,7 @@ static BOOL GHLoadImageIO(void) {
 
         "table{border-collapse:collapse;margin:10px 0;font-size:14px;box-sizing:border-box;}"
         ".table-scroll{overflow-x:auto;overflow-y:hidden;width:100%;max-width:100%;margin:10px 0;-webkit-overflow-scrolling:touch;}"
+        ".table-scroll-inner{display:inline-block;min-width:100%;}"
         ".table-scroll table{margin:0;width:auto;min-width:100%;}"
 
         ".table-scroll th,.table-scroll td{min-width:110px;}"
@@ -2285,13 +2292,15 @@ static BOOL GHLoadImageIO(void) {
         "var mx=maxScrollX(el);"
         "if(x<0)x=0;else if(x>mx)x=mx;"
         "var child=contentChild(el);"
+        "var tx=(-Math.round(x))+'px';"
         "if(useShift(el)&&child){"
         "if(!el._ghContentW){"
         "var cw=Math.max(el.scrollWidth||0,child.offsetWidth||0);"
         "if(cw>el.clientWidth){el._ghContentW=cw;el._ghViewportW=el.clientWidth;child.style.width=cw+'px';}"
         "}"
         "el.style.overflowX='hidden';el.style.overflowY='hidden';"
-        "child.style.marginLeft=(-Math.round(x))+'px';"
+        "if('webkitTransform' in child.style){child.style.webkitTransform='translate('+tx+',0px)';}"
+        "else{child.style.marginLeft=tx;}"
         "el._ghX=x;return;"
         "}"
         "el.scrollLeft=x;"
@@ -2300,7 +2309,8 @@ static BOOL GHLoadImageIO(void) {
         "var cw2=Math.max(el.scrollWidth||0,child.offsetWidth||0);"
         "if(cw2>el.clientWidth){el._ghContentW=cw2;el._ghViewportW=el.clientWidth;child.style.width=cw2+'px';}"
         "el.style.overflowX='hidden';el.style.overflowY='hidden';"
-        "child.style.marginLeft=(-Math.round(x))+'px';"
+        "if('webkitTransform' in child.style){child.style.webkitTransform='translate('+tx+',0px)';}"
+        "else{child.style.marginLeft=tx;}"
         "el._ghX=x;"
         "}"
         "}"
@@ -2320,28 +2330,32 @@ static BOOL GHLoadImageIO(void) {
         "for(var k=0;k<ps.length;k++)out.push(ps[k]);"
         "return out;"
         "}"
+        "var lastTouchEl=null,lastTouchTime=0;"
         "function prepareScrollers(){"
         "var nodes=collectScrollers();"
         "for(var n=0;n<nodes.length;n++){"
         "var el=nodes[n];"
-        "if(!el.ontouchstart)el.ontouchstart=function(){};"
+        "el.ontouchstart=function(){lastTouchEl=this;lastTouchTime=new Date().getTime();};"
         "if(hasClass(el,'table-scroll')){"
-        "var tbl=contentChild(el);"
-        "if(tbl&&tbl.nodeName==='TABLE'){"
+        "var inner=contentChild(el);"
+        "var tbl=el.getElementsByTagName('table')[0];"
         "if(el._ghViewportW&&el._ghViewportW!==el.clientWidth){"
-        "tbl.style.width='';tbl.style.marginLeft='';el._ghX=0;el._ghContentW=0;el._ghViewportW=0;"
+        "if(tbl)tbl.style.width='';"
+        "if(inner){inner.style.width='';if('webkitTransform' in inner.style)inner.style.webkitTransform='';inner.style.marginLeft='';}"
+        "el._ghX=0;el._ghContentW=0;el._ghViewportW=0;"
         "}"
+        "if(tbl){"
         "var cols=0,rows=tbl.rows;"
         "if(rows){for(var ri=0;ri<rows.length&&ri<5;ri++){var c=rows[ri].cells?rows[ri].cells.length:0;if(c>cols)cols=c;}}"
-        "if(cols>=3&&tbl.offsetWidth<=el.clientWidth&&el.clientWidth<cols*130){"
-        "tbl.style.width=(cols*135)+'px';"
+        "var minW=cols>=3?cols*140:0;"
+        "if(minW>el.clientWidth&&tbl.offsetWidth<minW){tbl.style.width=minW+'px';}"
         "}"
-        "var cw=Math.max(el.scrollWidth||0,tbl.offsetWidth||0);"
+        "var cw=Math.max(el.scrollWidth||0,tbl?(tbl.offsetWidth||0):0,inner?(inner.offsetWidth||0):0);"
         "if(cw>el.clientWidth+1){"
         "el._ghContentW=cw;el._ghViewportW=el.clientWidth;"
         "el.style.overflowX='hidden';el.style.overflowY='hidden';"
-        "tbl.style.width=cw+'px';"
-        "}"
+        "if(tbl)tbl.style.width=cw+'px';"
+        "if(inner)inner.style.width=cw+'px';"
         "}"
         "}"
         "}"
@@ -2387,7 +2401,11 @@ static BOOL GHLoadImageIO(void) {
         "}"
         "window.__ghHScrollStart=function(dx,dy,vx,vy){"
         "prepareScrollers();"
-        "var el=findScrollerAtDocPoint(dx,dy);"
+        "var el=null;"
+        "if(lastTouchEl&&(new Date().getTime()-lastTouchTime)<1500&&maxScrollX(lastTouchEl)>1){"
+        "el=lastTouchEl;"
+        "}"
+        "if(!el)el=findScrollerAtDocPoint(dx,dy);"
         "if(!el&&vx!==undefined&&vy!==undefined){"
         "var ox=window.pageXOffset||(document.body?document.body.scrollLeft:0)||0;"
         "var oy=window.pageYOffset||(document.body?document.body.scrollTop:0)||0;"
@@ -2421,6 +2439,7 @@ static BOOL GHLoadImageIO(void) {
         "if(e.touches.length!==1){target=null;return;}"
         "var t=e.touches[0];"
         "target=scroller(e.target);"
+        "if(target){lastTouchEl=target;lastTouchTime=new Date().getTime();}"
         "if(!target)return;"
         "sx=lx=t.pageX;sy=t.pageY;sl=getX(target);mode=0;lt=new Date().getTime();vel=0;"
         "},false);"

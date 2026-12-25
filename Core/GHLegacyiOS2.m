@@ -356,6 +356,7 @@ typedef struct {
 @interface NSObject (GHiOS2WebScroller)
 - (BOOL)scrollingEnabled;
 - (void)setScrollingEnabled:(BOOL)enabled;
+- (CGPoint)offset;
 @end
 
 typedef struct {
@@ -419,7 +420,9 @@ static void GHInspectWebViewHierarchy(UIView *root, UIWebView *webView, UIView *
         NSString *clsName = NSStringFromClass([root class]);
         if (!*outDocView &&
             ([clsName rangeOfString:@"WebDocumentView"].location != NSNotFound ||
-             [clsName rangeOfString:@"WebBrowserView"].location != NSNotFound)) {
+             [clsName rangeOfString:@"WebBrowserView"].location != NSNotFound ||
+             [clsName rangeOfString:@"WebHTMLView"].location != NSNotFound ||
+             [clsName rangeOfString:@"WebTiledView"].location != NSNotFound)) {
             *outDocView = root;
         }
     }
@@ -607,7 +610,14 @@ static void GHSendEvent(UIWindow *window, SEL selector, UIEvent *event) {
                         ? [window convertPoint:gGHWebHScroll.startPt toView:docTarget]
                         : viewPt;
                     if (fabs(docPt.y - viewPt.y) < 0.5f && gGHWebHScroll.webScroller) {
-                        CGPoint origin = gGHWebHScroll.webScroller.bounds.origin;
+                        CGPoint origin = CGPointZero;
+                        if ([gGHWebHScroll.webScroller respondsToSelector:@selector(offset)]) {
+                            origin = [gGHWebHScroll.webScroller offset];
+                        } else if ([gGHWebHScroll.webScroller isKindOfClass:[UIScrollView class]]) {
+                            origin = ((UIScrollView *)gGHWebHScroll.webScroller).contentOffset;
+                        } else {
+                            origin = gGHWebHScroll.webScroller.bounds.origin;
+                        }
                         if (origin.y != 0 || origin.x != 0) {
                             docPt.x += origin.x;
                             docPt.y += origin.y;
