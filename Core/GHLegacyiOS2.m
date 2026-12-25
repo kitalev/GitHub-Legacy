@@ -353,9 +353,16 @@ typedef struct {
     BOOL disabledScrolls;
 } GHNestedScrollState;
 
+@interface NSObject (GHiOS2WebScroller)
+- (BOOL)scrollingEnabled;
+- (void)setScrollingEnabled:(BOOL)enabled;
+@end
+
 typedef struct {
     UIWebView *webView;
     UIView *touchView;
+    UIView *webScroller;
+    UIView *webDocView;
     UIScrollView *outer;
     UITouch *touch;
     CGPoint startPt;
@@ -365,6 +372,8 @@ typedef struct {
     int state; // 0=none, 1=undecided, 2=horizontal, 3=vertical/passthrough
     BOOL outerWasEnabled;
     BOOL disabledOuter;
+    BOOL scrollerWasEnabled;
+    BOOL disabledScroller;
 } GHWebHScrollState;
 
 static GHWebHScrollState gGHWebHScroll;
@@ -373,10 +382,51 @@ static void GHResetWebHScroll(void) {
     if (gGHWebHScroll.disabledOuter && gGHWebHScroll.outer) {
         gGHWebHScroll.outer.scrollEnabled = gGHWebHScroll.outerWasEnabled;
     }
+    if (gGHWebHScroll.disabledScroller && gGHWebHScroll.webScroller) {
+        if ([gGHWebHScroll.webScroller respondsToSelector:@selector(setScrollingEnabled:)]) {
+            [gGHWebHScroll.webScroller setScrollingEnabled:gGHWebHScroll.scrollerWasEnabled];
+        } else if ([gGHWebHScroll.webScroller isKindOfClass:[UIScrollView class]]) {
+            ((UIScrollView *)gGHWebHScroll.webScroller).scrollEnabled = gGHWebHScroll.scrollerWasEnabled;
+        }
+    }
     [gGHWebHScroll.webView release];
     [gGHWebHScroll.touchView release];
+    [gGHWebHScroll.webScroller release];
+    [gGHWebHScroll.webDocView release];
     [gGHWebHScroll.outer release];
     memset(&gGHWebHScroll, 0, sizeof(gGHWebHScroll));
+}
+
+static UIWebView *GHFindWebViewAtPoint(UIView *root, CGPoint windowPoint, UIWindow *window) {
+    if (!root || root.hidden || root.alpha <= 0.01f || !root.userInteractionEnabled) return nil;
+    CGPoint localPoint = [window convertPoint:windowPoint toView:root];
+    if (!CGRectContainsPoint(root.bounds, localPoint)) return nil;
+    NSArray *subviews = root.subviews;
+    for (NSInteger i = (NSInteger)subviews.count - 1; i >= 0; i--) {
+        UIWebView *found = GHFindWebViewAtPoint([subviews objectAtIndex:(NSUInteger)i], windowPoint, window);
+        if (found) return found;
+    }
+    if ([root isKindOfClass:[UIWebView class]]) return (UIWebView *)root;
+    return nil;
+}
+
+static void GHInspectWebViewHierarchy(UIView *root, UIWebView *webView, UIView **outScroller, UIView **outDocView) {
+    if (!root) return;
+    if (root != webView) {
+        if (!*outScroller && ([root isKindOfClass:[UIScrollView class]] || [root respondsToSelector:@selector(setScrollingEnabled:)])) {
+            *outScroller = root;
+        }
+        NSString *clsName = NSStringFromClass([root class]);
+        if (!*outDocView &&
+            ([clsName rangeOfString:@"WebDocumentView"].location != NSNotFound ||
+             [clsName rangeOfString:@"WebBrowserView"].location != NSNotFound)) {
+            *outDocView = root;
+        }
+    }
+    NSArray *subviews = root.subviews;
+    for (NSUInteger i = 0; i < subviews.count; i++) {
+        GHInspectWebViewHierarchy([subviews objectAtIndex:i], webView, outScroller, outDocView);
+    }
 }
 
 static GHNestedScrollState gGHNestedScroll;
@@ -507,9 +557,25 @@ static void GHSendEvent(UIWindow *window, SEL selector, UIEvent *event) {
                     break;
                 }
             }
+            if (!webView) {
+                webView = GHFindWebViewAtPoint(window, pt, window);
+                if (webView) {
+                    for (UIView *view = webView.superview; view != nil; view = view.superview) {
+                        if ([view isKindOfClass:[UIScrollView class]]) {
+                            webOuter = (UIScrollView *)view;
+                            break;
+                        }
+                    }
+                }
+            }
             if (webView) {
+                UIView *webScroller = nil;
+                UIView *webDocView = nil;
+                GHInspectWebViewHierarchy(webView, webView, &webScroller, &webDocView);
                 gGHWebHScroll.webView = [webView retain];
                 gGHWebHScroll.touchView = [touch.view retain];
+                gGHWebHScroll.webScroller = [webScroller retain];
+                gGHWebHScroll.webDocView = [webDocView retain];
                 gGHWebHScroll.outer = [webOuter retain];
                 gGHWebHScroll.touch = touch;
                 gGHWebHScroll.startPt = pt;
@@ -536,16 +602,15 @@ static void GHSendEvent(UIWindow *window, SEL selector, UIEvent *event) {
                 }
                 if (fabs(dx) > fabs(dy)) {
                     CGPoint viewPt = [window convertPoint:gGHWebHScroll.startPt toView:gGHWebHScroll.webView];
-                    CGPoint docPt = gGHWebHScroll.touchView
-                        ? [window convertPoint:gGHWebHScroll.startPt toView:gGHWebHScroll.touchView]
+                    UIView *docTarget = gGHWebHScroll.webDocView ?: gGHWebHScroll.touchView;
+                    CGPoint docPt = docTarget
+                        ? [window convertPoint:gGHWebHScroll.startPt toView:docTarget]
                         : viewPt;
-                    if (fabs(docPt.y - viewPt.y) < 0.5f) {
-                        for (UIView *sub in gGHWebHScroll.webView.subviews) {
-                            if (sub.bounds.origin.y != 0 || sub.bounds.origin.x != 0) {
-                                docPt.x += sub.bounds.origin.x;
-                                docPt.y += sub.bounds.origin.y;
-                                break;
-                            }
+                    if (fabs(docPt.y - viewPt.y) < 0.5f && gGHWebHScroll.webScroller) {
+                        CGPoint origin = gGHWebHScroll.webScroller.bounds.origin;
+                        if (origin.y != 0 || origin.x != 0) {
+                            docPt.x += origin.x;
+                            docPt.y += origin.y;
                         }
                     }
                     NSString *js = [NSString stringWithFormat:@"window.__ghHScrollStart?window.__ghHScrollStart(%.1f,%.1f,%.1f,%.1f):'0'",
@@ -557,6 +622,19 @@ static void GHSendEvent(UIWindow *window, SEL selector, UIEvent *event) {
                             gGHWebHScroll.outerWasEnabled = gGHWebHScroll.outer.scrollEnabled;
                             gGHWebHScroll.outer.scrollEnabled = NO;
                             gGHWebHScroll.disabledOuter = YES;
+                        }
+                        if (gGHWebHScroll.webScroller) {
+                            if ([gGHWebHScroll.webScroller respondsToSelector:@selector(setScrollingEnabled:)]) {
+                                gGHWebHScroll.scrollerWasEnabled = [gGHWebHScroll.webScroller respondsToSelector:@selector(scrollingEnabled)]
+                                    ? [gGHWebHScroll.webScroller scrollingEnabled] : YES;
+                                [gGHWebHScroll.webScroller setScrollingEnabled:NO];
+                                gGHWebHScroll.disabledScroller = YES;
+                            } else if ([gGHWebHScroll.webScroller isKindOfClass:[UIScrollView class]]) {
+                                UIScrollView *sv = (UIScrollView *)gGHWebHScroll.webScroller;
+                                gGHWebHScroll.scrollerWasEnabled = sv.scrollEnabled;
+                                sv.scrollEnabled = NO;
+                                gGHWebHScroll.disabledScroller = YES;
+                            }
                         }
                         gGHWebHScroll.startPt = pt;
                         gGHWebHScroll.lastPt = pt;

@@ -603,7 +603,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     self.readmeViewportWidth = 0;
 
     NSString *html = [GHMarkdownRenderer htmlDocumentWrappingBody:self.readmeInlineBodyHTML pixelWidth:width];
-    [self.readmeWebView loadHTMLString:html baseURL:[GHMarkdownRenderer effectiveBaseURLForHTML:html fallbackBaseURL:[self readmeBaseURL]]];
+    [self.readmeWebView loadHTMLString:html baseURL:[self readmeBaseURL]];
 
     [self.tableView beginUpdates];
     [self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:0 inSection:kSectionReadme]]
@@ -720,7 +720,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 
     ReadmeViewController *readmeVC = [[ReadmeViewController alloc] init];
     readmeVC.html = self.readmeFullHTML;
-    readmeVC.baseURL = [GHMarkdownRenderer effectiveBaseURLForHTML:self.readmeFullHTML fallbackBaseURL:[self readmeBaseURL]];
+    readmeVC.baseURL = [self readmeBaseURL];
 
     readmeVC.ownerLogin = [self ownerLogin];
     readmeVC.repoName = [self repoName];

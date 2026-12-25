@@ -34,8 +34,6 @@
 
 + (void)registerInlineImageProtocolIfNeeded;
 
-+ (NSURL *)effectiveBaseURLForHTML:(NSString *)html fallbackBaseURL:(NSURL *)fallbackBaseURL;
-
 + (NSString *)inlineUserAttachmentImagesInHTML:(NSString *)html
                                      ownerLogin:(NSString *)ownerLogin
                                        repoName:(NSString *)repoName;

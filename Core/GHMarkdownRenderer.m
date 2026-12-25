@@ -5,9 +5,9 @@
 #import "GHEmojiShortcodes.h"
 #import "GHLegacySVGURLProtocol.h"
 #import "GHAuthManager.h"
-#import "GHDiskCache.h"
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
+#import <zlib.h>
 
 static const NSUInteger kStackTableColumnThreshold = 3;
 
@@ -33,48 +33,403 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     return [regex stringByReplacingMatchesInString:string options:0 range:NSMakeRange(0, string.length) withTemplate:replacement];
 }
 
-static NSString *GHInlineImageCacheDirectory(void) {
-    static NSString *dir = nil;
+typedef int (*GHZlibInflateInit2Fn)(z_streamp, int, const char *, int);
+typedef int (*GHZlibInflateFn)(z_streamp, int);
+typedef int (*GHZlibInflateEndFn)(z_streamp);
+
+static GHZlibInflateInit2Fn gGHZlibInflateInit2 = NULL;
+static GHZlibInflateFn gGHZlibInflate = NULL;
+static GHZlibInflateEndFn gGHZlibInflateEnd = NULL;
+
+static BOOL GHLoadZlib(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        dir = GHDiskCacheDirectory(@"InlineImages");
-        if (dir.length > 0) GHDiskCachePruneInBackground(dir, 4 * 1024 * 1024);
+        void *handle = dlopen("/usr/lib/libz.1.dylib", RTLD_LAZY);
+        if (handle) {
+            gGHZlibInflateInit2 = (GHZlibInflateInit2Fn)dlsym(handle, "inflateInit2_");
+            gGHZlibInflate = (GHZlibInflateFn)dlsym(handle, "inflate");
+            gGHZlibInflateEnd = (GHZlibInflateEndFn)dlsym(handle, "inflateEnd");
+        }
     });
-    return dir;
+    return gGHZlibInflateInit2 && gGHZlibInflate && gGHZlibInflateEnd;
 }
 
-static NSString *GHWriteInlineImageFile(NSData *data, NSString *ext) {
-    if (data.length == 0 || ext.length == 0) return nil;
-    NSString *dir = GHInlineImageCacheDirectory();
-    if (dir.length == 0) return nil;
-    static NSUInteger counter = 0;
-    NSUInteger idx = 0;
-    @synchronized([GHMarkdownRenderer class]) {
-        idx = ++counter;
+static NSData *GHGunzipDataIfNeeded(NSData *data) {
+    if (data.length < 2) return data;
+    const unsigned char *bytes = (const unsigned char *)data.bytes;
+    BOOL isGzip = (bytes[0] == 0x1f && bytes[1] == 0x8b);
+    BOOL isZlib = (bytes[0] == 0x78 && (bytes[1] == 0x01 || bytes[1] == 0x9c || bytes[1] == 0xda));
+    if (!isGzip && !isZlib) return data;
+    if (!GHLoadZlib()) return data;
+
+    z_stream strm;
+    memset(&strm, 0, sizeof(strm));
+    strm.next_in = (Bytef *)data.bytes;
+    strm.avail_in = (uInt)data.length;
+
+    if (gGHZlibInflateInit2(&strm, 15 + 32, ZLIB_VERSION, (int)sizeof(z_stream)) != Z_OK) {
+        return data;
     }
-    NSString *fileName = [NSString stringWithFormat:@"gh_inline_img_%lu.%@", (unsigned long)idx, ext];
-    NSString *path = [dir stringByAppendingPathComponent:fileName];
-    if ([data writeToFile:path atomically:YES]) {
-        return fileName;
+
+    NSMutableData *decompressed = [NSMutableData dataWithLength:MAX((NSUInteger)4096, data.length * 3)];
+    int status = Z_OK;
+    while (status == Z_OK) {
+        if (strm.total_out >= decompressed.length) {
+            [decompressed increaseLengthBy:MAX((NSUInteger)16384, data.length)];
+        }
+        strm.next_out = (Bytef *)((unsigned char *)decompressed.mutableBytes + strm.total_out);
+        strm.avail_out = (uInt)(decompressed.length - strm.total_out);
+        status = gGHZlibInflate(&strm, Z_NO_FLUSH);
     }
-    return nil;
+    gGHZlibInflateEnd(&strm);
+    if (status != Z_STREAM_END) return data;
+    [decompressed setLength:strm.total_out];
+    return decompressed;
+}
+
+static uint32_t GHReadBE32(const uint8_t *p) {
+    return ((uint32_t)p[0] << 24) |
+           ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8) |
+           ((uint32_t)p[3]);
+}
+
+static uint8_t GHPaethPredictor(int a, int b, int c) {
+    int p = a + b - c;
+    int pa = p > a ? p - a : a - p;
+    int pb = p > b ? p - b : b - p;
+    int pc = p > c ? p - c : c - p;
+    if (pa <= pb && pa <= pc) return (uint8_t)a;
+    if (pb <= pc) return (uint8_t)b;
+    return (uint8_t)c;
+}
+
+typedef struct {
+    size_t offset;
+    size_t length;
+} GHPNGIDATRange;
+
+static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat maxWidth, CGFloat quality) {
+    if (pngData.length < 33 || maxWidth < 1.0f) return nil;
+    const uint8_t *bytes = (const uint8_t *)pngData.bytes;
+    static const uint8_t kSig[8] = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+    if (memcmp(bytes, kSig, 8) != 0) return nil;
+    if (!GHLoadZlib()) return nil;
+
+    uint32_t width = 0, height = 0;
+    uint8_t bitDepth = 0, colorType = 0, compression = 0, filter = 0, interlace = 0;
+    BOOL hasIHDR = NO;
+
+    const uint8_t *plte = NULL;
+    size_t plteLen = 0;
+    const uint8_t *trns = NULL;
+    size_t trnsLen = 0;
+
+    GHPNGIDATRange *idatRanges = NULL;
+    size_t idatCount = 0;
+    size_t idatCap = 0;
+
+    size_t pos = 8;
+    size_t totalLen = pngData.length;
+    while (pos + 12 <= totalLen) {
+        uint32_t chunkLen = GHReadBE32(bytes + pos);
+        const uint8_t *chunkType = bytes + pos + 4;
+        size_t dataOffset = pos + 8;
+        if (chunkLen > totalLen - dataOffset || totalLen - (dataOffset + chunkLen) < 4) break;
+
+        if (memcmp(chunkType, "IHDR", 4) == 0 && chunkLen >= 13) {
+            width = GHReadBE32(bytes + dataOffset);
+            height = GHReadBE32(bytes + dataOffset + 4);
+            bitDepth = bytes[dataOffset + 8];
+            colorType = bytes[dataOffset + 9];
+            compression = bytes[dataOffset + 10];
+            filter = bytes[dataOffset + 11];
+            interlace = bytes[dataOffset + 12];
+            hasIHDR = YES;
+        } else if (memcmp(chunkType, "PLTE", 4) == 0) {
+            plte = bytes + dataOffset;
+            plteLen = chunkLen;
+        } else if (memcmp(chunkType, "tRNS", 4) == 0) {
+            trns = bytes + dataOffset;
+            trnsLen = chunkLen;
+        } else if (memcmp(chunkType, "IDAT", 4) == 0) {
+            if (idatCount == idatCap) {
+                size_t nextCap = idatCap == 0 ? 16 : idatCap * 2;
+                GHPNGIDATRange *grown = (GHPNGIDATRange *)realloc(idatRanges, nextCap * sizeof(GHPNGIDATRange));
+                if (!grown) {
+                    free(idatRanges);
+                    return nil;
+                }
+                idatRanges = grown;
+                idatCap = nextCap;
+            }
+            idatRanges[idatCount].offset = dataOffset;
+            idatRanges[idatCount].length = chunkLen;
+            idatCount++;
+        } else if (memcmp(chunkType, "IEND", 4) == 0) {
+            break;
+        }
+        pos = dataOffset + chunkLen + 4;
+    }
+
+    if (!hasIHDR || idatCount == 0 ||
+        bitDepth != 8 || compression != 0 || filter != 0 || interlace != 0 ||
+        width == 0 || height == 0 || width > 16384 || height > 16384) {
+        free(idatRanges);
+        return nil;
+    }
+
+    size_t bpp = 0;
+    switch (colorType) {
+        case 0: bpp = 1; break; // Grayscale
+        case 2: bpp = 3; break; // RGB
+        case 3: bpp = 1; break; // Palette
+        case 4: bpp = 2; break; // Grayscale + Alpha
+        case 6: bpp = 4; break; // RGBA
+        default:
+            free(idatRanges);
+            return nil;
+    }
+    if (colorType == 3 && (plte == NULL || plteLen < 3)) {
+        free(idatRanges);
+        return nil;
+    }
+
+    uint32_t maxW = (uint32_t)floorf(maxWidth);
+    if (maxW < 1) maxW = 1;
+    uint32_t dstW = width > maxW ? maxW : width;
+    uint32_t dstH = (uint32_t)floor((double)height * ((double)dstW / (double)width));
+    if (dstH < 1) dstH = 1;
+    if (dstH > 2048) {
+        dstH = 2048;
+        dstW = (uint32_t)floor((double)width * ((double)dstH / (double)height));
+        if (dstW < 1) dstW = 1;
+    }
+
+    size_t stride = (size_t)width * bpp;
+    size_t rawRowBytes = stride + 1;
+
+    uint8_t *prevRow = (uint8_t *)calloc(1, stride);
+    uint8_t *currRow = (uint8_t *)malloc(stride);
+    uint8_t *rawRow = (uint8_t *)malloc(rawRowBytes);
+    uint32_t *acc = (uint32_t *)calloc((size_t)dstW * 5, sizeof(uint32_t));
+    uint8_t *dstRGBA = (uint8_t *)calloc((size_t)dstW * (size_t)dstH * 4, 1);
+
+    if (!prevRow || !currRow || !rawRow || !acc || !dstRGBA) {
+        free(idatRanges);
+        free(prevRow);
+        free(currRow);
+        free(rawRow);
+        free(acc);
+        free(dstRGBA);
+        return nil;
+    }
+
+    BOOL isDark = [GHThemeManager sharedManager].darkModeEnabled;
+    uint32_t bgR = isDark ? 18 : 255;
+    uint32_t bgG = isDark ? 18 : 255;
+    uint32_t bgB = isDark ? 18 : 255;
+
+    z_stream strm;
+    memset(&strm, 0, sizeof(strm));
+    if (gGHZlibInflateInit2(&strm, 15, ZLIB_VERSION, (int)sizeof(z_stream)) != Z_OK) {
+        free(idatRanges);
+        free(prevRow);
+        free(currRow);
+        free(rawRow);
+        free(acc);
+        free(dstRGBA);
+        return nil;
+    }
+
+    size_t idatIdx = 0;
+    size_t rawFilled = 0;
+    uint32_t srcY = 0;
+    BOOL ok = YES;
+
+    while (srcY < height && ok) {
+        if (strm.avail_in == 0) {
+            if (idatIdx >= idatCount) {
+                ok = NO;
+                break;
+            }
+            strm.next_in = (Bytef *)(bytes + idatRanges[idatIdx].offset);
+            strm.avail_in = (uInt)idatRanges[idatIdx].length;
+            idatIdx++;
+        }
+
+        strm.next_out = (Bytef *)(rawRow + rawFilled);
+        strm.avail_out = (uInt)(rawRowBytes - rawFilled);
+
+        int zret = gGHZlibInflate(&strm, Z_NO_FLUSH);
+        rawFilled = rawRowBytes - strm.avail_out;
+
+        if (zret != Z_OK && zret != Z_STREAM_END) {
+            ok = NO;
+            break;
+        }
+
+        if (rawFilled == rawRowBytes) {
+            uint8_t filterType = rawRow[0];
+            const uint8_t *src = rawRow + 1;
+            switch (filterType) {
+                case 0: // None
+                    memcpy(currRow, src, stride);
+                    break;
+                case 1: // Sub
+                    for (size_t i = 0; i < stride; i++) {
+                        uint8_t a = i >= bpp ? currRow[i - bpp] : 0;
+                        currRow[i] = (uint8_t)(src[i] + a);
+                    }
+                    break;
+                case 2: // Up
+                    for (size_t i = 0; i < stride; i++) {
+                        currRow[i] = (uint8_t)(src[i] + prevRow[i]);
+                    }
+                    break;
+                case 3: // Average
+                    for (size_t i = 0; i < stride; i++) {
+                        uint8_t a = i >= bpp ? currRow[i - bpp] : 0;
+                        uint8_t b = prevRow[i];
+                        currRow[i] = (uint8_t)(src[i] + ((a + b) >> 1));
+                    }
+                    break;
+                case 4: // Paeth
+                    for (size_t i = 0; i < stride; i++) {
+                        uint8_t a = i >= bpp ? currRow[i - bpp] : 0;
+                        uint8_t b = prevRow[i];
+                        uint8_t c = i >= bpp ? prevRow[i - bpp] : 0;
+                        currRow[i] = (uint8_t)(src[i] + GHPaethPredictor(a, b, c));
+                    }
+                    break;
+                default:
+                    ok = NO;
+                    break;
+            }
+            if (!ok) break;
+
+            uint32_t dstY = (uint32_t)(((uint64_t)srcY * dstH) / height);
+            if (dstY >= dstH) dstY = dstH - 1;
+
+            for (uint32_t srcX = 0; srcX < width; srcX++) {
+                uint32_t r = 0, g = 0, b = 0, a = 255;
+                const uint8_t *px = currRow + (size_t)srcX * bpp;
+                switch (colorType) {
+                    case 0:
+                        r = g = b = px[0];
+                        break;
+                    case 2:
+                        r = px[0]; g = px[1]; b = px[2];
+                        break;
+                    case 3: {
+                        size_t idx = px[0];
+                        size_t pOff = idx * 3;
+                        if (pOff + 2 < plteLen) {
+                            r = plte[pOff];
+                            g = plte[pOff + 1];
+                            b = plte[pOff + 2];
+                        }
+                        if (trns && idx < trnsLen) a = trns[idx];
+                        break;
+                    }
+                    case 4:
+                        r = g = b = px[0];
+                        a = px[1];
+                        break;
+                    case 6:
+                        r = px[0]; g = px[1]; b = px[2]; a = px[3];
+                        break;
+                }
+                uint32_t dstX = (uint32_t)(((uint64_t)srcX * dstW) / width);
+                if (dstX >= dstW) dstX = dstW - 1;
+                uint32_t *slot = acc + (size_t)dstX * 5;
+                slot[0] += r;
+                slot[1] += g;
+                slot[2] += b;
+                slot[3] += a;
+                slot[4] += 1;
+            }
+
+            BOOL flushRow = (srcY == height - 1) || (((uint64_t)(srcY + 1) * dstH) / height) != dstY;
+            if (flushRow) {
+                uint8_t *outRow = dstRGBA + (size_t)dstY * (size_t)dstW * 4;
+                for (uint32_t dstX = 0; dstX < dstW; dstX++) {
+                    uint32_t *slot = acc + (size_t)dstX * 5;
+                    uint32_t cnt = slot[4] > 0 ? slot[4] : 1;
+                    uint32_t r = slot[0] / cnt;
+                    uint32_t g = slot[1] / cnt;
+                    uint32_t b = slot[2] / cnt;
+                    uint32_t a = slot[3] / cnt;
+                    uint8_t *out = outRow + (size_t)dstX * 4;
+                    if (!asPNG) {
+                        out[0] = (uint8_t)((r * a + bgR * (255 - a) + 127) / 255);
+                        out[1] = (uint8_t)((g * a + bgG * (255 - a) + 127) / 255);
+                        out[2] = (uint8_t)((b * a + bgB * (255 - a) + 127) / 255);
+                        out[3] = 255;
+                    } else {
+                        out[0] = (uint8_t)((r * a + 127) / 255);
+                        out[1] = (uint8_t)((g * a + 127) / 255);
+                        out[2] = (uint8_t)((b * a + 127) / 255);
+                        out[3] = (uint8_t)a;
+                    }
+                }
+                memset(acc, 0, (size_t)dstW * 5 * sizeof(uint32_t));
+            }
+
+            uint8_t *tmp = prevRow;
+            prevRow = currRow;
+            currRow = tmp;
+            rawFilled = 0;
+            srcY++;
+        } else if (zret == Z_STREAM_END) {
+            ok = NO;
+            break;
+        }
+    }
+
+    gGHZlibInflateEnd(&strm);
+    free(idatRanges);
+    free(prevRow);
+    free(currRow);
+    free(rawRow);
+    free(acc);
+
+    if (!ok || srcY != height) {
+        free(dstRGBA);
+        return nil;
+    }
+
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGBitmapInfo bitmapInfo = asPNG
+        ? (kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big)
+        : (kCGImageAlphaNoneSkipLast | kCGBitmapByteOrder32Big);
+    CGContextRef ctx = CGBitmapContextCreate(dstRGBA, dstW, dstH, 8, (size_t)dstW * 4, cs, bitmapInfo);
+    CGColorSpaceRelease(cs);
+    if (!ctx) {
+        free(dstRGBA);
+        return nil;
+    }
+    CGImageRef cgImg = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    free(dstRGBA);
+    if (!cgImg) return nil;
+
+    __block NSData *encoded = nil;
+    GHLegacyPerformUIKitDrawing(^{
+        @autoreleasepool {
+            UIImage *img = [UIImage imageWithCGImage:cgImg];
+            if (img) {
+                encoded = asPNG ? UIImagePNGRepresentation(img) : UIImageJPEGRepresentation(img, quality);
+            }
+        }
+    });
+    CGImageRelease(cgImg);
+    return encoded;
 }
 
 @implementation GHMarkdownRenderer
 
 + (void)registerInlineImageProtocolIfNeeded {
-}
-
-+ (NSURL *)effectiveBaseURLForHTML:(NSString *)html fallbackBaseURL:(NSURL *)fallbackBaseURL {
-    if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0 &&
-        html.length > 0 &&
-        [html rangeOfString:@"gh_inline_img_"].location != NSNotFound) {
-        NSString *dir = GHInlineImageCacheDirectory();
-        if (dir.length > 0) {
-            return [NSURL fileURLWithPath:dir isDirectory:YES];
-        }
-    }
-    return fallbackBaseURL;
 }
 
 + (NSString *)replaceMatchesInString:(NSString *)string
@@ -936,6 +1291,7 @@ static NSString *GHWriteInlineImageFile(NSData *data, NSString *ext) {
                                                        timeoutInterval:12.0];
     [request setValue:@"application/vnd.github.html+json" forHTTPHeaderField:@"Accept"];
     [request setValue:@"GitHubLegacy-iOS6" forHTTPHeaderField:@"User-Agent"];
+    [request setValue:@"no-cache" forHTTPHeaderField:@"Cache-Control"];
     NSString *token = [GHAuthManager sharedManager].accessToken;
     if (token.length > 0) {
         [request setValue:[NSString stringWithFormat:@"Bearer %@", token] forHTTPHeaderField:@"Authorization"];
@@ -945,6 +1301,7 @@ static NSString *GHWriteInlineImageFile(NSData *data, NSString *ext) {
     NSError *error = nil;
     NSData *data = [NSURLConnection sendSynchronousRequest:request returningResponse:&response error:&error];
     if (error || data.length == 0) return @{};
+    data = GHGunzipDataIfNeeded(data);
     NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
     if (html.length == 0) {
         html = [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding];
@@ -1011,19 +1368,10 @@ static NSString *GHWriteInlineImageFile(NSData *data, NSString *ext) {
 
     NSMutableArray *diagnostics = [NSMutableArray array];
 
-    BOOL needsSignedMap = NO;
-    for (NSString *u in urls) {
-        if ([u rangeOfString:@"github.com/user-attachments/assets/" options:NSCaseInsensitiveSearch].location != NSNotFound) {
-            needsSignedMap = YES;
-            break;
-        }
-    }
-    NSDictionary *signedByUUID = needsSignedMap ? [self signedUserAttachmentURLsForOwner:ownerLogin repo:repoName] : @{};
-    NSRegularExpression *uuidRegex = needsSignedMap
-        ? [NSRegularExpression regularExpressionWithPattern:@"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
-                                                    options:0
-                                                      error:nil]
-        : nil;
+    NSDictionary *signedByUUID = nil;
+    NSRegularExpression *uuidRegex = [NSRegularExpression regularExpressionWithPattern:@"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+                                                                               options:0
+                                                                                 error:nil];
 
     NSMutableString *result = [html mutableCopy];
     BOOL wsrvFailed = NO;
@@ -1045,26 +1393,19 @@ static NSString *GHWriteInlineImageFile(NSData *data, NSString *ext) {
         }
 
         BOOL preIOS3 = (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0);
-        NSString *signedURL = nil;
-        if (uuidRegex && signedByUUID.count > 0) {
-            NSTextCheckingResult *uuidMatch = [uuidRegex firstMatchInString:urlString options:0 range:NSMakeRange(0, urlString.length)];
-            if (uuidMatch) {
-                signedURL = signedByUUID[[[urlString substringWithRange:uuidMatch.range] lowercaseString]];
-            }
-        }
+        BOOL isUserAttachment = ([urlString rangeOfString:@"github.com/user-attachments/assets/" options:NSCaseInsensitiveSearch].location != NSNotFound);
         NSMutableArray *candidates = [[self candidateSourceURLStringsForURLString:urlString] mutableCopy];
-        if (signedURL.length > 0) {
-            [candidates insertObject:signedURL atIndex:0];
-        }
+        NSString *signedFallbackURL = nil;
         if (inlinedCount < kMaxInlinedImages && inlinedBytes < kMaxTotalInlinedBytes) {
-            for (NSString *candidate in candidates) {
+            for (NSUInteger ci = 0; ci < candidates.count; ci++) {
+                NSString *candidate = candidates[ci];
                 NSString *candidateHost = [NSURL URLWithString:candidate].host.lowercaseString ?: @"";
                 BOOL isWsrv = [candidateHost isEqualToString:@"wsrv.nl"] || [candidateHost isEqualToString:@"images.weserv.nl"];
                 if (isWsrv && wsrvFailed) continue;
 
                 NSString *failureReason = nil;
                 NSData *imageData = [self imageDataByFetchingURLString:candidate
-                                                               timeout:(isWsrv ? 5.0 : 12.0)
+                                                               timeout:(isWsrv ? 4.0 : 15.0)
                                                          failureReason:&failureReason];
 
                 if (imageData.length == 0) {
@@ -1072,18 +1413,35 @@ static NSString *GHWriteInlineImageFile(NSData *data, NSString *ext) {
                     [attemptFailures addObject:[NSString stringWithFormat:@"%@ — %@",
                                                 candidateHost.length > 0 ? candidateHost : candidate,
                                                 failureReason ?: @"нет данных"]];
+                    // Lazily try GitHub API signed URL only after all direct/proxy candidates fail (e.g. private repo).
+                    if (ci + 1 == candidates.count && isUserAttachment && signedByUUID == nil) {
+                        signedByUUID = [self signedUserAttachmentURLsForOwner:ownerLogin repo:repoName] ?: @{};
+                        if (uuidRegex && signedByUUID.count > 0) {
+                            NSTextCheckingResult *uuidMatch = [uuidRegex firstMatchInString:urlString options:0 range:NSMakeRange(0, urlString.length)];
+                            if (uuidMatch) {
+                                NSString *su = signedByUUID[[[urlString substringWithRange:uuidMatch.range] lowercaseString]];
+                                if (su.length > 0) {
+                                    signedFallbackURL = su;
+                                    [candidates addObject:su];
+                                }
+                            }
+                        }
+                    }
                     continue;
                 }
 
-                BOOL gif = imageData.length >= 6 && (memcmp(imageData.bytes, "GIF87a", 6) == 0 ||
-                                                     memcmp(imageData.bytes, "GIF89a", 6) == 0);
+                const unsigned char *rawBytes = (const unsigned char *)imageData.bytes;
+                BOOL isJPEG = (imageData.length >= 4 && rawBytes[0] == 0xFF && rawBytes[1] == 0xD8);
+                BOOL gif = imageData.length >= 6 && (memcmp(rawBytes, "GIF87a", 6) == 0 ||
+                                                     memcmp(rawBytes, "GIF89a", 6) == 0);
                 NSData *compressed = nil;
                 NSString *mimeType = nil;
-                NSString *ext = @"jpg";
-                if (gif && (!preIOS3 || imageData.length <= 48 * 1024)) {
+                if (isWsrv && isJPEG && imageData.length <= (preIOS3 ? 48 * 1024 : 160 * 1024)) {
+                    compressed = imageData;
+                    mimeType = @"image/jpeg";
+                } else if (gif && (!preIOS3 || imageData.length <= 48 * 1024)) {
                     compressed = imageData;
                     mimeType = @"image/gif";
-                    ext = @"gif";
                 } else if (preIOS3) {
                     compressed = [self downscaledImageDataFromImageData:imageData
                                                                  asPNG:NO
@@ -1092,19 +1450,17 @@ static NSString *GHWriteInlineImageFile(NSData *data, NSString *ext) {
                     if (compressed.length > 48 * 1024) {
                         NSData *smaller = [self downscaledImageDataFromImageData:compressed
                                                                            asPNG:NO
-                                                                        maxWidth:260.0
-                                                                         quality:0.6];
+                                                                        maxWidth:240.0
+                                                                         quality:0.55];
                         if (smaller.length > 0) compressed = smaller;
                     }
                     mimeType = @"image/jpeg";
-                    ext = @"jpg";
                 } else {
                     compressed = [self downscaledImageDataFromImageData:imageData
                                                                  asPNG:NO
                                                               maxWidth:640.0
                                                                quality:0.6];
                     mimeType = @"image/jpeg";
-                    ext = @"jpg";
                 }
                 if (compressed.length == 0) {
                     [attemptFailures addObject:[NSString stringWithFormat:@"%@ — не удалось разобрать как картинку (%lu Б)",
@@ -1118,14 +1474,9 @@ static NSString *GHWriteInlineImageFile(NSData *data, NSString *ext) {
                     break;
                 }
 
-                if (preIOS3) {
-                    replacement = GHWriteInlineImageFile(compressed, ext);
-                }
-                if (replacement.length == 0) {
-                    NSString *base64 = [self base64StringFromData:compressed];
-                    if (base64.length == 0) break;
-                    replacement = [NSString stringWithFormat:@"data:%@;base64,%@", mimeType, base64];
-                }
+                NSString *base64 = [self base64StringFromData:compressed];
+                if (base64.length == 0) break;
+                replacement = [NSString stringWithFormat:@"data:%@;base64,%@", mimeType, base64];
                 inlinedCount += 1;
                 inlinedBytes += compressed.length;
                 break;
@@ -1136,7 +1487,7 @@ static NSString *GHWriteInlineImageFile(NSData *data, NSString *ext) {
             if (attemptFailures.count > 0) {
                 [diagnostics addObjectsFromArray:attemptFailures];
             }
-            replacement = signedURL.length > 0 ? signedURL : [self proxiedImageURLStringForURLString:urlString];
+            replacement = signedFallbackURL.length > 0 ? signedFallbackURL : [self proxiedImageURLStringForURLString:urlString];
         }
 
         if (replacement.length == 0) continue;
@@ -1175,11 +1526,11 @@ static NSString *GHWriteInlineImageFile(NSData *data, NSString *ext) {
 
     if (escaped.length > 0) {
         if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
-            [candidates addObject:[NSString stringWithFormat:@"https://wsrv.nl/?w=320&we&output=png&url=%@", escaped]];
-            [candidates addObject:[NSString stringWithFormat:@"https://images.weserv.nl/?w=320&we&output=png&url=%@", escaped]];
+            [candidates addObject:[NSString stringWithFormat:@"https://wsrv.nl/?w=300&we&output=jpg&q=75&url=%@", escaped]];
+            [candidates addObject:[NSString stringWithFormat:@"https://images.weserv.nl/?w=300&we&output=jpg&q=75&url=%@", escaped]];
         } else {
-            [candidates addObject:[NSString stringWithFormat:@"https://wsrv.nl/?w=640&output=jpg&url=%@", escaped]];
-            [candidates addObject:[NSString stringWithFormat:@"https://images.weserv.nl/?w=640&output=jpg&url=%@", escaped]];
+            [candidates addObject:[NSString stringWithFormat:@"https://wsrv.nl/?w=640&we&output=jpg&url=%@", escaped]];
+            [candidates addObject:[NSString stringWithFormat:@"https://images.weserv.nl/?w=640&we&output=jpg&url=%@", escaped]];
         }
     }
     [candidates addObject:urlString];
@@ -1246,6 +1597,15 @@ static NSString *GHWriteInlineImageFile(NSData *data, NSString *ext) {
 
 + (NSData *)downscaledImageDataFromImageData:(NSData *)imageData asPNG:(BOOL)asPNG maxWidth:(CGFloat)maxWidth quality:(CGFloat)quality {
     if (imageData.length == 0) return nil;
+
+    if (imageData.length >= 8) {
+        static const uint8_t kPNGSig[8] = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+        BOOL preIOS3 = (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0);
+        if (memcmp(imageData.bytes, kPNGSig, 8) == 0 && (preIOS3 || imageData.length > 256 * 1024)) {
+            NSData *streamed = GHStreamingDownscalePNGData(imageData, asPNG, maxWidth, quality);
+            if (streamed.length > 0) return streamed;
+        }
+    }
 
     __block NSData *result = nil;
     GHLegacyPerformUIKitDrawing(^{
@@ -1761,12 +2121,13 @@ static BOOL GHLoadImageIO(void) {
          "for(var i=0;i<imgs.length;i++){"
          "(function(img){"
          "if((' '+(img.className||'')+' ').indexOf(' avatar ')>=0)return;"
+         "var isData=(img.src||'').indexOf('data:')===0;"
          "var timer;"
-         "if(img.complete&&img.naturalWidth>0){img.setAttribute('data-gh-done','1');bridge();}"
-         "else timer=setTimeout(function(){fallback(img);},25000);"
+         "if(img.complete&&(img.naturalWidth>0||img.width>0)){img.setAttribute('data-gh-done','1');bridge();}"
+         "else if(!isData)timer=setTimeout(function(){fallback(img);},25000);"
          "img.addEventListener('load',function(){clearTimeout(timer);"
          "if(img.getAttribute('data-gh-done')){if(window.ghPendingBitmapSources)bridge();return;}"
-         "img.setAttribute('data-gh-done','1');bridge();});"
+         "img.setAttribute('data-gh-done','1');bridge();},false);"
 
          "img.addEventListener('error',function(){"
          "if((img.src||'').indexOf('data:')===0){clearTimeout(timer);fallback(img);return;}"
@@ -1786,13 +2147,14 @@ static BOOL GHLoadImageIO(void) {
          "clearTimeout(timer);fallback(img);"
          "}"
          "},1200);"
-         "});"
+         "},false);"
          "})(imgs[i]);"
          "}"
-         "});";
+         "},false);";
 
     initialThemeJS = [imageScript stringByAppendingString:initialThemeJS];
-    NSString *js = [[[initialThemeJS stringByAppendingString:imageFallbackJS] stringByAppendingString:[self legacyOverflowScrollScript]] stringByAppendingString:[self legacyEmojiScript]];
+    NSString *hscrollJS = [self legacyOverflowScrollScript];
+    NSString *emojiJS = [self legacyEmojiScript];
 
     NSString *legacyCSS = [self legacyChromeCSS];
     if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
@@ -1823,8 +2185,12 @@ static BOOL GHLoadImageIO(void) {
         "<style id=\"gh-dark-style\" media=\"%@\">%@</style>"
         "<style id=\"gh-legacy-style\">%@</style>"
         "<script>%@</script>"
+        "<script>%@</script>"
+        "<script>%@</script>"
+        "<script>%@</script>"
         "</head><body><div id=\"readme-root\">%@</div></body></html>",
-        GHUsesLegacyLook() ? @"gh-legacy" : @"", viewportWidth, css, isDark ? @"all" : @"print", darkCss, legacyCSS, js, bodyHTML ?: @""];
+        GHUsesLegacyLook() ? @"gh-legacy" : @"", viewportWidth, css, isDark ? @"all" : @"print", darkCss, legacyCSS,
+        initialThemeJS, imageFallbackJS, hscrollJS, emojiJS, bodyHTML ?: @""];
 }
 
 // iOS 3-6: state pills, labels and buttons get the lit top half and rim of native controls.
@@ -1895,12 +2261,12 @@ static BOOL GHLoadImageIO(void) {
         "if(node.nodeType!==1||/^(PRE|CODE|SCRIPT|STYLE|TEXTAREA)$/.test(node.nodeName))return;"
         "for(var c=node.firstChild;c;){var next=c.nextSibling;walk(c);c=next;}}"
         "if(document.body)walk(document.body);"
-        "});";
+        "},false);";
 }
 
 + (NSString *)legacyOverflowScrollScript {
     return
-        @"(function(){"
+        @"(function(){try{"
         "var st=document.documentElement.style;"
         "if('webkitOverflowScrolling' in st||'WebkitOverflowScrolling' in st)return;"
         "function contentChild(el){"
@@ -1909,7 +2275,7 @@ static BOOL GHLoadImageIO(void) {
         "}"
         "function maxScrollX(el){"
         "var child=contentChild(el);"
-        "var sw=Math.max(el.scrollWidth||0,child?(child.offsetWidth||0):0);"
+        "var sw=Math.max(el._ghContentW||0,el.scrollWidth||0,child?(child.offsetWidth||0):0);"
         "return Math.max(0,sw-(el.clientWidth||0));"
         "}"
         "function hasClass(el,name){return(' '+(el.className||'')+' ').indexOf(' '+name+' ')>=0;}"
@@ -1920,15 +2286,21 @@ static BOOL GHLoadImageIO(void) {
         "if(x<0)x=0;else if(x>mx)x=mx;"
         "var child=contentChild(el);"
         "if(useShift(el)&&child){"
-        "el.style.overflowX='hidden';el.style.overflowY='hidden';el.style.position='relative';"
-        "child.style.position='relative';child.style.left=(-Math.round(x))+'px';"
+        "if(!el._ghContentW){"
+        "var cw=Math.max(el.scrollWidth||0,child.offsetWidth||0);"
+        "if(cw>el.clientWidth){el._ghContentW=cw;el._ghViewportW=el.clientWidth;child.style.width=cw+'px';}"
+        "}"
+        "el.style.overflowX='hidden';el.style.overflowY='hidden';"
+        "child.style.marginLeft=(-Math.round(x))+'px';"
         "el._ghX=x;return;"
         "}"
         "el.scrollLeft=x;"
         "if(x>2&&el.scrollLeft===0&&child){"
         "el._ghUseShift=true;"
-        "el.style.overflowX='hidden';el.style.overflowY='hidden';el.style.position='relative';"
-        "child.style.position='relative';child.style.left=(-Math.round(x))+'px';"
+        "var cw2=Math.max(el.scrollWidth||0,child.offsetWidth||0);"
+        "if(cw2>el.clientWidth){el._ghContentW=cw2;el._ghViewportW=el.clientWidth;child.style.width=cw2+'px';}"
+        "el.style.overflowX='hidden';el.style.overflowY='hidden';"
+        "child.style.marginLeft=(-Math.round(x))+'px';"
         "el._ghX=x;"
         "}"
         "}"
@@ -1955,19 +2327,27 @@ static BOOL GHLoadImageIO(void) {
         "if(!el.ontouchstart)el.ontouchstart=function(){};"
         "if(hasClass(el,'table-scroll')){"
         "var tbl=contentChild(el);"
-        "if(tbl&&tbl.nodeName==='TABLE'&&tbl.rows&&tbl.rows.length>0){"
-        "var cols=tbl.rows[0].cells?tbl.rows[0].cells.length:0;"
-        "if(cols>=3&&tbl.offsetWidth<=el.clientWidth&&el.clientWidth<cols*110){"
-        "tbl.style.width=(cols*120)+'px';"
+        "if(tbl&&tbl.nodeName==='TABLE'){"
+        "if(el._ghViewportW&&el._ghViewportW!==el.clientWidth){"
+        "tbl.style.width='';tbl.style.marginLeft='';el._ghX=0;el._ghContentW=0;el._ghViewportW=0;"
+        "}"
+        "var cols=0,rows=tbl.rows;"
+        "if(rows){for(var ri=0;ri<rows.length&&ri<5;ri++){var c=rows[ri].cells?rows[ri].cells.length:0;if(c>cols)cols=c;}}"
+        "if(cols>=3&&tbl.offsetWidth<=el.clientWidth&&el.clientWidth<cols*130){"
+        "tbl.style.width=(cols*135)+'px';"
+        "}"
+        "var cw=Math.max(el.scrollWidth||0,tbl.offsetWidth||0);"
+        "if(cw>el.clientWidth+1){"
+        "el._ghContentW=cw;el._ghViewportW=el.clientWidth;"
+        "el.style.overflowX='hidden';el.style.overflowY='hidden';"
+        "tbl.style.width=cw+'px';"
         "}"
         "}"
-        "}"
-        "if(useShift(el)&&maxScrollX(el)>1){"
-        "el.style.overflowX='hidden';el.style.overflowY='hidden';el.style.position='relative';"
         "}"
         "}"
         "}"
         "if(document.addEventListener)document.addEventListener('DOMContentLoaded',prepareScrollers,false);"
+        "if(window.addEventListener)window.addEventListener('load',prepareScrollers,false);"
         "function scroller(el){"
         "if(el&&el.nodeType===3)el=el.parentNode;"
         "while(el&&el.nodeType===1){"
@@ -1999,20 +2379,23 @@ static BOOL GHLoadImageIO(void) {
         "for(var i=list.length-1;i>=0;i--){"
         "var el=list[i];"
         "var r=docRect(el);"
-        "if(px>=r.left&&px<=r.right&&py>=r.top-12&&py<=r.bottom+12&&maxScrollX(el)>1){"
+        "if(px>=r.left&&px<=r.right&&py>=r.top-16&&py<=r.bottom+16&&maxScrollX(el)>1){"
         "return el;"
         "}"
         "}"
         "return null;"
         "}"
         "window.__ghHScrollStart=function(dx,dy,vx,vy){"
+        "prepareScrollers();"
         "var el=findScrollerAtDocPoint(dx,dy);"
         "if(!el&&vx!==undefined&&vy!==undefined){"
-        "el=findScrollerAtDocPoint(vx+(window.pageXOffset||0),vy+(window.pageYOffset||0));"
+        "var ox=window.pageXOffset||(document.body?document.body.scrollLeft:0)||0;"
+        "var oy=window.pageYOffset||(document.body?document.body.scrollTop:0)||0;"
+        "el=findScrollerAtDocPoint(vx+ox,vy+oy);"
         "}"
         "if(!el&&document.elementFromPoint){"
-        "el=scroller(document.elementFromPoint(dx,dy));"
-        "if(!el&&vx!==undefined&&vy!==undefined)el=scroller(document.elementFromPoint(vx,vy));"
+        "if(vx!==undefined&&vy!==undefined)el=scroller(document.elementFromPoint(vx,vy));"
+        "if(!el)el=scroller(document.elementFromPoint(dx,dy));"
         "}"
         "if(el){"
         "glide++;nativeTarget=el;nativeStartX=getX(el);"
@@ -2063,7 +2446,7 @@ static BOOL GHLoadImageIO(void) {
         "if(new Date().getTime()-lt>80)return;"
         "startGlide(el,v);"
         "},false);"
-        "})();";
+        "}catch(e){}})();";
 }
 
 + (NSString *)plainTextHTMLDocument:(NSString *)text {
