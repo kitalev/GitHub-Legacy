@@ -15,6 +15,8 @@
 
 - (NSArray *)savedWeeklyRepositoriesWithDate:(NSDate **)date;
 
+- (void)invalidateCache;
+
 - (void)trendingRepositoriesSince:(NSString *)since
                        completion:(void (^)(NSArray *repos, NSError *error))completion;
 

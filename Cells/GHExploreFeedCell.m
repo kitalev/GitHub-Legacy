@@ -3,6 +3,7 @@
 #import "GHThemeManager.h"
 #import "GHLocalization.h"
 #import "GHEmojiShortcodes.h"
+#import "GHCompat.h"
 #import <QuartzCore/QuartzCore.h>
 
 static const CGFloat kMargin = 16;
@@ -154,9 +155,9 @@ static CGFloat GHCardRowGap(void) {
     self.repoLabel.frame = CGRectMake(kMargin, titleY, contentWidth, kTitleRowHeight);
     self.titleLabel.frame = CGRectMake(kMargin, titleY + kTitleRowHeight, contentWidth, kTitleRowHeight);
 
-    CGFloat nameWidth = MIN(self.usernameLabel.frame.size.width, ceil([self.usernameLabel.text sizeWithFont:self.usernameLabel.font].width));
+    CGFloat nameWidth = MIN(self.usernameLabel.frame.size.width, ceil(GHCachedTextSize(self.usernameLabel.text, self.usernameLabel.font, CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX), NSLineBreakByClipping).width));
     self.profileLink.frame = CGRectMake(kMargin, top - 4, headerX - kMargin + nameWidth + 6, headerBlockHeight + 8);
-    CGFloat repoWidth = MIN(contentWidth, ceil([self.repoLabel.text sizeWithFont:self.repoLabel.font].width) + 8);
+    CGFloat repoWidth = MIN(contentWidth, ceil(GHCachedTextSize(self.repoLabel.text, self.repoLabel.font, CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX), NSLineBreakByClipping).width) + 8);
     self.repoLink.frame = CGRectMake(kMargin, titleY, repoWidth, kTitleRowHeight);
 }
 

@@ -3,8 +3,12 @@
 #import "GHAuthManager.h"
 #import "GHLocalization.h"
 #import "GHDiskCache.h"
+#import "GHCompat.h"
+
+NSString * const kGHStarredReposDidChangeNotification = @"GHStarredReposDidChangeNotification";
 
 static NSString * const kGHBaseURL = @"https://api.github.com";
+static const NSTimeInterval kGHAPIMemoryCacheTTL = 30.0;
 
 static NSOperationQueue *GHAPIResponseQueue(void) {
     static NSOperationQueue *queue = nil;
@@ -12,6 +16,16 @@ static NSOperationQueue *GHAPIResponseQueue(void) {
     dispatch_once(&onceToken, ^{
         queue = [[NSOperationQueue alloc] init];
         queue.maxConcurrentOperationCount = 2;
+    });
+    return queue;
+}
+
+static NSOperationQueue *GHAPIDiskWriteQueue(void) {
+    static NSOperationQueue *queue = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        queue = [[NSOperationQueue alloc] init];
+        queue.maxConcurrentOperationCount = 1;
     });
     return queue;
 }
@@ -45,6 +59,8 @@ static GHStatusCompletionBlock GHStatusCompletionOnMain(GHStatusCompletionBlock 
 
 @interface GHAPIClient ()
 @property (atomic, assign) NSTimeInterval serverNotificationPollInterval;
+@property (nonatomic, strong) NSCache *memoryCache;
+@property (nonatomic, strong) NSMutableDictionary *inFlightGETs;
 @end
 
 @implementation GHAPIClient
@@ -56,6 +72,20 @@ static GHStatusCompletionBlock GHStatusCompletionOnMain(GHStatusCompletionBlock 
         instance = [[GHAPIClient alloc] init];
     });
     return instance;
+}
+
+- (id)init {
+    self = [super init];
+    if (self) {
+        _memoryCache = [[NSCache alloc] init];
+        _memoryCache.countLimit = GHIsLowMemoryDevice() ? 40 : 120;
+        _inFlightGETs = [NSMutableDictionary dictionary];
+    }
+    return self;
+}
+
+- (void)clearMemoryCache {
+    [self.memoryCache removeAllObjects];
 }
 
 - (void)getJSONFromPath:(NSString *)path completion:(GHJSONCompletionBlock)completion {
@@ -74,11 +104,6 @@ static NSString *GHAPICacheDirectory(void) {
         GHDiskCachePruneInBackground(directory, 10 * 1024 * 1024);
     });
     return directory;
-}
-
-static NSString *GHAPICacheBasePath(NSString *urlString, NSString *accept, NSString *token) {
-    NSString *identity = [NSString stringWithFormat:@"%@\n%@\n%@", urlString, accept ?: @"", token ?: @""];
-    return [GHAPICacheDirectory() stringByAppendingPathComponent:GHDiskCacheKey(identity)];
 }
 
 // Without a token GitHub allows 60 requests an hour, and there even a "not modified"
@@ -130,138 +155,215 @@ static NSError *GHAPIRateLimitError(NSHTTPURLResponse *response, BOOL signedIn) 
              completion:(GHJSONCompletionBlock)mainCompletion {
     NSString *urlString = [NSString stringWithFormat:@"%@%@", kGHBaseURL, path];
     NSURL *url = [NSURL URLWithString:urlString];
-
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    [request setValue:accept forHTTPHeaderField:@"Accept"];
-
-    [request setValue:@"GitHubLegacy-iOS6" forHTTPHeaderField:@"User-Agent"];
-    [request setTimeoutInterval:15.0];
-    request.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
     BOOL fetchingNotifications = [path hasPrefix:@"/notifications?"];
-
     NSString *token = [GHAuthManager sharedManager].accessToken;
-    if (token.length > 0) {
-        [request setValue:[NSString stringWithFormat:@"Bearer %@", token] forHTTPHeaderField:@"Authorization"];
-    }
 
-    NSString *cacheBase = GHAPICacheBasePath(urlString, accept, token);
-    NSString *bodyPath = [cacheBase stringByAppendingPathExtension:@"json"];
-    NSString *etagPath = [cacheBase stringByAppendingPathExtension:@"etag"];
-    NSString *modifiedPath = fetchingNotifications ? [cacheBase stringByAppendingPathExtension:@"modified"] : nil;
-    if (revalidate && [[NSFileManager defaultManager] fileExistsAtPath:bodyPath]) {
-        NSString *etag = [NSString stringWithContentsOfFile:etagPath encoding:NSUTF8StringEncoding error:NULL];
-        NSString *modified = modifiedPath ? [NSString stringWithContentsOfFile:modifiedPath encoding:NSUTF8StringEncoding error:NULL] : nil;
-        if (modified.length > 0) {
-            [request setValue:modified forHTTPHeaderField:@"If-Modified-Since"];
-        } else if (etag.length > 0) {
-            [request setValue:etag forHTTPHeaderField:@"If-None-Match"];
+    NSString *identity = [NSString stringWithFormat:@"%@\n%@\n%@", urlString, accept ?: @"", token ?: @""];
+    NSString *cacheKey = GHDiskCacheKey(identity);
+
+    if (revalidate && !fetchingNotifications) {
+        NSDictionary *entry = [self.memoryCache objectForKey:cacheKey];
+        if (entry) {
+            NSTimeInterval age = [NSDate timeIntervalSinceReferenceDate] - [entry[@"time"] doubleValue];
+            if (age >= 0 && age < kGHAPIMemoryCacheTTL) {
+                if (mainCompletion) mainCompletion(entry[@"data"], nil);
+                return;
+            }
         }
     }
-    BOOL conditional = [request valueForHTTPHeaderField:@"If-None-Match"] != nil ||
-        [request valueForHTTPHeaderField:@"If-Modified-Since"] != nil;
 
-    if (conditional && token.length == 0) {
-        NSDate *saved = [[NSFileManager defaultManager] attributesOfItemAtPath:bodyPath error:NULL][NSFileModificationDate];
-        NSTimeInterval age = saved ? -[saved timeIntervalSinceNow] : -1;
-        if (age >= 0 && age < kGHAnonymousCacheLifetime) {
-            [GHAPIResponseQueue() addOperationWithBlock:^{
+    if (revalidate) {
+        @synchronized (self.inFlightGETs) {
+            NSMutableArray *waiters = self.inFlightGETs[cacheKey];
+            if (waiters) {
+                if (mainCompletion) [waiters addObject:[mainCompletion copy]];
+                return;
+            }
+            waiters = [NSMutableArray array];
+            if (mainCompletion) [waiters addObject:[mainCompletion copy]];
+            self.inFlightGETs[cacheKey] = waiters;
+        }
+    }
+
+    __weak typeof(self) weakSelf = self;
+    void (^deliver)(id, NSError *) = ^(id jsonObject, NSError *error) {
+        if (!revalidate) {
+            if (mainCompletion) mainCompletion(jsonObject, error);
+            return;
+        }
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        NSArray *waiters = nil;
+        if (strongSelf) {
+            @synchronized (strongSelf.inFlightGETs) {
+                waiters = strongSelf.inFlightGETs[cacheKey];
+                [strongSelf.inFlightGETs removeObjectForKey:cacheKey];
+            }
+        } else if (mainCompletion) {
+            mainCompletion(jsonObject, error);
+            return;
+        }
+        for (GHJSONCompletionBlock waiter in waiters) {
+            waiter(jsonObject, error);
+        }
+    };
+
+    [GHAPIResponseQueue() addOperationWithBlock:^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) {
+            deliver(nil, nil);
+            return;
+        }
+
+        NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+        [request setValue:accept forHTTPHeaderField:@"Accept"];
+        [request setValue:@"GitHubLegacy-iOS6" forHTTPHeaderField:@"User-Agent"];
+        [request setTimeoutInterval:15.0];
+        request.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+
+        if (token.length > 0) {
+            [request setValue:[NSString stringWithFormat:@"Bearer %@", token] forHTTPHeaderField:@"Authorization"];
+        }
+
+        NSString *cacheBase = [GHAPICacheDirectory() stringByAppendingPathComponent:cacheKey];
+        NSString *bodyPath = [cacheBase stringByAppendingPathExtension:@"json"];
+        NSString *etagPath = [cacheBase stringByAppendingPathExtension:@"etag"];
+        NSString *modifiedPath = fetchingNotifications ? [cacheBase stringByAppendingPathExtension:@"modified"] : nil;
+        NSFileManager *fileManager = [NSFileManager defaultManager];
+        if (revalidate && [fileManager fileExistsAtPath:bodyPath]) {
+            NSString *etag = [NSString stringWithContentsOfFile:etagPath encoding:NSUTF8StringEncoding error:NULL];
+            NSString *modified = modifiedPath ? [NSString stringWithContentsOfFile:modifiedPath encoding:NSUTF8StringEncoding error:NULL] : nil;
+            if (modified.length > 0) {
+                [request setValue:modified forHTTPHeaderField:@"If-Modified-Since"];
+            } else if (etag.length > 0) {
+                [request setValue:etag forHTTPHeaderField:@"If-None-Match"];
+            }
+        }
+        BOOL conditional = [request valueForHTTPHeaderField:@"If-None-Match"] != nil ||
+            [request valueForHTTPHeaderField:@"If-Modified-Since"] != nil;
+
+        if (conditional && token.length == 0) {
+            NSDate *saved = [fileManager attributesOfItemAtPath:bodyPath error:NULL][NSFileModificationDate];
+            NSTimeInterval age = saved ? -[saved timeIntervalSinceNow] : -1;
+            if (age >= 0 && age < kGHAnonymousCacheLifetime) {
                 NSData *cached = [NSData dataWithContentsOfFile:bodyPath];
                 id jsonObject = cached.length > 0 ? [GHJSONSerialization JSONObjectWithData:cached options:0 error:nil] : nil;
                 if (jsonObject == nil) {
-                    [[NSFileManager defaultManager] removeItemAtPath:bodyPath error:NULL];
-                    [self getJSONFromPath:path accept:accept revalidate:NO completion:mainCompletion];
+                    [fileManager removeItemAtPath:bodyPath error:NULL];
+                    [strongSelf getJSONFromPath:path accept:accept revalidate:NO completion:deliver];
                     return;
                 }
-                if (mainCompletion) mainCompletion(jsonObject, nil);
-            }];
-            return;
-        }
-    }
-
-    [NSURLConnection sendAsynchronousRequest:request
-                                        queue:GHAPIResponseQueue()
-                            completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
-        if (connectionError) {
-            if (mainCompletion) mainCompletion(nil, connectionError);
-            return;
-        }
-
-        NSHTTPURLResponse *httpResponse = (NSHTTPURLResponse *)response;
-        NSString *lastModified = nil;
-        if (fetchingNotifications) {
-            NSDictionary *headers = httpResponse.allHeaderFields;
-            for (NSString *name in headers) {
-                if ([name caseInsensitiveCompare:@"X-Poll-Interval"] == NSOrderedSame) {
-                    self.serverNotificationPollInterval = [[headers[name] description] doubleValue];
-                } else if ([name caseInsensitiveCompare:@"Last-Modified"] == NSOrderedSame) {
-                    lastModified = [headers[name] description];
+                if (!fetchingNotifications) {
+                    [strongSelf.memoryCache setObject:@{@"data": jsonObject, @"time": @([NSDate timeIntervalSinceReferenceDate])} forKey:cacheKey];
                 }
-            }
-        }
-        if (httpResponse.statusCode == 304 || (conditional && httpResponse.statusCode == 200 && data.length == 0)) {
-            NSData *cached = [NSData dataWithContentsOfFile:bodyPath];
-            if (cached.length == 0) {
-                [self getJSONFromPath:path accept:accept revalidate:NO completion:mainCompletion];
+                deliver(jsonObject, nil);
                 return;
             }
-            GHDiskCacheTouch(bodyPath);
-            NSError *jsonError = nil;
-            id jsonObject = [GHJSONSerialization JSONObjectWithData:cached options:0 error:&jsonError];
-            if (mainCompletion) mainCompletion(jsonObject, jsonError);
-            return;
         }
 
-        if (httpResponse.statusCode == 200 && data.length > 0) {
-            NSString *etag = [httpResponse.allHeaderFields[@"Etag"] description];
-            if (etag.length == 0) etag = [httpResponse.allHeaderFields[@"ETag"] description];
-            if (etag.length > 0 || lastModified.length > 0) {
-                [[NSFileManager defaultManager] removeItemAtPath:etagPath error:NULL];
-                if (modifiedPath) [[NSFileManager defaultManager] removeItemAtPath:modifiedPath error:NULL];
-                if ([data writeToFile:bodyPath atomically:YES]) {
-                    if (etag.length > 0) [etag writeToFile:etagPath atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-                    if (lastModified.length > 0) {
-                        [lastModified writeToFile:modifiedPath atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        [NSURLConnection sendAsynchronousRequest:request
+                                            queue:GHAPIResponseQueue()
+                                completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
+            __strong typeof(weakSelf) innerSelf = weakSelf;
+            if (!innerSelf) {
+                deliver(nil, connectionError);
+                return;
+            }
+            if (connectionError) {
+                deliver(nil, connectionError);
+                return;
+            }
+
+            NSHTTPURLResponse *httpResponse = (NSHTTPURLResponse *)response;
+            NSString *lastModified = nil;
+            if (fetchingNotifications) {
+                NSDictionary *headers = httpResponse.allHeaderFields;
+                for (NSString *name in headers) {
+                    if ([name caseInsensitiveCompare:@"X-Poll-Interval"] == NSOrderedSame) {
+                        innerSelf.serverNotificationPollInterval = [[headers[name] description] doubleValue];
+                    } else if ([name caseInsensitiveCompare:@"Last-Modified"] == NSOrderedSame) {
+                        lastModified = [headers[name] description];
                     }
                 }
             }
-        }
-
-        if (GHAPIIsRateLimited(httpResponse)) {
-            // Out of requests: an older saved answer is better than an error.
-            NSData *cached = fetchingNotifications ? nil : [NSData dataWithContentsOfFile:bodyPath];
-            id staleObject = cached.length > 0 ? [GHJSONSerialization JSONObjectWithData:cached options:0 error:nil] : nil;
-            if (mainCompletion) mainCompletion(staleObject, staleObject ? nil : GHAPIRateLimitError(httpResponse, token.length > 0));
-            return;
-        }
-
-        if (httpResponse.statusCode >= 400) {
-
-            NSString *githubMessage = nil;
-            id errorJSON = data.length > 0 ? [GHJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-            if ([errorJSON isKindOfClass:[NSDictionary class]]) {
-                id msg = errorJSON[@"message"];
-                if ([msg isKindOfClass:[NSString class]]) githubMessage = msg;
+            if (httpResponse.statusCode == 304 || (conditional && httpResponse.statusCode == 200 && data.length == 0)) {
+                NSData *cached = [NSData dataWithContentsOfFile:bodyPath];
+                if (cached.length == 0) {
+                    [innerSelf getJSONFromPath:path accept:accept revalidate:NO completion:deliver];
+                    return;
+                }
+                NSError *jsonError = nil;
+                id jsonObject = [GHJSONSerialization JSONObjectWithData:cached options:0 error:&jsonError];
+                if (!jsonError && jsonObject != nil && !fetchingNotifications) {
+                    [innerSelf.memoryCache setObject:@{@"data": jsonObject, @"time": @([NSDate timeIntervalSinceReferenceDate])} forKey:cacheKey];
+                }
+                deliver(jsonObject, jsonError);
+                GHDiskCacheTouch(bodyPath);
+                return;
             }
-            NSString *acceptedPermissions = [httpResponse.allHeaderFields[@"X-Accepted-GitHub-Permissions"] description];
 
-            NSString *description = githubMessage.length > 0
-                ? [NSString stringWithFormat:@"HTTP %ld: %@", (long)httpResponse.statusCode, githubMessage]
-                : [NSString stringWithFormat:@"HTTP %ld", (long)httpResponse.statusCode];
+            if (GHAPIIsRateLimited(httpResponse)) {
+                // Out of requests: an older saved answer is better than an error.
+                NSData *cached = fetchingNotifications ? nil : [NSData dataWithContentsOfFile:bodyPath];
+                id staleObject = cached.length > 0 ? [GHJSONSerialization JSONObjectWithData:cached options:0 error:nil] : nil;
+                if (staleObject != nil && !fetchingNotifications) {
+                    [innerSelf.memoryCache setObject:@{@"data": staleObject, @"time": @([NSDate timeIntervalSinceReferenceDate])} forKey:cacheKey];
+                }
+                deliver(staleObject, staleObject ? nil : GHAPIRateLimitError(httpResponse, token.length > 0));
+                return;
+            }
 
-            NSMutableDictionary *userInfo = [NSMutableDictionary dictionaryWithObject:description forKey:NSLocalizedDescriptionKey];
-            if (acceptedPermissions.length > 0) userInfo[@"GHAcceptedPermissions"] = acceptedPermissions;
+            if (httpResponse.statusCode >= 400) {
+                NSString *githubMessage = nil;
+                id errorJSON = data.length > 0 ? [GHJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+                if ([errorJSON isKindOfClass:[NSDictionary class]]) {
+                    id msg = errorJSON[@"message"];
+                    if ([msg isKindOfClass:[NSString class]]) githubMessage = msg;
+                }
+                NSString *acceptedPermissions = [httpResponse.allHeaderFields[@"X-Accepted-GitHub-Permissions"] description];
 
-            NSError *httpError = [NSError errorWithDomain:@"GHAPIClient"
-                                                       code:httpResponse.statusCode
-                                                   userInfo:userInfo];
-            if (mainCompletion) mainCompletion(nil, httpError);
-            return;
-        }
+                NSString *description = githubMessage.length > 0
+                    ? [NSString stringWithFormat:@"HTTP %ld: %@", (long)httpResponse.statusCode, githubMessage]
+                    : [NSString stringWithFormat:@"HTTP %ld", (long)httpResponse.statusCode];
 
-        NSError *jsonError = nil;
-        id jsonObject = [GHJSONSerialization JSONObjectWithData:data options:0 error:&jsonError];
+                NSMutableDictionary *userInfo = [NSMutableDictionary dictionaryWithObject:description forKey:NSLocalizedDescriptionKey];
+                if (acceptedPermissions.length > 0) userInfo[@"GHAcceptedPermissions"] = acceptedPermissions;
 
-        if (mainCompletion) mainCompletion(jsonObject, jsonError);
+                NSError *httpError = [NSError errorWithDomain:@"GHAPIClient"
+                                                           code:httpResponse.statusCode
+                                                       userInfo:userInfo];
+                deliver(nil, httpError);
+                return;
+            }
+
+            NSError *jsonError = nil;
+            id jsonObject = [GHJSONSerialization JSONObjectWithData:data options:0 error:&jsonError];
+            if (!jsonError && jsonObject != nil && !fetchingNotifications) {
+                [innerSelf.memoryCache setObject:@{@"data": jsonObject, @"time": @([NSDate timeIntervalSinceReferenceDate])} forKey:cacheKey];
+            }
+
+            deliver(jsonObject, jsonError);
+
+            if (httpResponse.statusCode == 200 && data.length > 0) {
+                NSString *etag = [httpResponse.allHeaderFields[@"Etag"] description];
+                if (etag.length == 0) etag = [httpResponse.allHeaderFields[@"ETag"] description];
+                if (etag.length > 0 || lastModified.length > 0) {
+                    NSData *dataCopy = [data copy];
+                    NSString *etagCopy = [etag copy];
+                    NSString *modifiedCopy = [lastModified copy];
+                    [GHAPIDiskWriteQueue() addOperationWithBlock:^{
+                        NSFileManager *fm = [NSFileManager defaultManager];
+                        [fm removeItemAtPath:etagPath error:NULL];
+                        if (modifiedPath) [fm removeItemAtPath:modifiedPath error:NULL];
+                        if ([dataCopy writeToFile:bodyPath atomically:YES]) {
+                            if (etagCopy.length > 0) [etagCopy writeToFile:etagPath atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+                            if (modifiedCopy.length > 0) {
+                                [modifiedCopy writeToFile:modifiedPath atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+                            }
+                        }
+                    }];
+                }
+            }
+        }];
     }];
 }
 
@@ -600,6 +702,7 @@ static NSString *GHEscapedComparisonRef(NSString *ref) {
             if (mainCompletion) mainCompletion(nil, [self errorForHTTPResponse:httpResponse data:data]);
             return;
         }
+        [self clearMemoryCache];
         NSError *jsonError = nil;
         id jsonObject = data.length > 0 ? [GHJSONSerialization JSONObjectWithData:data options:0 error:&jsonError] : nil;
         if (mainCompletion) mainCompletion(jsonObject, jsonError);
@@ -910,6 +1013,7 @@ static NSString *GHRawPathEncode(NSString *path) {
             if (mainCompletion) mainCompletion(nil, [self errorForHTTPResponse:httpResponse data:data]);
             return;
         }
+        [self clearMemoryCache];
         NSError *jsonError = nil;
         id jsonObject = data.length > 0 ? [GHJSONSerialization JSONObjectWithData:data options:0 error:&jsonError] : nil;
         if (mainCompletion) mainCompletion(jsonObject, jsonError);
@@ -1069,6 +1173,15 @@ static NSString *GHRawPathEncode(NSString *path) {
             }
         }
 
+        if (![method isEqualToString:@"GET"] && httpResponse.statusCode >= 200 && httpResponse.statusCode < 300) {
+            [self clearMemoryCache];
+            if ([path hasPrefix:@"/user/starred/"]) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [[NSNotificationCenter defaultCenter] postNotificationName:kGHStarredReposDidChangeNotification object:nil];
+                });
+            }
+        }
+
         if (mainCompletion) mainCompletion(httpResponse.statusCode, message, nil);
     }];
 }
@@ -1210,6 +1323,7 @@ static NSString *GHRawPathEncode(NSString *path) {
             return;
         }
 
+        [self clearMemoryCache];
         id jsonObject = data.length > 0 ? [GHJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
         if (mainCompletion) mainCompletion(jsonObject, nil);
     }];

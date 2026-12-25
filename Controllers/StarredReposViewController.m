@@ -22,6 +22,10 @@
 @property (nonatomic, copy) NSArray *matchingRepos;
 @property (nonatomic, strong) GHListPager *pager;
 @property (nonatomic, assign) CGFloat signInHeaderHeight;
+@property (nonatomic, assign) BOOL hasLoadedOnce;
+@property (nonatomic, assign) BOOL needsReload;
+@property (nonatomic, assign) NSTimeInterval lastReloadTime;
+@property (nonatomic, copy) NSString *lastLoadedAuthKey;
 @end
 
 @implementation StarredReposViewController
@@ -55,11 +59,16 @@
 
     if (GHPullToRefreshAvailable()) {
         self.refreshControl = [[UIRefreshControl alloc] init];
-        [self.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+        [self.refreshControl addTarget:self action:@selector(handlePullToRefresh) forControlEvents:UIControlEventValueChanged];
     } else {
         self.gh_legacyRefreshControl = [GHLegacyRefreshControl gh_attachToScrollView:self.tableView];
-        [self.gh_legacyRefreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+        [self.gh_legacyRefreshControl addTarget:self action:@selector(handlePullToRefresh) forControlEvents:UIControlEventValueChanged];
     }
+
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                              selector:@selector(starredReposDidChange)
+                                                  name:kGHStarredReposDidChangeNotification
+                                                object:nil];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                               selector:@selector(applyTheme)
@@ -231,10 +240,28 @@
     [self.tableView reloadData];
 }
 
+- (void)starredReposDidChange {
+    self.needsReload = YES;
+}
+
+- (void)handlePullToRefresh {
+    [[GHAPIClient sharedClient] clearMemoryCache];
+    [self reload];
+}
+
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
 
-    [self reload];
+    NSString *authKey = [GHAuthManager sharedManager].isAuthenticated
+        ? ([GHAuthManager sharedManager].currentUserLogin ?: @"auth")
+        : @"";
+    BOOL shouldReload = !self.hasLoadedOnce
+        || self.needsReload
+        || ![authKey isEqualToString:self.lastLoadedAuthKey]
+        || ([NSDate timeIntervalSinceReferenceDate] - self.lastReloadTime) > 120.0;
+    if (shouldReload) {
+        [self reload];
+    }
 
     if (self.viewedLogin.length == 0) {
         self.title = GHL(@"Избранное");
@@ -247,6 +274,12 @@
 }
 
 - (void)reload {
+    self.hasLoadedOnce = YES;
+    self.needsReload = NO;
+    self.lastReloadTime = [NSDate timeIntervalSinceReferenceDate];
+    self.lastLoadedAuthKey = [GHAuthManager sharedManager].isAuthenticated
+        ? ([GHAuthManager sharedManager].currentUserLogin ?: @"auth")
+        : @"";
     [self updateNavigationButtons];
     [self updateSignInHeader];
 

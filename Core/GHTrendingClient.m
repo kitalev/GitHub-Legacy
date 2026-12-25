@@ -57,6 +57,12 @@ static NSData *GHGunzipDataIfNeeded(NSData *data) {
 @implementation GHTrendingRepo
 @end
 
+static const NSTimeInterval kGHTrendingMemoryCacheTTL = 600.0;
+
+@interface GHTrendingClient ()
+@property (nonatomic, strong) NSMutableDictionary *cachedPeriods;
+@end
+
 @implementation GHTrendingClient
 
 + (instancetype)sharedClient {
@@ -66,6 +72,20 @@ static NSData *GHGunzipDataIfNeeded(NSData *data) {
         instance = [[GHTrendingClient alloc] init];
     });
     return instance;
+}
+
+- (id)init {
+    self = [super init];
+    if (self) {
+        _cachedPeriods = [NSMutableDictionary dictionary];
+    }
+    return self;
+}
+
+- (void)invalidateCache {
+    @synchronized (self.cachedPeriods) {
+        [self.cachedPeriods removeAllObjects];
+    }
 }
 
 // A distinct key keeps old search-based fallback results out of the weekly chart.
@@ -115,20 +135,53 @@ static NSString *GHFormatStarsCount(NSInteger count) {
 
 - (void)trendingRepositoriesSince:(NSString *)since completion:(void (^)(NSArray *repos, NSError *error))completion {
     NSString *period = since.length ? since : @"weekly";
+    NSArray *cachedRepos = nil;
+    @synchronized (self.cachedPeriods) {
+        NSDictionary *entry = self.cachedPeriods[period];
+        if (entry) {
+            NSTimeInterval age = [NSDate timeIntervalSinceReferenceDate] - [entry[@"time"] doubleValue];
+            if (age >= 0 && age < kGHTrendingMemoryCacheTTL) {
+                cachedRepos = entry[@"repos"];
+            }
+        }
+    }
+    if (cachedRepos.count > 0) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(cachedRepos, nil);
+        });
+        return;
+    }
+
+    __weak typeof(self) weakSelf = self;
+    void (^storeAndComplete)(NSArray *, NSError *) = ^(NSArray *repos, NSError *error) {
+        if (!error && repos.count > 0) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf) {
+                @synchronized (strongSelf.cachedPeriods) {
+                    strongSelf.cachedPeriods[period] = @{
+                        @"repos": repos,
+                        @"time": @([NSDate timeIntervalSinceReferenceDate])
+                    };
+                }
+            }
+        }
+        if (completion) completion(repos, error);
+    };
+
     NSString *url = [NSString stringWithFormat:@"https://github.com/trending?since=%@", period];
     void (^fallbackToAPI)(NSError *) = ^(NSError *prevError) {
         [self fetchTrendingFromSearchAPISince:period completion:^(NSArray *fallbackRepos, NSError *apiError) {
             if (fallbackRepos.count && [period isEqualToString:@"weekly"]) {
                 [self saveWeeklyRepositories:fallbackRepos];
             }
-            if (completion) completion(fallbackRepos, fallbackRepos.count ? nil : (apiError ?: prevError));
+            storeAndComplete(fallbackRepos, fallbackRepos.count ? nil : (apiError ?: prevError));
         }];
     };
     void (^fallbackToMirror)(NSError *) = ^(NSError *scrapeError) {
         [self fetchTrendingFromJSONMirrorSince:period completion:^(NSArray *mirrorRepos, NSError *mirrorError) {
             if (mirrorRepos.count) {
                 if ([period isEqualToString:@"weekly"]) [self saveWeeklyRepositories:mirrorRepos];
-                if (completion) completion(mirrorRepos, nil);
+                storeAndComplete(mirrorRepos, nil);
                 return;
             }
             fallbackToAPI(mirrorError ?: scrapeError);
@@ -137,7 +190,7 @@ static NSString *GHFormatStarsCount(NSInteger count) {
     [self fetchTrendingURL:url completion:^(NSArray *repos, NSError *error) {
         if (repos.count) {
             if ([period isEqualToString:@"weekly"]) [self saveWeeklyRepositories:repos];
-            if (completion) completion(repos, nil);
+            storeAndComplete(repos, nil);
             return;
         }
         if (![period isEqualToString:@"weekly"]) {
@@ -148,7 +201,7 @@ static NSString *GHFormatStarsCount(NSInteger count) {
         [self fetchTrendingURL:[url stringByAppendingString:@"&spoken_language_code="] completion:^(NSArray *retry, NSError *retryError) {
             if (retry.count) {
                 [self saveWeeklyRepositories:retry];
-                if (completion) completion(retry, nil);
+                storeAndComplete(retry, nil);
                 return;
             }
             fallbackToMirror(retryError ?: error);

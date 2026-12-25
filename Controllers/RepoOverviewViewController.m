@@ -81,6 +81,8 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 @property (nonatomic, assign) BOOL readmeHTMLReady;
 @property (nonatomic, assign) CGFloat readmeWebViewHeight;
 @property (nonatomic, copy) NSString *readmeFullHTML;
+@property (nonatomic, assign) NSUInteger readmeRenderGeneration;
+@property (nonatomic, assign) BOOL readmeFullHTMLPending;
 
 @property (nonatomic, copy) void (^readmeFullHTMLReadyHandler)(NSString *html);
 
@@ -367,6 +369,8 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
         return;
     }
 
+    [[GHAPIClient sharedClient] clearMemoryCache];
+
     __weak typeof(self) weakSelf = self;
     [[GHAPIClient sharedClient] repoDetailForOwner:ownerLogin repo:repoName completion:^(id jsonObject, NSError *error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -397,10 +401,14 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
     }
 
     self.readmeLoading = YES;
+    NSUInteger generation = ++self.readmeRenderGeneration;
+    self.readmeFullHTML = nil;
+    self.readmeFullHTMLPending = NO;
 
     __weak typeof(self) weakSelf = self;
     [[GHAPIClient sharedClient] readmeForOwner:ownerLogin repo:repoName ref:self.selectedBranch completion:^(id jsonObject, NSError *error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || strongSelf.readmeRenderGeneration != generation) return;
 
         NSDictionary *readmeDict = [jsonObject isKindOfClass:[NSDictionary class]] ? jsonObject : nil;
         NSString *base64Content = [strongSelf safeStringForKey:@"content" inDict:readmeDict];
@@ -408,55 +416,84 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
         if (readmeName.length > 0) strongSelf.readmeFileName = readmeName;
 
         if (!error && base64Content.length > 0) {
-
+            strongSelf.readmeFullHTMLPending = YES;
             dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                __strong typeof(weakSelf) bgSelf = weakSelf;
+                if (!bgSelf || bgSelf.readmeRenderGeneration != generation) return;
+
                 NSString *markdownText = [GHMarkdownRenderer markdownFromBase64Content:base64Content];
+                markdownText = [bgSelf flattenDetailsSummaryTags:markdownText];
+                NSArray *chunks = [bgSelf splitMarkdownIntoChunks:markdownText];
 
-                markdownText = [strongSelf flattenDetailsSummaryTags:markdownText];
-
-                NSArray *chunks = [strongSelf splitMarkdownIntoChunks:markdownText];
-
-                NSMutableArray *chunkBodies = [NSMutableArray array];
-                for (NSString *chunk in chunks) {
-                    NSString *chunkHTML = [strongSelf bodyHTMLForChunk:chunk] ?: @"";
-
-                    chunkHTML = [GHMarkdownRenderer inlineUserAttachmentImagesInHTML:chunkHTML
-                                                                            ownerLogin:ownerLogin
-                                                                              repoName:repoName];
-                    [chunkBodies addObject:chunkHTML];
+                if (chunks.count == 0) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        __strong typeof(weakSelf) strongSelf2 = weakSelf;
+                        if (!strongSelf2 || strongSelf2.readmeRenderGeneration != generation) return;
+                        strongSelf2.readmeLoading = NO;
+                        strongSelf2.readmeLoadAttempted = YES;
+                        strongSelf2.readmeFullHTMLPending = NO;
+                        strongSelf2.readmeFullHTML = [GHMarkdownRenderer htmlDocumentWrappingBody:@""];
+                        [strongSelf2 notifyReadmeFullHTMLReady:strongSelf2.readmeFullHTML];
+                        [strongSelf2.tableView reloadSections:[NSIndexSet indexSetWithIndex:kSectionReadme]
+                                              withRowAnimation:UITableViewRowAnimationNone];
+                    });
+                    return;
                 }
 
-                NSString *fullBody = [chunkBodies componentsJoinedByString:@""];
-                NSString *fullHTML = [GHMarkdownRenderer htmlDocumentWrappingBody:fullBody];
+                NSString *firstChunkHTML = [bgSelf bodyHTMLForChunk:chunks[0]] ?: @"";
+                firstChunkHTML = [GHMarkdownRenderer inlineUserAttachmentImagesInHTML:firstChunkHTML
+                                                                           ownerLogin:ownerLogin
+                                                                             repoName:repoName];
+                static const NSUInteger kPreviewClipThreshold = 600;
+                BOOL clipPreview = (markdownText.length > kPreviewClipThreshold);
+                NSString *previewBody = clipPreview
+                    ? [GHMarkdownRenderer readmePreviewBodyWithFullLink:[GHMarkdownRenderer autoCloseUnclosedTagsInHTML:firstChunkHTML]]
+                    : firstChunkHTML;
+
+                BOOL singleChunk = (chunks.count == 1);
+                NSString *singleFullHTML = singleChunk ? [GHMarkdownRenderer htmlDocumentWrappingBody:firstChunkHTML] : nil;
 
                 dispatch_async(dispatch_get_main_queue(), ^{
                     __strong typeof(weakSelf) strongSelf2 = weakSelf;
+                    if (!strongSelf2 || strongSelf2.readmeRenderGeneration != generation) return;
                     strongSelf2.readmeLoading = NO;
                     strongSelf2.readmeLoadAttempted = YES;
-                    strongSelf2.readmeFullHTML = fullHTML;
+                    strongSelf2.readmeInlineBodyHTML = previewBody;
+                    [strongSelf2 loadInlineReadme];
 
-                    [strongSelf2 notifyReadmeFullHTMLReady:fullHTML];
-
-                    if (chunkBodies.count > 0) {
-                        NSMutableString *body = [NSMutableString string];
-
-                        static const NSUInteger kPreviewClipThreshold = 600;
-                        if (markdownText.length > kPreviewClipThreshold) {
-
-                            NSString *balancedFirstChunk = [GHMarkdownRenderer autoCloseUnclosedTagsInHTML:chunkBodies[0]];
-                            [body appendString:[GHMarkdownRenderer readmePreviewBodyWithFullLink:balancedFirstChunk]];
-                        } else {
-                            [body appendString:chunkBodies[0]];
-                        }
-
-                        strongSelf2.readmeInlineBodyHTML = body;
-                        [strongSelf2 loadInlineReadme];
-
+                    if (singleChunk) {
+                        strongSelf2.readmeFullHTML = singleFullHTML;
+                        strongSelf2.readmeFullHTMLPending = NO;
+                        [strongSelf2 notifyReadmeFullHTMLReady:singleFullHTML];
                         [strongSelf2 openFullReadmeForRestoreIfNeeded];
-                    } else {
-                        [strongSelf2.tableView reloadSections:[NSIndexSet indexSetWithIndex:kSectionReadme]
-                                              withRowAnimation:UITableViewRowAnimationNone];
                     }
+                });
+
+                if (singleChunk) return;
+
+                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+                    NSMutableArray *chunkBodies = [NSMutableArray arrayWithObject:firstChunkHTML];
+                    for (NSUInteger i = 1; i < chunks.count; i++) {
+                        __strong typeof(weakSelf) workerSelf = weakSelf;
+                        if (!workerSelf || workerSelf.readmeRenderGeneration != generation) return;
+                        NSString *chunkHTML = [workerSelf bodyHTMLForChunk:chunks[i]] ?: @"";
+                        chunkHTML = [GHMarkdownRenderer inlineUserAttachmentImagesInHTML:chunkHTML
+                                                                              ownerLogin:ownerLogin
+                                                                                repoName:repoName];
+                        [chunkBodies addObject:chunkHTML];
+                    }
+
+                    NSString *fullBody = [chunkBodies componentsJoinedByString:@""];
+                    NSString *fullHTML = [GHMarkdownRenderer htmlDocumentWrappingBody:fullBody];
+
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        __strong typeof(weakSelf) strongSelf3 = weakSelf;
+                        if (!strongSelf3 || strongSelf3.readmeRenderGeneration != generation) return;
+                        strongSelf3.readmeFullHTML = fullHTML;
+                        strongSelf3.readmeFullHTMLPending = NO;
+                        [strongSelf3 notifyReadmeFullHTMLReady:fullHTML];
+                        [strongSelf3 openFullReadmeForRestoreIfNeeded];
+                    });
                 });
             });
             return;
@@ -464,6 +501,7 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 
         strongSelf.readmeLoading = NO;
         strongSelf.readmeLoadAttempted = YES;
+        strongSelf.readmeFullHTMLPending = NO;
 
         [strongSelf notifyReadmeFullHTMLReady:nil];
         [strongSelf.tableView reloadSections:[NSIndexSet indexSetWithIndex:kSectionReadme]
@@ -716,7 +754,18 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 }
 
 - (void)pushFullReadmeWithScrollOffset:(CGPoint)scrollOffset {
-    if (self.readmeFullHTML.length == 0) return;
+    if (self.readmeFullHTML.length == 0) {
+        if (self.readmeFullHTMLPending) {
+            __weak typeof(self) weakSelf = self;
+            self.readmeFullHTMLReadyHandler = ^(NSString *html) {
+                __strong typeof(weakSelf) strongSelf = weakSelf;
+                if (strongSelf && html.length > 0) {
+                    [strongSelf pushFullReadmeWithScrollOffset:scrollOffset];
+                }
+            };
+        }
+        return;
+    }
 
     ReadmeViewController *readmeVC = [[ReadmeViewController alloc] init];
     readmeVC.html = self.readmeFullHTML;

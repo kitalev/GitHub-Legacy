@@ -46,6 +46,10 @@ void GHEmojiShortcodesRefresh(void) {
     if (started) return;
     started = YES;
 
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+        (void)GHEmojiTable();
+    });
+
     NSString *path = GHEmojiTablePath();
     NSDate *modified = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL][NSFileModificationDate];
     if (modified != nil && -[modified timeIntervalSinceNow] < 24 * 3600) {
@@ -110,7 +114,8 @@ static NSString *GHReplaceShortcodes(NSString *text, BOOL html) {
     if (table.count == 0) return text;
 
     NSUInteger length = text.length;
-    unichar *chars = malloc(sizeof(unichar) * length);
+    unichar stackChars[256];
+    unichar *chars = (length <= 256) ? stackChars : malloc(sizeof(unichar) * length);
     if (chars == NULL) return text;
     [text getCharacters:chars range:NSMakeRange(0, length)];
 
@@ -161,7 +166,7 @@ static NSString *GHReplaceShortcodes(NSString *text, BOOL html) {
         i = end + 1;
         copiedUpTo = i;
     }
-    free(chars);
+    if (chars != stackChars) free(chars);
 
     if (result == nil) return text;
     [result appendString:[text substringFromIndex:copiedUpTo]];

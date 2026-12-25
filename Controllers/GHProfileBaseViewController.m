@@ -701,6 +701,7 @@ static NSString *GHProfileAttribute(NSString *tag, NSString *prefix) {
 }
 
 - (void)refreshProfile {
+    [[GHAPIClient sharedClient] clearMemoryCache];
     self.extrasLogin = nil;
     [self clearProfileReadme];
     [self.tableView reloadData];

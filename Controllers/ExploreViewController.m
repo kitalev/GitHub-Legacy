@@ -67,6 +67,8 @@ static const NSInteger kExploreSectionFeed = 1;
 @property (nonatomic, assign) NSUInteger feedTargetCount;
 @property (nonatomic, assign) BOOL feedLoadingMore;
 @property (nonatomic, assign) NSUInteger feedLoadGeneration;
+@property (nonatomic, assign) NSTimeInterval lastReloadTime;
+@property (nonatomic, copy) NSString *lastLoadedAuthKey;
 @end
 
 static const NSUInteger kMaxConcurrentReleaseRequests = 4;
@@ -136,10 +138,10 @@ static const NSUInteger kFeedPageSize = 10;
 
     if (GHPullToRefreshAvailable()) {
         self.refreshControl = [[UIRefreshControl alloc] init];
-        [self.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+        [self.refreshControl addTarget:self action:@selector(handlePullToRefresh) forControlEvents:UIControlEventValueChanged];
     } else {
         self.gh_legacyRefreshControl = [GHLegacyRefreshControl gh_attachToScrollView:self.tableView];
-        [self.gh_legacyRefreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+        [self.gh_legacyRefreshControl addTarget:self action:@selector(handlePullToRefresh) forControlEvents:UIControlEventValueChanged];
     }
 
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -257,9 +259,23 @@ static const NSUInteger kFeedPageSize = 10;
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
 
-    [self reload];
+    NSString *authKey = [GHAuthManager sharedManager].isAuthenticated
+        ? ([GHAuthManager sharedManager].currentUserLogin ?: @"auth")
+        : @"";
+    BOOL needsReload = !self.loadAttempted
+        || ![authKey isEqualToString:self.lastLoadedAuthKey]
+        || ([NSDate timeIntervalSinceReferenceDate] - self.lastReloadTime) > 180.0;
+    if (needsReload) {
+        [self reload];
+    }
 
     self.title = GHL(@"Обзор");
+}
+
+- (void)handlePullToRefresh {
+    [[GHAPIClient sharedClient] clearMemoryCache];
+    [[GHTrendingClient sharedClient] invalidateCache];
+    [self reload];
 }
 
 - (NSDictionary *)safeDictForKey:(NSString *)key inDict:(NSDictionary *)dict {
@@ -278,6 +294,10 @@ static const NSUInteger kFeedPageSize = 10;
 }
 
 - (void)performReload {
+    self.lastReloadTime = [NSDate timeIntervalSinceReferenceDate];
+    self.lastLoadedAuthKey = [GHAuthManager sharedManager].isAuthenticated
+        ? ([GHAuthManager sharedManager].currentUserLogin ?: @"auth")
+        : @"";
     [self updateSignInHeader];
 
     [self loadTrendingReposIfNeeded];
@@ -489,8 +509,12 @@ static const NSUInteger kFeedPageSize = 10;
     if (section == kExploreSectionTrending) {
         NSString *title = GHL(@"Популярные репозитории");
         if (!self.trendingSnapshotDate) return title;
-        NSDateFormatter *format = [[NSDateFormatter alloc] init];
-        format.dateStyle = NSDateFormatterShortStyle;
+        static NSDateFormatter *format = nil;
+        static dispatch_once_t onceToken;
+        dispatch_once(&onceToken, ^{
+            format = [[NSDateFormatter alloc] init];
+            format.dateStyle = NSDateFormatterShortStyle;
+        });
         return [NSString stringWithFormat:@"%@ · %@", title, [format stringFromDate:self.trendingSnapshotDate]];
     }
     return [GHAuthManager sharedManager].isAuthenticated ? GHL(@"Новые релизы") : nil;

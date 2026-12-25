@@ -17,23 +17,27 @@ static BOOL GHContribRussian(void) {
 }
 
 static UIColor *GHContribColorForLevel(NSInteger level) {
-    BOOL dark = [GHThemeManager sharedManager].darkModeEnabled;
-    if (dark) {
-        switch (level) {
-            case 1: return [UIColor colorWithRed:0.055 green:0.267 blue:0.161 alpha:1.0];
-            case 2: return [UIColor colorWithRed:0.0 green:0.427 blue:0.196 alpha:1.0];
-            case 3: return [UIColor colorWithRed:0.149 green:0.651 blue:0.255 alpha:1.0];
-            case 4: return [UIColor colorWithRed:0.224 green:0.827 blue:0.325 alpha:1.0];
-            default: return [UIColor colorWithWhite:0.23 alpha:1.0];
-        }
-    }
-    switch (level) {
-        case 1: return [UIColor colorWithRed:0.608 green:0.914 blue:0.659 alpha:1.0];
-        case 2: return [UIColor colorWithRed:0.251 green:0.769 blue:0.388 alpha:1.0];
-        case 3: return [UIColor colorWithRed:0.188 green:0.631 blue:0.306 alpha:1.0];
-        case 4: return [UIColor colorWithRed:0.129 green:0.431 blue:0.224 alpha:1.0];
-        default: return [UIColor colorWithRed:0.922 green:0.929 blue:0.941 alpha:1.0];
-    }
+    static NSArray *lightColors = nil;
+    static NSArray *darkColors = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        darkColors = @[
+            [UIColor colorWithWhite:0.23 alpha:1.0],
+            [UIColor colorWithRed:0.055 green:0.267 blue:0.161 alpha:1.0],
+            [UIColor colorWithRed:0.0 green:0.427 blue:0.196 alpha:1.0],
+            [UIColor colorWithRed:0.149 green:0.651 blue:0.255 alpha:1.0],
+            [UIColor colorWithRed:0.224 green:0.827 blue:0.325 alpha:1.0]
+        ];
+        lightColors = @[
+            [UIColor colorWithRed:0.922 green:0.929 blue:0.941 alpha:1.0],
+            [UIColor colorWithRed:0.608 green:0.914 blue:0.659 alpha:1.0],
+            [UIColor colorWithRed:0.251 green:0.769 blue:0.388 alpha:1.0],
+            [UIColor colorWithRed:0.188 green:0.631 blue:0.306 alpha:1.0],
+            [UIColor colorWithRed:0.129 green:0.431 blue:0.224 alpha:1.0]
+        ];
+    });
+    NSInteger clamped = (level >= 1 && level <= 4) ? level : 0;
+    return [GHThemeManager sharedManager].darkModeEnabled ? darkColors[clamped] : lightColors[clamped];
 }
 
 static UIImage *GHContribLegacySwatch(NSInteger level) {
@@ -127,8 +131,13 @@ static NSString *GHContribMonthName(NSInteger month) {
     if (legacy) {
         for (NSInteger level = 0; level < 5; level++) swatches[level] = GHContribLegacySwatch(level);
     }
-    for (NSUInteger i = 0; i < self.weeks.count; i++) {
-        NSDictionary *week = [self.weeks[i] isKindOfClass:[NSDictionary class]] ? self.weeks[i] : nil;
+    NSUInteger weekCount = self.weeks.count;
+    NSInteger firstCol = (NSInteger)floor(MAX(0, CGRectGetMinX(rect)) / kGHContribStep);
+    NSInteger lastCol = (NSInteger)ceil(CGRectGetMaxX(rect) / kGHContribStep);
+    if (firstCol < 0) firstCol = 0;
+    if (lastCol >= (NSInteger)weekCount) lastCol = (NSInteger)weekCount - 1;
+    for (NSInteger i = firstCol; i <= lastCol; i++) {
+        NSDictionary *week = [self.weeks[(NSUInteger)i] isKindOfClass:[NSDictionary class]] ? self.weeks[(NSUInteger)i] : nil;
         NSArray *days = [week[@"contributionDays"] isKindOfClass:[NSArray class]] ? week[@"contributionDays"] : nil;
         for (NSUInteger j = 0; j < days.count; j++) {
             NSDictionary *day = [days[j] isKindOfClass:[NSDictionary class]] ? days[j] : nil;

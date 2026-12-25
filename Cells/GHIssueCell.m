@@ -181,14 +181,14 @@ static CGFloat GHFlowHeight(NSArray *sizes, CGFloat maxWidth) {
     NSMutableArray *sizes = [NSMutableArray array];
     UIFont *labelFont = [UIFont boldSystemFontOfSize:kBadgePointSize];
     for (NSDictionary *label in GHValidLabels(issue)) {
-        CGSize textSize = [GHSafeString(label, @"name") sizeWithFont:labelFont];
+        CGSize textSize = GHCachedTextSize(GHSafeString(label, @"name"), labelFont, CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX), NSLineBreakByClipping);
         [sizes addObject:[NSValue valueWithCGSize:CGSizeMake(textSize.width + 14.0, textSize.height + 6.0)]];
     }
     NSInteger comments = GHCommentCount(issue);
     if (comments > 0) {
         UIFont *pillFont = [UIFont systemFontOfSize:kBadgePointSize + 1];
         NSString *text = [NSString stringWithFormat:@"%ld", (long)comments];
-        CGSize textSize = [text sizeWithFont:pillFont];
+        CGSize textSize = GHCachedTextSize(text, pillFont, CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX), NSLineBreakByClipping);
         CGSize pillSize = CGSizeMake(ceil(8 + 13 + 5 + textSize.width + 9), ceil(MAX(textSize.height, 13) + 6));
         [sizes addObject:[NSValue valueWithCGSize:pillSize]];
     }

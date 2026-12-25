@@ -1,5 +1,6 @@
 
 #import "GHCompat.h"
+#import "GHAPIClient.h"
 #import "GHAvatarLoader.h"
 #import "GHIconRenderer.h"
 #import "GHLegacyRefreshControl.h"
@@ -49,7 +50,7 @@ BOOL GHIsLowMemoryDevice(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         unsigned long long memoryMB = GHPhysicalMemoryMB();
-        lowMemory = (memoryMB > 0 && memoryMB <= 256) || GHLegacyRuntimeIsActive();
+        lowMemory = (memoryMB > 0 && memoryMB <= 512) || GHLegacyRuntimeIsActive();
     });
     return lowMemory;
 }
@@ -57,6 +58,7 @@ BOOL GHIsLowMemoryDevice(void) {
 void GHClearTransientMemoryCaches(void) {
     [gGHTextSizeCache removeAllObjects];
     [[NSURLCache sharedURLCache] removeAllCachedResponses];
+    [[GHAPIClient sharedClient] clearMemoryCache];
     [[GHAvatarLoader sharedLoader] clearMemoryCache];
     [GHIconRenderer clearCache];
 }

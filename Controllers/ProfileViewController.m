@@ -10,6 +10,9 @@
 @interface ProfileViewController ()
 @property (nonatomic, strong) UIButton *settingsButton;
 @property (nonatomic, assign) CGFloat placeholderHeight;
+@property (nonatomic, assign) BOOL hasLoadedOnce;
+@property (nonatomic, assign) NSTimeInterval lastReloadTime;
+@property (nonatomic, copy) NSString *lastLoadedAuthKey;
 @end
 
 @implementation ProfileViewController
@@ -38,7 +41,15 @@
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     self.title = GHL(@"Профиль");
-    [self reload];
+    NSString *authKey = [GHAuthManager sharedManager].isAuthenticated
+        ? ([GHAuthManager sharedManager].currentUserLogin ?: @"auth")
+        : @"";
+    BOOL shouldReload = !self.hasLoadedOnce
+        || ![authKey isEqualToString:self.lastLoadedAuthKey]
+        || ([NSDate timeIntervalSinceReferenceDate] - self.lastReloadTime) > 120.0;
+    if (shouldReload) {
+        [self reload];
+    }
 }
 
 - (void)viewWillLayoutSubviews {
@@ -100,6 +111,11 @@
 }
 
 - (void)reload {
+    self.hasLoadedOnce = YES;
+    self.lastReloadTime = [NSDate timeIntervalSinceReferenceDate];
+    self.lastLoadedAuthKey = [GHAuthManager sharedManager].isAuthenticated
+        ? ([GHAuthManager sharedManager].currentUserLogin ?: @"auth")
+        : @"";
     if (![self showsProfileContent]) {
         [self resetProfileData];
         [self endRefreshing];

@@ -189,6 +189,9 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
 @property (nonatomic, assign) BOOL applicationActive;
 @property (nonatomic, assign) BOOL notificationsVisible;
 @property (nonatomic, assign) NSUInteger notificationPollGeneration;
+@property (nonatomic, assign) BOOL hasLoadedOnce;
+@property (nonatomic, assign) NSTimeInterval lastReloadTime;
+@property (nonatomic, copy) NSString *lastLoadedAuthKey;
 @end
 
 @implementation NotificationsViewController
@@ -225,10 +228,10 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
     if (!self.pushedOntoStack) self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:self.spinner];
     if (GHPullToRefreshAvailable()) {
         self.refreshControl = [[UIRefreshControl alloc] init];
-        [self.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+        [self.refreshControl addTarget:self action:@selector(handlePullToRefresh) forControlEvents:UIControlEventValueChanged];
     } else {
         self.gh_legacyRefreshControl = [GHLegacyRefreshControl gh_attachToScrollView:self.tableView];
-        [self.gh_legacyRefreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+        [self.gh_legacyRefreshControl addTarget:self action:@selector(handlePullToRefresh) forControlEvents:UIControlEventValueChanged];
     }
 
     __weak typeof(self) weakSelf = self;
@@ -253,11 +256,24 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
     [self updateHeader];
 }
 
+- (void)handlePullToRefresh {
+    [[GHAPIClient sharedClient] clearMemoryCache];
+    [self reload];
+}
+
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     self.notificationsVisible = YES;
     [self updateHeader];
-    [self reload];
+    NSString *authKey = [GHAuthManager sharedManager].isAuthenticated
+        ? ([GHAuthManager sharedManager].currentUserLogin ?: @"auth")
+        : @"";
+    BOOL shouldReload = !self.hasLoadedOnce
+        || ![authKey isEqualToString:self.lastLoadedAuthKey]
+        || ([NSDate timeIntervalSinceReferenceDate] - self.lastReloadTime) > 30.0;
+    if (shouldReload) {
+        [self reload];
+    }
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
@@ -376,6 +392,11 @@ static UIImage *GHNoteIcon(NSString *type, CGFloat size) {
 }
 
 - (void)reload {
+    self.hasLoadedOnce = YES;
+    self.lastReloadTime = [NSDate timeIntervalSinceReferenceDate];
+    self.lastLoadedAuthKey = [GHAuthManager sharedManager].isAuthenticated
+        ? ([GHAuthManager sharedManager].currentUserLogin ?: @"auth")
+        : @"";
     if (![GHAuthManager sharedManager].isAuthenticated) {
         [self.notifications removeAllObjects];
         [self.pager resetWithFirstPage:@[]];

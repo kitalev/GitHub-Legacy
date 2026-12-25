@@ -95,7 +95,7 @@ static CGFloat const kGHAvatarDiameter = 30.0;
         _responseQueue = [[NSOperationQueue alloc] init];
         _responseQueue.maxConcurrentOperationCount = 1;
         CGFloat screenScale = [UIScreen mainScreen].scale;
-        _renderScale = (GHIsLowMemoryDevice() || screenScale <= 1.0) ? MAX(screenScale, 1.0) : (screenScale * 2.0);
+        _renderScale = MAX(screenScale, 1.0);
         _diskDirectory = GHDiskCacheDirectory(@"Avatars");
         GHDiskCachePruneInBackground(_diskDirectory, 8 * 1024 * 1024);
     }
@@ -216,6 +216,7 @@ static CGFloat const kGHAvatarDiameter = 30.0;
 
             CGImageRef cgImage = NULL;
             __block UIImage *fallbackImage = nil;
+            BOOL shouldCacheToDisk = NO;
             if (!connectionError && data.length > 0) {
                 cgImage = GHCreateCircularAvatarCGImageFromData(data, kGHAvatarDiameter, innerSelf.renderScale);
                 if (cgImage == NULL) {
@@ -224,12 +225,17 @@ static CGFloat const kGHAvatarDiameter = 30.0;
                         if (rawImage) fallbackImage = [innerSelf circularAvatarFromImage:rawImage];
                     });
                 }
-                if (cgImage != NULL || fallbackImage != nil) {
-                    [data writeToFile:[innerSelf diskPathForURLString:urlString] atomically:YES];
-                }
+                shouldCacheToDisk = (cgImage != NULL || fallbackImage != nil);
             }
             [innerSelf finishLoadingURLString:urlString cgImage:cgImage fallbackImage:fallbackImage];
             if (cgImage != NULL) CGImageRelease(cgImage);
+            if (shouldCacheToDisk) {
+                NSData *dataCopy = [data copy];
+                NSString *diskPath = [innerSelf diskPathForURLString:urlString];
+                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+                    [dataCopy writeToFile:diskPath atomically:YES];
+                });
+            }
         }];
     }];
 }

@@ -223,19 +223,19 @@ static CGFloat GHFlowHeight(NSArray *sizes, CGFloat maxWidth) {
     NSMutableArray *sizes = [NSMutableArray array];
     UIFont *labelFont = [UIFont boldSystemFontOfSize:kBadgePointSize];
     for (NSDictionary *label in GHValidLabels(pullRequest)) {
-        CGSize textSize = [GHSafeString(label, @"name") sizeWithFont:labelFont];
+        CGSize textSize = GHCachedTextSize(GHSafeString(label, @"name"), labelFont, CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX), NSLineBreakByClipping);
         [sizes addObject:[NSValue valueWithCGSize:CGSizeMake(textSize.width + 14.0, textSize.height + 6.0)]];
     }
     UIFont *pillFont = [UIFont systemFontOfSize:kBadgePointSize + 1];
     if (GHIsDraftPullRequest(pullRequest) && ![GHSafeString(pullRequest, @"state") isEqualToString:@"closed"]) {
-        CGSize textSize = [GHL(@"Черновик") sizeWithFont:pillFont];
+        CGSize textSize = GHCachedTextSize(GHL(@"Черновик"), pillFont, CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX), NSLineBreakByClipping);
         CGSize draftSize = CGSizeMake(ceil(textSize.width + 18), ceil(MAX(textSize.height, 13) + 6));
         [sizes addObject:[NSValue valueWithCGSize:draftSize]];
     }
     NSInteger comments = GHCommentCount(pullRequest);
     if (comments > 0) {
         NSString *text = [NSString stringWithFormat:@"%ld", (long)comments];
-        CGSize textSize = [text sizeWithFont:pillFont];
+        CGSize textSize = GHCachedTextSize(text, pillFont, CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX), NSLineBreakByClipping);
         CGSize pillSize = CGSizeMake(ceil(8 + 13 + 5 + textSize.width + 9), ceil(MAX(textSize.height, 13) + 6));
         [sizes addObject:[NSValue valueWithCGSize:pillSize]];
     }

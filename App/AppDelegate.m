@@ -9,6 +9,7 @@
 #import "GHThemeManager.h"
 #import "GHIconRenderer.h"
 #import "GHCompat.h"
+#import "GHLegacyRuntime.h"
 #import "GHLocalization.h"
 #import "GHURLRouter.h"
 #import "GHAuthManager.h"
@@ -52,10 +53,15 @@ static BOOL GHShouldDeferExternalNavigation(void) {
 }
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
-    if (GHIsLowMemoryDevice()) {
+    unsigned long long memoryMB = GHPhysicalMemoryMB();
+    if ((memoryMB > 0 && memoryMB <= 256) || GHLegacyRuntimeIsActive()) {
         NSURLCache *urlCache = [NSURLCache sharedURLCache];
         [urlCache setMemoryCapacity:512 * 1024];
         [urlCache setDiskCapacity:4 * 1024 * 1024];
+    } else if (GHIsLowMemoryDevice()) {
+        NSURLCache *urlCache = [NSURLCache sharedURLCache];
+        [urlCache setMemoryCapacity:1024 * 1024];
+        [urlCache setDiskCapacity:8 * 1024 * 1024];
     }
 
     [GHTwemojiURLProtocol registerIfNeeded];

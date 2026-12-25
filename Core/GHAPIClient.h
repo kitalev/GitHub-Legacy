@@ -6,9 +6,13 @@ typedef void (^GHStatusCompletionBlock)(NSInteger statusCode, NSString *message,
 
 typedef void (^GHTextCompletionBlock)(NSString *text, NSError *error);
 
+FOUNDATION_EXTERN NSString * const kGHStarredReposDidChangeNotification;
+
 @interface GHAPIClient : NSObject
 
 + (instancetype)sharedClient;
+
+- (void)clearMemoryCache;
 
 - (NSError *)errorForHTTPResponse:(NSHTTPURLResponse *)httpResponse data:(NSData *)data;
 

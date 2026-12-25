@@ -23,9 +23,16 @@ NSString *GHDiskCacheKey(NSString *string) {
 
 void GHDiskCacheTouch(NSString *path) {
     if (path.length == 0) return;
-    [[NSFileManager defaultManager] setAttributes:@{NSFileModificationDate: [NSDate date]}
-                                     ofItemAtPath:path
-                                            error:NULL];
+    NSString *pathCopy = [path copy];
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+        NSFileManager *fileManager = [NSFileManager defaultManager];
+        NSDate *modified = [fileManager attributesOfItemAtPath:pathCopy error:NULL][NSFileModificationDate];
+        if (modified == nil || -[modified timeIntervalSinceNow] > 3600) {
+            [fileManager setAttributes:@{NSFileModificationDate: [NSDate date]}
+                          ofItemAtPath:pathCopy
+                                 error:NULL];
+        }
+    });
 }
 
 void GHDiskCachePruneInBackground(NSString *directory, unsigned long long maxBytes) {
