@@ -355,6 +355,7 @@ typedef struct {
 
 typedef struct {
     UIWebView *webView;
+    UIView *touchView;
     UIScrollView *outer;
     UITouch *touch;
     CGPoint startPt;
@@ -373,6 +374,7 @@ static void GHResetWebHScroll(void) {
         gGHWebHScroll.outer.scrollEnabled = gGHWebHScroll.outerWasEnabled;
     }
     [gGHWebHScroll.webView release];
+    [gGHWebHScroll.touchView release];
     [gGHWebHScroll.outer release];
     memset(&gGHWebHScroll, 0, sizeof(gGHWebHScroll));
 }
@@ -507,6 +509,7 @@ static void GHSendEvent(UIWindow *window, SEL selector, UIEvent *event) {
             }
             if (webView) {
                 gGHWebHScroll.webView = [webView retain];
+                gGHWebHScroll.touchView = [touch.view retain];
                 gGHWebHScroll.outer = [webOuter retain];
                 gGHWebHScroll.touch = touch;
                 gGHWebHScroll.startPt = pt;
@@ -532,9 +535,21 @@ static void GHSendEvent(UIWindow *window, SEL selector, UIEvent *event) {
                     return;
                 }
                 if (fabs(dx) > fabs(dy)) {
-                    CGPoint localPt = [window convertPoint:gGHWebHScroll.startPt toView:gGHWebHScroll.webView];
-                    NSString *js = [NSString stringWithFormat:@"window.__ghHScrollStart?window.__ghHScrollStart(%.1f,%.1f):'0'",
-                                    (double)localPt.x, (double)localPt.y];
+                    CGPoint viewPt = [window convertPoint:gGHWebHScroll.startPt toView:gGHWebHScroll.webView];
+                    CGPoint docPt = gGHWebHScroll.touchView
+                        ? [window convertPoint:gGHWebHScroll.startPt toView:gGHWebHScroll.touchView]
+                        : viewPt;
+                    if (fabs(docPt.y - viewPt.y) < 0.5f) {
+                        for (UIView *sub in gGHWebHScroll.webView.subviews) {
+                            if (sub.bounds.origin.y != 0 || sub.bounds.origin.x != 0) {
+                                docPt.x += sub.bounds.origin.x;
+                                docPt.y += sub.bounds.origin.y;
+                                break;
+                            }
+                        }
+                    }
+                    NSString *js = [NSString stringWithFormat:@"window.__ghHScrollStart?window.__ghHScrollStart(%.1f,%.1f,%.1f,%.1f):'0'",
+                                    (double)docPt.x, (double)docPt.y, (double)viewPt.x, (double)viewPt.y];
                     NSString *res = [gGHWebHScroll.webView stringByEvaluatingJavaScriptFromString:js];
                     if ([res isEqualToString:@"1"]) {
                         gGHWebHScroll.state = 2;

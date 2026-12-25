@@ -5,6 +5,7 @@
 #import "GHEmojiShortcodes.h"
 #import "GHLegacySVGURLProtocol.h"
 #import "GHAuthManager.h"
+#import "GHDiskCache.h"
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 
@@ -32,9 +33,48 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     return [regex stringByReplacingMatchesInString:string options:0 range:NSMakeRange(0, string.length) withTemplate:replacement];
 }
 
+static NSString *GHInlineImageCacheDirectory(void) {
+    static NSString *dir = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        dir = GHDiskCacheDirectory(@"InlineImages");
+        if (dir.length > 0) GHDiskCachePruneInBackground(dir, 4 * 1024 * 1024);
+    });
+    return dir;
+}
+
+static NSString *GHWriteInlineImageFile(NSData *data, NSString *ext) {
+    if (data.length == 0 || ext.length == 0) return nil;
+    NSString *dir = GHInlineImageCacheDirectory();
+    if (dir.length == 0) return nil;
+    static NSUInteger counter = 0;
+    NSUInteger idx = 0;
+    @synchronized([GHMarkdownRenderer class]) {
+        idx = ++counter;
+    }
+    NSString *fileName = [NSString stringWithFormat:@"gh_inline_img_%lu.%@", (unsigned long)idx, ext];
+    NSString *path = [dir stringByAppendingPathComponent:fileName];
+    if ([data writeToFile:path atomically:YES]) {
+        return fileName;
+    }
+    return nil;
+}
+
 @implementation GHMarkdownRenderer
 
 + (void)registerInlineImageProtocolIfNeeded {
+}
+
++ (NSURL *)effectiveBaseURLForHTML:(NSString *)html fallbackBaseURL:(NSURL *)fallbackBaseURL {
+    if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0 &&
+        html.length > 0 &&
+        [html rangeOfString:@"gh_inline_img_"].location != NSNotFound) {
+        NSString *dir = GHInlineImageCacheDirectory();
+        if (dir.length > 0) {
+            return [NSURL fileURLWithPath:dir isDirectory:YES];
+        }
+    }
+    return fallbackBaseURL;
 }
 
 + (NSString *)replaceMatchesInString:(NSString *)string
@@ -1014,13 +1054,9 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
         }
         NSMutableArray *candidates = [[self candidateSourceURLStringsForURLString:urlString] mutableCopy];
         if (signedURL.length > 0) {
-            if (preIOS3) {
-                replacement = signedURL;
-            } else {
-                [candidates insertObject:signedURL atIndex:0];
-            }
+            [candidates insertObject:signedURL atIndex:0];
         }
-        if (replacement.length == 0 && inlinedCount < kMaxInlinedImages && inlinedBytes < kMaxTotalInlinedBytes) {
+        if (inlinedCount < kMaxInlinedImages && inlinedBytes < kMaxTotalInlinedBytes) {
             for (NSString *candidate in candidates) {
                 NSString *candidateHost = [NSURL URLWithString:candidate].host.lowercaseString ?: @"";
                 BOOL isWsrv = [candidateHost isEqualToString:@"wsrv.nl"] || [candidateHost isEqualToString:@"images.weserv.nl"];
@@ -1043,21 +1079,32 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
                                                      memcmp(imageData.bytes, "GIF89a", 6) == 0);
                 NSData *compressed = nil;
                 NSString *mimeType = nil;
-                if (gif && (!preIOS3 || imageData.length <= 24 * 1024)) {
+                NSString *ext = @"jpg";
+                if (gif && (!preIOS3 || imageData.length <= 48 * 1024)) {
                     compressed = imageData;
                     mimeType = @"image/gif";
+                    ext = @"gif";
                 } else if (preIOS3) {
                     compressed = [self downscaledImageDataFromImageData:imageData
                                                                  asPNG:NO
-                                                              maxWidth:240.0
-                                                               quality:0.55];
+                                                              maxWidth:300.0
+                                                               quality:0.72];
+                    if (compressed.length > 48 * 1024) {
+                        NSData *smaller = [self downscaledImageDataFromImageData:compressed
+                                                                           asPNG:NO
+                                                                        maxWidth:260.0
+                                                                         quality:0.6];
+                        if (smaller.length > 0) compressed = smaller;
+                    }
                     mimeType = @"image/jpeg";
+                    ext = @"jpg";
                 } else {
                     compressed = [self downscaledImageDataFromImageData:imageData
                                                                  asPNG:NO
                                                               maxWidth:640.0
                                                                quality:0.6];
                     mimeType = @"image/jpeg";
+                    ext = @"jpg";
                 }
                 if (compressed.length == 0) {
                     [attemptFailures addObject:[NSString stringWithFormat:@"%@ — не удалось разобрать как картинку (%lu Б)",
@@ -1071,9 +1118,14 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
                     break;
                 }
 
-                NSString *base64 = [self base64StringFromData:compressed];
-                if (base64.length == 0) break;
-                replacement = [NSString stringWithFormat:@"data:%@;base64,%@", mimeType, base64];
+                if (preIOS3) {
+                    replacement = GHWriteInlineImageFile(compressed, ext);
+                }
+                if (replacement.length == 0) {
+                    NSString *base64 = [self base64StringFromData:compressed];
+                    if (base64.length == 0) break;
+                    replacement = [NSString stringWithFormat:@"data:%@;base64,%@", mimeType, base64];
+                }
                 inlinedCount += 1;
                 inlinedBytes += compressed.length;
                 break;
@@ -1216,6 +1268,7 @@ static BOOL GHLoadImageIO(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         void *handle = dlopen("/System/Library/Frameworks/ImageIO.framework/ImageIO", RTLD_LAZY);
+        if (!handle) handle = dlopen("/System/Library/PrivateFrameworks/ImageIO.framework/ImageIO", RTLD_LAZY);
         if (!handle) handle = RTLD_DEFAULT;
         gh_CGImageSourceCreateWithData = dlsym(handle, "CGImageSourceCreateWithData");
         gh_CGImageSourceCreateThumbnailAtIndex = dlsym(handle, "CGImageSourceCreateThumbnailAtIndex");
@@ -1226,8 +1279,7 @@ static BOOL GHLoadImageIO(void) {
         gh_kCGImageSourceThumbnailMaxPixelSize = maxSize ? *maxSize : NULL;
         gh_kCGImageSourceCreateThumbnailWithTransform = withTransform ? *withTransform : NULL;
         state = (gh_CGImageSourceCreateWithData && gh_CGImageSourceCreateThumbnailAtIndex &&
-                 gh_kCGImageSourceCreateThumbnailFromImageAlways && gh_kCGImageSourceThumbnailMaxPixelSize &&
-                 gh_kCGImageSourceCreateThumbnailWithTransform) ? 1 : 2;
+                 gh_kCGImageSourceCreateThumbnailFromImageAlways && gh_kCGImageSourceThumbnailMaxPixelSize) ? 1 : 2;
     });
     return state == 1;
 }
@@ -1236,11 +1288,13 @@ static BOOL GHLoadImageIO(void) {
     if (imageData.length == 0 || maxPixelSize <= 0 || !GHLoadImageIO()) return nil;
     GHImageSourceRef source = gh_CGImageSourceCreateWithData((__bridge CFDataRef)imageData, NULL);
     if (!source) return nil;
-    NSDictionary *options = @{
-        (__bridge NSString *)gh_kCGImageSourceCreateThumbnailFromImageAlways: @YES,
-        (__bridge NSString *)gh_kCGImageSourceThumbnailMaxPixelSize: @((NSInteger)ceil(maxPixelSize)),
-        (__bridge NSString *)gh_kCGImageSourceCreateThumbnailWithTransform: @YES
-    };
+    NSMutableDictionary *options = [NSMutableDictionary dictionaryWithObjectsAndKeys:
+        @YES, (__bridge NSString *)gh_kCGImageSourceCreateThumbnailFromImageAlways,
+        @((NSInteger)ceil(maxPixelSize)), (__bridge NSString *)gh_kCGImageSourceThumbnailMaxPixelSize,
+        nil];
+    if (gh_kCGImageSourceCreateThumbnailWithTransform != NULL) {
+        options[(__bridge NSString *)gh_kCGImageSourceCreateThumbnailWithTransform] = @YES;
+    }
     CGImageRef thumb = gh_CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)options);
     CFRelease(source);
     if (!thumb) return nil;
@@ -1899,6 +1953,15 @@ static BOOL GHLoadImageIO(void) {
         "for(var n=0;n<nodes.length;n++){"
         "var el=nodes[n];"
         "if(!el.ontouchstart)el.ontouchstart=function(){};"
+        "if(hasClass(el,'table-scroll')){"
+        "var tbl=contentChild(el);"
+        "if(tbl&&tbl.nodeName==='TABLE'&&tbl.rows&&tbl.rows.length>0){"
+        "var cols=tbl.rows[0].cells?tbl.rows[0].cells.length:0;"
+        "if(cols>=3&&tbl.offsetWidth<=el.clientWidth&&el.clientWidth<cols*110){"
+        "tbl.style.width=(cols*120)+'px';"
+        "}"
+        "}"
+        "}"
         "if(useShift(el)&&maxScrollX(el)>1){"
         "el.style.overflowX='hidden';el.style.overflowY='hidden';el.style.position='relative';"
         "}"
@@ -1931,17 +1994,29 @@ static BOOL GHLoadImageIO(void) {
         "setTimeout(step,16);"
         "})();"
         "}"
-        "window.__ghHScrollStart=function(cx,cy){"
-        "var px=cx+(window.pageXOffset||0);"
-        "var py=cy+(window.pageYOffset||0);"
+        "function findScrollerAtDocPoint(px,py){"
         "var list=collectScrollers();"
         "for(var i=list.length-1;i>=0;i--){"
         "var el=list[i];"
         "var r=docRect(el);"
-        "if(px>=r.left&&px<=r.right&&py>=r.top-8&&py<=r.bottom+8&&maxScrollX(el)>1){"
+        "if(px>=r.left&&px<=r.right&&py>=r.top-12&&py<=r.bottom+12&&maxScrollX(el)>1){"
+        "return el;"
+        "}"
+        "}"
+        "return null;"
+        "}"
+        "window.__ghHScrollStart=function(dx,dy,vx,vy){"
+        "var el=findScrollerAtDocPoint(dx,dy);"
+        "if(!el&&vx!==undefined&&vy!==undefined){"
+        "el=findScrollerAtDocPoint(vx+(window.pageXOffset||0),vy+(window.pageYOffset||0));"
+        "}"
+        "if(!el&&document.elementFromPoint){"
+        "el=scroller(document.elementFromPoint(dx,dy));"
+        "if(!el&&vx!==undefined&&vy!==undefined)el=scroller(document.elementFromPoint(vx,vy));"
+        "}"
+        "if(el){"
         "glide++;nativeTarget=el;nativeStartX=getX(el);"
         "return '1';"
-        "}"
         "}"
         "nativeTarget=null;"
         "return '0';"

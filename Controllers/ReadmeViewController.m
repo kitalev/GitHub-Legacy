@@ -135,7 +135,7 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
                                                 object:nil];
 
     self.webViewDidFinishLoading = NO;
-    [self.webView loadHTMLString:self.html ?: @"" baseURL:self.baseURL];
+    [self.webView loadHTMLString:self.html ?: @"" baseURL:[GHMarkdownRenderer effectiveBaseURLForHTML:(self.html ?: @"") fallbackBaseURL:self.baseURL]];
 }
 
 - (void)showFileActions {
@@ -528,7 +528,7 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
     if (self.html.length == 0) return;
     self.hasPendingScrollRestore = YES;
     self.webViewDidFinishLoading = NO;
-    [self.webView loadHTMLString:self.html baseURL:self.baseURL];
+    [self.webView loadHTMLString:self.html baseURL:[GHMarkdownRenderer effectiveBaseURLForHTML:self.html fallbackBaseURL:self.baseURL]];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -651,7 +651,7 @@ static const NSInteger kGHFindRevealAlertTag = 7101;
         strongSelf.scrollOffsetBeforeBackgrounding = offset;
         strongSelf.hasPendingScrollRestore = YES;
         strongSelf.webViewDidFinishLoading = NO;
-        [strongSelf.webView loadHTMLString:freshHTML baseURL:strongSelf.baseURL];
+        [strongSelf.webView loadHTMLString:freshHTML baseURL:[GHMarkdownRenderer effectiveBaseURLForHTML:freshHTML fallbackBaseURL:strongSelf.baseURL]];
     });
 }
 
