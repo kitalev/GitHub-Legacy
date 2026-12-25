@@ -257,7 +257,8 @@ void GHSetWebViewViewportWidth(UIWebView *webView, CGFloat width) {
          "m.setAttribute('content','width='+w+', initial-scale=1.0, maximum-scale=1.0, user-scalable=no');"
          "document.documentElement.style.maxWidth=w+'px';"
          "document.documentElement.style.overflowX='hidden';"
-         "document.body.style.display='none';document.body.offsetHeight;document.body.style.display='';})(%.0f);",
+         "document.body.style.display='none';document.body.offsetHeight;document.body.style.display='';"
+         "if(window.__ghPrepareScrollers)window.__ghPrepareScrollers();})(%.0f);",
         width];
     [webView stringByEvaluatingJavaScriptFromString:js];
     UIScrollView *scrollView = [webView respondsToSelector:@selector(scrollView)] ? webView.scrollView : nil;

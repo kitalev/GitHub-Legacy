@@ -599,32 +599,32 @@ static void GHSendEvent(UIWindow *window, SEL selector, UIEvent *event) {
             CGFloat dy = pt.y - gGHWebHScroll.startPt.y;
 
             if (gGHWebHScroll.state == 1) {
-                if (fabs(dx) < 6.0f && fabs(dy) < 6.0f) {
+                if (fabs(dx) < 4.0f && fabs(dy) < 4.0f) {
                     ((void (*)(id, SEL, UIEvent *))originalSendEvent)(window, selector, event);
                     return;
                 }
-                if (fabs(dx) > fabs(dy)) {
+                if (fabs(dx) >= fabs(dy)) {
                     CGPoint viewPt = [window convertPoint:gGHWebHScroll.startPt toView:gGHWebHScroll.webView];
                     UIView *docTarget = gGHWebHScroll.webDocView ?: gGHWebHScroll.touchView;
                     CGPoint docPt = docTarget
                         ? [window convertPoint:gGHWebHScroll.startPt toView:docTarget]
                         : viewPt;
-                    if (fabs(docPt.y - viewPt.y) < 0.5f && gGHWebHScroll.webScroller) {
-                        CGPoint origin = CGPointZero;
+                    CGPoint off = CGPointZero;
+                    if (gGHWebHScroll.webScroller) {
                         if ([gGHWebHScroll.webScroller respondsToSelector:@selector(offset)]) {
-                            origin = [gGHWebHScroll.webScroller offset];
+                            off = [gGHWebHScroll.webScroller offset];
                         } else if ([gGHWebHScroll.webScroller isKindOfClass:[UIScrollView class]]) {
-                            origin = ((UIScrollView *)gGHWebHScroll.webScroller).contentOffset;
+                            off = ((UIScrollView *)gGHWebHScroll.webScroller).contentOffset;
                         } else {
-                            origin = gGHWebHScroll.webScroller.bounds.origin;
-                        }
-                        if (origin.y != 0 || origin.x != 0) {
-                            docPt.x += origin.x;
-                            docPt.y += origin.y;
+                            off = gGHWebHScroll.webScroller.bounds.origin;
                         }
                     }
-                    NSString *js = [NSString stringWithFormat:@"window.__ghHScrollStart?window.__ghHScrollStart(%.1f,%.1f,%.1f,%.1f):'0'",
-                                    (double)docPt.x, (double)docPt.y, (double)viewPt.x, (double)viewPt.y];
+                    if (fabs(docPt.y - viewPt.y) < 0.5f && (off.x != 0 || off.y != 0)) {
+                        docPt.x += off.x;
+                        docPt.y += off.y;
+                    }
+                    NSString *js = [NSString stringWithFormat:@"window.__ghHScrollStart?window.__ghHScrollStart(%.1f,%.1f,%.1f,%.1f,%.1f,%.1f):'0'",
+                                    (double)docPt.x, (double)docPt.y, (double)viewPt.x, (double)viewPt.y, (double)off.x, (double)off.y];
                     NSString *res = [gGHWebHScroll.webView stringByEvaluatingJavaScriptFromString:js];
                     if ([res isEqualToString:@"1"]) {
                         gGHWebHScroll.state = 2;
