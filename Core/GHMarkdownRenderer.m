@@ -32,97 +32,9 @@ static NSString *GHStringByReplacingPattern(NSString *string, NSString *pattern,
     return [regex stringByReplacingMatchesInString:string options:0 range:NSMakeRange(0, string.length) withTemplate:replacement];
 }
 
-static const NSUInteger kInlineImageCacheLimit = 48;
-static NSMutableDictionary *gInlineImageStore = nil;
-static NSMutableArray *gInlineImageOrder = nil;
-static NSUInteger gInlineImageNextID = 1;
-
-static void GHInlineImageCacheSet(NSString *key, NSDictionary *entry) {
-    if (key.length == 0 || !entry) return;
-    @synchronized([GHMarkdownRenderer class]) {
-        if (!gInlineImageStore) gInlineImageStore = [[NSMutableDictionary alloc] init];
-        if (!gInlineImageOrder) gInlineImageOrder = [[NSMutableArray alloc] init];
-        if (!gInlineImageStore[key]) {
-            [gInlineImageOrder addObject:key];
-            while (gInlineImageOrder.count > kInlineImageCacheLimit) {
-                NSString *evict = gInlineImageOrder[0];
-                [gInlineImageStore removeObjectForKey:evict];
-                [gInlineImageOrder removeObjectAtIndex:0];
-            }
-        }
-        gInlineImageStore[key] = entry;
-    }
-}
-
-static NSDictionary *GHInlineImageCacheGet(NSString *key) {
-    if (key.length == 0) return nil;
-    @synchronized([GHMarkdownRenderer class]) {
-        return gInlineImageStore[key];
-    }
-}
-
-@interface GHInlineImageURLProtocol : NSURLProtocol
-@end
-
-@implementation GHInlineImageURLProtocol
-
-+ (BOOL)canInitWithRequest:(NSURLRequest *)request {
-    return [request.URL.host isEqualToString:@"raw.githubusercontent.com"] &&
-           [request.URL.path hasPrefix:@"/__gh_inline__/"];
-}
-
-+ (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request {
-    return request;
-}
-
-- (void)startLoading {
-    NSString *key = self.request.URL.lastPathComponent;
-    NSDictionary *entry = GHInlineImageCacheGet(key);
-    NSData *data = [entry isKindOfClass:[NSDictionary class]] ? entry[@"data"] : nil;
-    NSString *mime = [entry isKindOfClass:[NSDictionary class]] ? entry[@"mime"] : nil;
-    if (data.length == 0) {
-        NSError *error = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorFileDoesNotExist userInfo:nil];
-        [self.client URLProtocol:self didFailWithError:error];
-        return;
-    }
-    NSString *resolvedMime = mime.length > 0 ? mime : @"image/png";
-    NSURLResponse *response = [[NSURLResponse alloc] initWithURL:self.request.URL
-                                                        MIMEType:resolvedMime
-                                           expectedContentLength:(NSInteger)data.length
-                                                textEncodingName:nil];
-    [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
-    [self.client URLProtocol:self didLoadData:data];
-    [self.client URLProtocolDidFinishLoading:self];
-}
-
-- (void)stopLoading {
-}
-
-@end
-
-static void GHRegisterInlineImageProtocol(void) {
-    static dispatch_once_t protoOnce;
-    dispatch_once(&protoOnce, ^{
-        [NSURLProtocol registerClass:[GHInlineImageURLProtocol class]];
-    });
-}
-
-static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSString *ext) {
-    if (data.length == 0 || mime.length == 0 || ext.length == 0) return nil;
-    GHRegisterInlineImageProtocol();
-    NSUInteger idx = 0;
-    @synchronized([GHMarkdownRenderer class]) {
-        idx = gInlineImageNextID++;
-    }
-    NSString *key = [NSString stringWithFormat:@"img_%lu.%@", (unsigned long)idx, ext];
-    GHInlineImageCacheSet(key, @{@"data": data, @"mime": mime});
-    return [NSString stringWithFormat:@"https://raw.githubusercontent.com/__gh_inline__/%@", key];
-}
-
 @implementation GHMarkdownRenderer
 
 + (void)registerInlineImageProtocolIfNeeded {
-    GHRegisterInlineImageProtocol();
 }
 
 + (NSString *)replaceMatchesInString:(NSString *)string
@@ -1102,9 +1014,13 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
         }
         NSMutableArray *candidates = [[self candidateSourceURLStringsForURLString:urlString] mutableCopy];
         if (signedURL.length > 0) {
-            [candidates insertObject:signedURL atIndex:0];
+            if (preIOS3) {
+                replacement = signedURL;
+            } else {
+                [candidates insertObject:signedURL atIndex:0];
+            }
         }
-        if (inlinedCount < kMaxInlinedImages && inlinedBytes < kMaxTotalInlinedBytes) {
+        if (replacement.length == 0 && inlinedCount < kMaxInlinedImages && inlinedBytes < kMaxTotalInlinedBytes) {
             for (NSString *candidate in candidates) {
                 NSString *candidateHost = [NSURL URLWithString:candidate].host.lowercaseString ?: @"";
                 BOOL isWsrv = [candidateHost isEqualToString:@"wsrv.nl"] || [candidateHost isEqualToString:@"images.weserv.nl"];
@@ -1133,30 +1049,9 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
                 } else if (preIOS3) {
                     compressed = [self downscaledImageDataFromImageData:imageData
                                                                  asPNG:NO
-                                                              maxWidth:300.0
-                                                               quality:0.72];
-                    if (compressed.length > 28 * 1024) {
-                        NSData *smaller = [self downscaledImageDataFromImageData:compressed
-                                                                           asPNG:NO
-                                                                        maxWidth:240.0
-                                                                         quality:0.55];
-                        if (smaller.length > 0) compressed = smaller;
-                    }
-                    if (compressed.length > 0) {
-                        mimeType = @"image/jpeg";
-                    } else if (imageData.length <= 600 * 1024) {
-                        const unsigned char *bytes = (const unsigned char *)imageData.bytes;
-                        if (imageData.length >= 8 && memcmp(bytes, "\x89PNG", 4) == 0) {
-                            compressed = imageData;
-                            mimeType = @"image/png";
-                        } else if (imageData.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xD8) {
-                            compressed = imageData;
-                            mimeType = @"image/jpeg";
-                        } else if (imageData.length >= 4 && memcmp(bytes, "GIF8", 4) == 0) {
-                            compressed = imageData;
-                            mimeType = @"image/gif";
-                        }
-                    }
+                                                              maxWidth:240.0
+                                                               quality:0.55];
+                    mimeType = @"image/jpeg";
                 } else {
                     compressed = [self downscaledImageDataFromImageData:imageData
                                                                  asPNG:NO
@@ -1176,15 +1071,9 @@ static NSString *GHRegisterInlineImageData(NSData *data, NSString *mime, NSStrin
                     break;
                 }
 
-                if (preIOS3) {
-                    NSString *ext = [mimeType isEqualToString:@"image/gif"] ? @"gif" : ([mimeType isEqualToString:@"image/png"] ? @"png" : @"jpg");
-                    replacement = GHRegisterInlineImageData(compressed, mimeType, ext);
-                }
-                if (replacement.length == 0) {
-                    NSString *base64 = [self base64StringFromData:compressed];
-                    if (base64.length == 0) break;
-                    replacement = [NSString stringWithFormat:@"data:%@;base64,%@", mimeType, base64];
-                }
+                NSString *base64 = [self base64StringFromData:compressed];
+                if (base64.length == 0) break;
+                replacement = [NSString stringWithFormat:@"data:%@;base64,%@", mimeType, base64];
                 inlinedCount += 1;
                 inlinedBytes += compressed.length;
                 break;
@@ -1989,17 +1878,24 @@ static BOOL GHLoadImageIO(void) {
         "el._ghX=x;"
         "}"
         "}"
-        "function prepareScrollers(){"
-        "var nodes=[];"
-        "if(document.querySelectorAll){"
-        "var ts=document.querySelectorAll('.table-scroll,pre');"
-        "for(var i=0;i<ts.length;i++)nodes.push(ts[i]);"
-        "}else{"
-        "var ds=document.getElementsByTagName('div');"
-        "for(var j=0;j<ds.length;j++){if(hasClass(ds[j],'table-scroll'))nodes.push(ds[j]);}"
-        "var ps=document.getElementsByTagName('pre');"
-        "for(var k=0;k<ps.length;k++)nodes.push(ps[k]);"
+        "function docRect(el){"
+        "var x=0,y=0,n=el;"
+        "while(n){x+=n.offsetLeft||0;y+=n.offsetTop||0;n=n.offsetParent;}"
+        "return{left:x,top:y,right:x+(el.offsetWidth||0),bottom:y+(el.offsetHeight||0)};"
         "}"
+        "function collectScrollers(){"
+        "var out=[];"
+        "var ds=document.getElementsByTagName('div');"
+        "for(var j=0;j<ds.length;j++){"
+        "var d=ds[j];"
+        "if(hasClass(d,'table-scroll')||hasClass(d,'code-area')||hasClass(d,'diff-code'))out.push(d);"
+        "}"
+        "var ps=document.getElementsByTagName('pre');"
+        "for(var k=0;k<ps.length;k++)out.push(ps[k]);"
+        "return out;"
+        "}"
+        "function prepareScrollers(){"
+        "var nodes=collectScrollers();"
         "for(var n=0;n<nodes.length;n++){"
         "var el=nodes[n];"
         "if(!el.ontouchstart)el.ontouchstart=function(){};"
@@ -2021,6 +1917,47 @@ static BOOL GHLoadImageIO(void) {
         "return null;"
         "}"
         "var target=null,sx=0,sy=0,sl=0,mode=0,lx=0,lt=0,vel=0,glide=0;"
+        "var nativeTarget=null,nativeStartX=0,suppressClickUntil=0;"
+        "function startGlide(el,v){"
+        "var id=++glide;"
+        "(function step(){"
+        "if(id!==glide||Math.abs(v)<0.5)return;"
+        "var cur=getX(el);"
+        "var next=cur-v;"
+        "var mx=maxScrollX(el);"
+        "if(next<=0){setX(el,0);return;}"
+        "if(next>=mx){setX(el,mx);return;}"
+        "setX(el,next);v*=0.92;"
+        "setTimeout(step,16);"
+        "})();"
+        "}"
+        "window.__ghHScrollStart=function(cx,cy){"
+        "var px=cx+(window.pageXOffset||0);"
+        "var py=cy+(window.pageYOffset||0);"
+        "var list=collectScrollers();"
+        "for(var i=list.length-1;i>=0;i--){"
+        "var el=list[i];"
+        "var r=docRect(el);"
+        "if(px>=r.left&&px<=r.right&&py>=r.top-8&&py<=r.bottom+8&&maxScrollX(el)>1){"
+        "glide++;nativeTarget=el;nativeStartX=getX(el);"
+        "return '1';"
+        "}"
+        "}"
+        "nativeTarget=null;"
+        "return '0';"
+        "};"
+        "window.__ghHScrollMove=function(dx){"
+        "if(!nativeTarget)return;"
+        "setX(nativeTarget,nativeStartX-dx);"
+        "};"
+        "window.__ghHScrollEnd=function(velPxPerSec){"
+        "var el=nativeTarget;nativeTarget=null;"
+        "suppressClickUntil=new Date().getTime()+300;"
+        "if(el&&Math.abs(velPxPerSec)>60)startGlide(el,velPxPerSec/60);"
+        "};"
+        "document.addEventListener('click',function(e){"
+        "if(new Date().getTime()<suppressClickUntil){e.preventDefault();e.stopPropagation();}"
+        "},true);"
         "document.addEventListener('touchstart',function(e){"
         "glide++;"
         "if(e.touches.length!==1){target=null;return;}"
@@ -2045,20 +1982,11 @@ static BOOL GHLoadImageIO(void) {
         "},false);"
         "document.addEventListener('touchcancel',function(){target=null;mode=0;},false);"
         "document.addEventListener('touchend',function(){"
-        "var el=target,v=vel*16,id=glide;"
+        "var el=target,v=vel*16;"
         "target=null;"
         "if(!el||mode!==1)return;"
         "if(new Date().getTime()-lt>80)return;"
-        "(function step(){"
-        "if(id!==glide||Math.abs(v)<0.5)return;"
-        "var cur=getX(el);"
-        "var next=cur-v;"
-        "var mx=maxScrollX(el);"
-        "if(next<=0){setX(el,0);return;}"
-        "if(next>=mx){setX(el,mx);return;}"
-        "setX(el,next);v*=0.92;"
-        "setTimeout(step,16);"
-        "})();"
+        "startGlide(el,v);"
         "},false);"
         "})();";
 }

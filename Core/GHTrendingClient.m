@@ -116,12 +116,22 @@ static NSString *GHFormatStarsCount(NSInteger count) {
 - (void)trendingRepositoriesSince:(NSString *)since completion:(void (^)(NSArray *repos, NSError *error))completion {
     NSString *period = since.length ? since : @"weekly";
     NSString *url = [NSString stringWithFormat:@"https://github.com/trending?since=%@", period];
-    void (^fallbackToAPI)(NSError *) = ^(NSError *scrapeError) {
+    void (^fallbackToAPI)(NSError *) = ^(NSError *prevError) {
         [self fetchTrendingFromSearchAPISince:period completion:^(NSArray *fallbackRepos, NSError *apiError) {
             if (fallbackRepos.count && [period isEqualToString:@"weekly"]) {
                 [self saveWeeklyRepositories:fallbackRepos];
             }
-            if (completion) completion(fallbackRepos, fallbackRepos.count ? nil : (apiError ?: scrapeError));
+            if (completion) completion(fallbackRepos, fallbackRepos.count ? nil : (apiError ?: prevError));
+        }];
+    };
+    void (^fallbackToMirror)(NSError *) = ^(NSError *scrapeError) {
+        [self fetchTrendingFromJSONMirrorSince:period completion:^(NSArray *mirrorRepos, NSError *mirrorError) {
+            if (mirrorRepos.count) {
+                if ([period isEqualToString:@"weekly"]) [self saveWeeklyRepositories:mirrorRepos];
+                if (completion) completion(mirrorRepos, nil);
+                return;
+            }
+            fallbackToAPI(mirrorError ?: scrapeError);
         }];
     };
     [self fetchTrendingURL:url completion:^(NSArray *repos, NSError *error) {
@@ -131,7 +141,7 @@ static NSString *GHFormatStarsCount(NSInteger count) {
             return;
         }
         if (![period isEqualToString:@"weekly"]) {
-            fallbackToAPI(error);
+            fallbackToMirror(error);
             return;
         }
         // GitHub also serves the same ranking with its spoken-language filter explicitly empty.
@@ -141,9 +151,70 @@ static NSString *GHFormatStarsCount(NSInteger count) {
                 if (completion) completion(retry, nil);
                 return;
             }
-            fallbackToAPI(retryError ?: error);
+            fallbackToMirror(retryError ?: error);
         }];
     }];
+}
+
+- (void)fetchTrendingFromJSONMirrorSince:(NSString *)period completion:(void (^)(NSArray *repos, NSError *error))completion {
+    NSString *safePeriod = [period isEqualToString:@"daily"] ? @"daily"
+                         : ([period isEqualToString:@"monthly"] ? @"monthly" : @"weekly");
+    NSString *urlString = [NSString stringWithFormat:
+        @"https://raw.githubusercontent.com/isboyjc/github-trending-api/main/data/%@/all.json",
+        safePeriod];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]
+                                                           cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                                       timeoutInterval:20];
+    [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+    [request setValue:@"GitHubLegacy-iOS6" forHTTPHeaderField:@"User-Agent"];
+
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSURLResponse *response = nil;
+        NSError *error = nil;
+        NSData *data = [NSURLConnection sendSynchronousRequest:request returningResponse:&response error:&error];
+        BOOL isHTTP = [response isKindOfClass:[NSHTTPURLResponse class]];
+        NSInteger status = isHTTP ? [(NSHTTPURLResponse *)response statusCode] : 0;
+        BOOL okStatus = !isHTTP || status == 200;
+
+        NSMutableArray *repos = [NSMutableArray array];
+        if (!error && okStatus && data.length > 0) {
+            data = GHGunzipDataIfNeeded(data);
+            id json = [GHJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            NSArray *items = [json isKindOfClass:[NSDictionary class]] ? json[@"items"] : nil;
+            if ([items isKindOfClass:[NSArray class]]) {
+                for (id item in items) {
+                    if (![item isKindOfClass:[NSDictionary class]]) continue;
+                    NSString *title = [item[@"title"] isKindOfClass:[NSString class]] ? item[@"title"] : nil;
+                    NSArray *parts = [title componentsSeparatedByString:@"/"];
+                    if (parts.count != 2) continue;
+                    NSString *owner = [parts[0] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+                    NSString *name = [parts[1] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+                    if (owner.length == 0 || name.length == 0) continue;
+
+                    GHTrendingRepo *repo = [[GHTrendingRepo alloc] init];
+                    repo.ownerLogin = owner;
+                    repo.repoName = name;
+                    if ([item[@"language"] isKindOfClass:[NSString class]] && [item[@"language"] length] > 0) {
+                        repo.language = item[@"language"];
+                    }
+                    if ([item[@"description"] isKindOfClass:[NSString class]] && [item[@"description"] length] > 0) {
+                        repo.repoDescription = item[@"description"];
+                    }
+                    if ([item[@"stars"] isKindOfClass:[NSString class]] && [item[@"stars"] length] > 0) {
+                        repo.totalStarsText = item[@"stars"];
+                    }
+                    if ([item[@"addStars"] isKindOfClass:[NSString class]] && [item[@"addStars"] length] > 0) {
+                        repo.starsThisWeekText = item[@"addStars"];
+                    }
+                    [repos addObject:repo];
+                }
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSError *failure = error ?: [NSError errorWithDomain:@"GHTrendingClient" code:status userInfo:nil];
+            if (completion) completion(repos, repos.count ? nil : failure);
+        });
+    });
 }
 
 - (void)fetchTrendingFromSearchAPISince:(NSString *)period completion:(void (^)(NSArray *repos, NSError *error))completion {

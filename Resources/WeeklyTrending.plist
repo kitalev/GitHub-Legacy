@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>date</key>
-	<date>2026-12-23T21:15:00Z</date>
+	<date>2026-12-25T19:14:32Z</date>
 	<key>repos</key>
 	<array>
 		<dict>
@@ -16,37 +16,37 @@
 			<key>repoDescription</key>
 			<string>Cinematic launch films and motion design from code, directed by your coding agent.</string>
 			<key>totalStarsText</key>
-			<string>11,484</string>
+			<string>12,793</string>
 			<key>starsThisWeekText</key>
-			<string>8,028</string>
+			<string>9,476</string>
 		</dict>
 		<dict>
 			<key>ownerLogin</key>
-			<string>openai</string>
+			<string>deepseek-ai</string>
 			<key>repoName</key>
-			<string>plugins</string>
+			<string>3FS</string>
 			<key>language</key>
-			<string>JavaScript</string>
+			<string>C++</string>
 			<key>repoDescription</key>
-			<string>OpenAI Plugins</string>
+			<string>A high-performance distributed file system designed to address the challenges of AI training and inference workloads.</string>
 			<key>totalStarsText</key>
-			<string>12,925</string>
+			<string>12,790</string>
 			<key>starsThisWeekText</key>
-			<string>3,920</string>
+			<string>2,094</string>
 		</dict>
 		<dict>
 			<key>ownerLogin</key>
-			<string>shanraisshan</string>
+			<string>kalil0321</string>
 			<key>repoName</key>
-			<string>claude-code-best-practice</string>
+			<string>reverse-api-engineer</string>
 			<key>language</key>
-			<string>HTML</string>
+			<string>Python</string>
 			<key>repoDescription</key>
-			<string>from vibe coding to agentic engineering - practice makes claude perfect</string>
+			<string>Reverse engineer any website into a typed API client. Works with Claude Code, Codex, Cursor and OpenCode.</string>
 			<key>totalStarsText</key>
-			<string>75,414</string>
+			<string>11,260</string>
 			<key>starsThisWeekText</key>
-			<string>5,211</string>
+			<string>3,416</string>
 		</dict>
 	</array>
 </dict>
