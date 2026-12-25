@@ -252,7 +252,8 @@ NSString *GHPastedText(void) {
 
 void GHSetWebViewViewportWidth(UIWebView *webView, CGFloat width) {
     NSString *js = [NSString stringWithFormat:
-        @"(function(w){var m=document.querySelector('meta[name=viewport]');"
+        @"(function(w){var m=null,metas=document.getElementsByTagName('meta');"
+         "for(var i=0;i<metas.length;i++){var n=metas[i].getAttribute('name');if(n&&n.toLowerCase()==='viewport'){m=metas[i];break;}}"
          "if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.getElementsByTagName('head')[0]).appendChild(m);}"
          "m.setAttribute('content','width='+w+', initial-scale=1.0, maximum-scale=1.0, user-scalable=no');"
          "document.documentElement.style.maxWidth=w+'px';"

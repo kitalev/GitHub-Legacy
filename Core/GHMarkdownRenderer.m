@@ -618,8 +618,15 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
 }
 
 + (NSString *)tableMarkupWithHeaderCells:(NSArray *)headerCells rows:(NSArray *)rows {
+    NSUInteger columnCount = headerCells.count;
+    if (columnCount == 0) {
+        for (NSArray *rowCells in rows) {
+            if (rowCells.count > columnCount) columnCount = rowCells.count;
+        }
+    }
+
     NSMutableString *tableHTML = [NSMutableString string];
-    if (headerCells.count > kStackTableColumnThreshold) {
+    if (columnCount > kStackTableColumnThreshold) {
         [tableHTML appendString:@"<div class=\"table-stack\">"];
         for (NSArray *rowCells in rows) {
             [tableHTML appendString:@"<div class=\"table-stack-row\">"];
@@ -631,19 +638,27 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
                     continue;
                 }
                 NSString *label = i < headerCells.count ? [self htmlFromTableCell:headerCells[i]] : @"";
-                [tableHTML appendFormat:@"<div class=\"table-stack-cell\">"
-                                          "<span class=\"table-stack-label\">%@</span>%@</div>",
-                                         label, cellHTML];
+                if (label.length > 0) {
+                    [tableHTML appendFormat:@"<div class=\"table-stack-cell\">"
+                                              "<span class=\"table-stack-label\">%@</span>%@</div>",
+                                             label, cellHTML];
+                } else {
+                    [tableHTML appendFormat:@"<div class=\"table-stack-cell\">%@</div>", cellHTML];
+                }
             }
             [tableHTML appendString:@"</div>"];
         }
         [tableHTML appendString:@"</div>"];
     } else {
-        [tableHTML appendString:@"<div class=\"table-scroll\"><div class=\"table-scroll-inner\"><table><thead><tr>"];
-        for (id headerCell in headerCells) {
-            [tableHTML appendFormat:@"<th>%@</th>", [self htmlFromTableCell:headerCell]];
+        [tableHTML appendString:@"<div class=\"table-scroll\"><div class=\"table-scroll-inner\"><table>"];
+        if (headerCells.count > 0) {
+            [tableHTML appendString:@"<thead><tr>"];
+            for (id headerCell in headerCells) {
+                [tableHTML appendFormat:@"<th>%@</th>", [self htmlFromTableCell:headerCell]];
+            }
+            [tableHTML appendString:@"</tr></thead>"];
         }
-        [tableHTML appendString:@"</tr></thead><tbody>"];
+        [tableHTML appendString:@"<tbody>"];
         for (NSArray *rowCells in rows) {
             [tableHTML appendString:@"<tr>"];
             for (id cell in rowCells) {
@@ -754,35 +769,43 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
     static NSRegularExpression *cellRegex = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        rowRegex = [NSRegularExpression regularExpressionWithPattern:@"<tr\\b[^>]*>([\\s\\S]*?)</tr\\s*>"
-                                                               options:NSRegularExpressionCaseInsensitive
+        NSRegularExpressionOptions opts = NSRegularExpressionCaseInsensitive | NSRegularExpressionDotMatchesLineSeparators;
+        rowRegex = [NSRegularExpression regularExpressionWithPattern:@"<tr\\b[^>]*>(.*?)</tr\\s*>"
+                                                               options:opts
                                                                  error:nil];
 
-        cellRegex = [NSRegularExpression regularExpressionWithPattern:@"<t[hd]\\b([^>]*)>([\\s\\S]*?)</t[hd]\\s*>"
-                                                                options:NSRegularExpressionCaseInsensitive
+        cellRegex = [NSRegularExpression regularExpressionWithPattern:@"<t([hd])\\b([^>]*)>(.*?)</t[hd]\\s*>"
+                                                                options:opts
                                                                   error:nil];
     });
     if (!rowRegex || !cellRegex) return html;
 
+    NSRegularExpressionOptions tableOpts = NSRegularExpressionCaseInsensitive | NSRegularExpressionDotMatchesLineSeparators;
     return [self replaceMatchesInString:html
-        pattern:@"<table\\b[^>]*>([\\s\\S]*?)</table\\s*>"
-        options:NSRegularExpressionCaseInsensitive
+        pattern:@"<table\\b[^>]*>(.*?)</table\\s*>"
+        options:tableOpts
         transform:^NSString *(NSArray *groups) {
             NSString *innerHTML = groups[0];
 
             NSMutableArray *rows = [NSMutableArray array];
+            __block BOOL firstRowHasHeaderCell = NO;
             [rowRegex enumerateMatchesInString:innerHTML
                                         options:0
                                           range:NSMakeRange(0, innerHTML.length)
                                      usingBlock:^(NSTextCheckingResult *rowMatch, NSMatchingFlags flags, BOOL *stopRow) {
                 NSString *rowInnerHTML = [innerHTML substringWithRange:[rowMatch rangeAtIndex:1]];
+                BOOL isFirstRow = (rows.count == 0);
                 NSMutableArray *cells = [NSMutableArray array];
                 [cellRegex enumerateMatchesInString:rowInnerHTML
                                              options:0
                                                range:NSMakeRange(0, rowInnerHTML.length)
                                           usingBlock:^(NSTextCheckingResult *cellMatch, NSMatchingFlags cellFlags, BOOL *stopCell) {
-                    NSString *cellAttributes = [rowInnerHTML substringWithRange:[cellMatch rangeAtIndex:1]];
-                    NSString *cellHTML = [rowInnerHTML substringWithRange:[cellMatch rangeAtIndex:2]];
+                    NSString *tagType = [rowInnerHTML substringWithRange:[cellMatch rangeAtIndex:1]];
+                    if (isFirstRow && [tagType caseInsensitiveCompare:@"h"] == NSOrderedSame) {
+                        firstRowHasHeaderCell = YES;
+                    }
+                    NSString *cellAttributes = [rowInnerHTML substringWithRange:[cellMatch rangeAtIndex:2]];
+                    NSString *cellHTML = [rowInnerHTML substringWithRange:[cellMatch rangeAtIndex:3]];
                     NSString *trimmed = [cellHTML stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 
                     NSUInteger colspan = [self colspanFromTagAttributes:cellAttributes];
@@ -799,6 +822,10 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
                 return [NSString stringWithFormat:@"<table>%@</table>", innerHTML];
             }
 
+            if (rows.count == 1 && !firstRowHasHeaderCell) {
+                return [self tableMarkupWithHeaderCells:nil rows:rows];
+            }
+
             NSArray *headerRowCells = rows[0];
             NSMutableArray *headerLabels = [NSMutableArray array];
             for (id headerCell in headerRowCells) {
@@ -807,7 +834,7 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
 
             NSArray *dataRows = rows.count > 1
                 ? [rows subarrayWithRange:NSMakeRange(1, rows.count - 1)]
-                : rows;
+                : @[];
 
             return [self tableMarkupWithHeaderCells:headerLabels rows:dataRows];
         }];
@@ -1157,7 +1184,8 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
         blockTags = [NSSet setWithObjects:
             @"h1", @"h2", @"h3", @"h4", @"h5", @"h6",
             @"p", @"div", @"ul", @"ol", @"li",
-            @"table", @"thead", @"tbody", @"tfoot", @"tr",
+            @"table", @"thead", @"tbody", @"tfoot", @"tr", @"td", @"th",
+            @"caption", @"colgroup", @"col",
             @"blockquote", @"pre", @"hr", @"details", @"summary",
             @"center", @"figure", @"figcaption", @"section",
             @"header", @"footer", @"nav", @"article", @"aside",
@@ -2028,11 +2056,11 @@ static BOOL GHLoadImageIO(void) {
         ".table-scroll-inner{display:block;position:relative;left:0px;min-width:100%;}"
         ".table-scroll table{margin:0;width:auto;min-width:100%;}"
         ".gh-tbar{display:block;margin:-4px 0 10px;height:24px;line-height:24px;font-size:13px;user-select:none;-webkit-user-select:none;}"
-        ".gh-tbtn{display:inline-block;width:30px;height:22px;line-height:20px;text-align:center;border:1px solid #bbb;background:#f2f2f2;color:#333;font-weight:bold;text-decoration:none;vertical-align:middle;-webkit-border-radius:4px;}"
+        ".gh-tbtn{display:inline-block;width:30px;height:22px;line-height:20px;text-align:center;border:1px solid #bbb;background:#f2f2f2;color:#333;font-weight:bold;text-decoration:none;vertical-align:middle;-webkit-border-radius:4px;cursor:pointer;}"
         ".gh-ttrack{display:inline-block;position:relative;height:6px;margin:0 8px;background:#e2e2e2;vertical-align:middle;-webkit-border-radius:3px;overflow:hidden;}"
         ".gh-tthumb{display:block;position:relative;left:0px;height:6px;background:#888;-webkit-border-radius:3px;}"
 
-        ".table-scroll th,.table-scroll td{min-width:110px;}"
+        ".table-scroll th,.table-scroll td{min-width:110px;vertical-align:top;}"
 
         ".table-stack{margin:10px 0;}"
         ".table-stack-row{border:1px solid #ddd;-webkit-border-radius:6px;border-radius:6px;padding:8px 10px;margin:0 0 8px;}"
@@ -2328,8 +2356,8 @@ static BOOL GHLoadImageIO(void) {
         "var cw=Math.max(el.scrollWidth||0,child.offsetWidth||0);"
         "if(cw>el.clientWidth){el._ghContentW=cw;el._ghViewportW=el.clientWidth;child.style.width=cw+'px';}"
         "}"
-        "el.style.overflowX='hidden';el.style.overflowY='hidden';el.style.position='relative';"
-        "child.style.position='relative';child.style.left=lx;"
+        "el.style.overflow='hidden';el.style.overflowX='hidden';el.style.overflowY='hidden';el.style.position='relative';"
+        "child.style.position='relative';child.style.left=lx;child.offsetLeft;"
         "el._ghX=x;"
         "updateBar(el);"
         "return;"
@@ -2339,8 +2367,8 @@ static BOOL GHLoadImageIO(void) {
         "el._ghUseShift=true;"
         "var cw2=Math.max(el.scrollWidth||0,child.offsetWidth||0);"
         "if(cw2>el.clientWidth){el._ghContentW=cw2;el._ghViewportW=el.clientWidth;child.style.width=cw2+'px';}"
-        "el.style.overflowX='hidden';el.style.overflowY='hidden';el.style.position='relative';"
-        "child.style.position='relative';child.style.left=lx;"
+        "el.style.overflow='hidden';el.style.overflowX='hidden';el.style.overflowY='hidden';el.style.position='relative';"
+        "child.style.position='relative';child.style.left=lx;child.offsetLeft;"
         "el._ghX=x;"
         "}"
         "updateBar(el);"
@@ -2350,17 +2378,51 @@ static BOOL GHLoadImageIO(void) {
         "if(el._ghBar){updateBar(el);return;}"
         "if(maxScrollX(el)<=1||!el.parentNode)return;"
         "var bar=document.createElement('div');bar.className='gh-tbar';"
-        "var prev=document.createElement('a');prev.className='gh-tbtn';prev.href='javascript:void(0)';prev.innerHTML='&lsaquo;';"
+        "var prev=document.createElement('span');prev.className='gh-tbtn';prev.innerHTML='&lsaquo;';"
         "var track=document.createElement('span');track.className='gh-ttrack';"
         "var thumb=document.createElement('span');thumb.className='gh-tthumb';"
         "track.appendChild(thumb);"
-        "var next=document.createElement('a');next.className='gh-tbtn';next.href='javascript:void(0)';next.innerHTML='&rsaquo;';"
+        "var next=document.createElement('span');next.className='gh-tbtn';next.innerHTML='&rsaquo;';"
         "bar.appendChild(prev);bar.appendChild(track);bar.appendChild(next);"
         "if(el.nextSibling)el.parentNode.insertBefore(bar,el.nextSibling);"
         "else el.parentNode.appendChild(bar);"
         "el._ghBar=bar;el._ghTrack=track;el._ghThumb=thumb;"
-        "prev.onclick=function(e){if(e&&e.preventDefault){e.preventDefault();e.stopPropagation();}setX(el,getX(el)-140);return false;};"
-        "next.onclick=function(e){if(e&&e.preventDefault){e.preventDefault();e.stopPropagation();}setX(el,getX(el)+140);return false;};"
+        "function bindBtn(btn,delta){"
+        "var lastTap=0;"
+        "btn.ontouchend=function(e){"
+        "lastTap=new Date().getTime();"
+        "if(e&&e.preventDefault){e.preventDefault();e.stopPropagation();}"
+        "setX(el,getX(el)+delta);return false;"
+        "};"
+        "btn.onclick=function(e){"
+        "if(new Date().getTime()-lastTap<350)return false;"
+        "if(e&&e.preventDefault){e.preventDefault();e.stopPropagation();}"
+        "setX(el,getX(el)+delta);return false;"
+        "};"
+        "}"
+        "bindBtn(prev,-140);bindBtn(next,140);"
+        "function trackJump(clientX){"
+        "var mx=maxScrollX(el);"
+        "if(mx<=1)return;"
+        "var left=docRect(track).left;"
+        "var tw=track.offsetWidth||1;"
+        "var ox=window.pageXOffset||(document.body?document.body.scrollLeft:0)||0;"
+        "var ratio=(clientX+ox-left)/tw;"
+        "if(ratio<0)ratio=0;else if(ratio>1)ratio=1;"
+        "setX(el,mx*ratio);"
+        "}"
+        "var trackTap=0;"
+        "track.ontouchend=function(e){"
+        "trackTap=new Date().getTime();"
+        "var t=e&&e.changedTouches&&e.changedTouches[0];"
+        "if(e&&e.preventDefault){e.preventDefault();e.stopPropagation();}"
+        "if(t)trackJump(t.pageX-(window.pageXOffset||0));return false;"
+        "};"
+        "track.onclick=function(e){"
+        "if(new Date().getTime()-trackTap<350)return false;"
+        "if(e&&e.preventDefault){e.preventDefault();e.stopPropagation();}"
+        "if(e)trackJump(e.clientX);return false;"
+        "};"
         "updateBar(el);"
         "}"
         "function docRect(el){"
@@ -2416,7 +2478,27 @@ static BOOL GHLoadImageIO(void) {
         "startGlide(el,v);"
         "},false);"
         "}"
+        "function wrapBareTables(){"
+        "var live=document.getElementsByTagName('table');"
+        "var tbls=[];"
+        "for(var i=0;i<live.length;i++)tbls.push(live[i]);"
+        "for(var j=0;j<tbls.length;j++){"
+        "var t=tbls[j],p=t.parentNode,skip=false;"
+        "if(!p)continue;"
+        "while(p&&p!==document.body&&p.nodeType===1){"
+        "if(hasClass(p,'table-scroll')||hasClass(p,'table-stack')||hasClass(p,'code-area')||hasClass(p,'diff-code')){skip=true;break;}"
+        "p=p.parentNode;"
+        "}"
+        "if(skip)continue;"
+        "var outer=document.createElement('div');outer.className='table-scroll';"
+        "var inner=document.createElement('div');inner.className='table-scroll-inner';"
+        "t.parentNode.insertBefore(outer,t);"
+        "outer.appendChild(inner);"
+        "inner.appendChild(t);"
+        "}"
+        "}"
         "function prepareScrollers(){"
+        "wrapBareTables();"
         "var nodes=collectScrollers();"
         "for(var n=0;n<nodes.length;n++){"
         "var el=nodes[n];"
@@ -2439,7 +2521,7 @@ static BOOL GHLoadImageIO(void) {
         "var cw=Math.max(el.scrollWidth||0,tbl?(tbl.offsetWidth||0):0,inner?(inner.offsetWidth||0):0);"
         "if(cw>el.clientWidth+1){"
         "el._ghContentW=cw;el._ghViewportW=el.clientWidth;"
-        "el.style.overflowX='hidden';el.style.overflowY='hidden';el.style.position='relative';"
+        "el.style.overflow='hidden';el.style.overflowX='hidden';el.style.overflowY='hidden';el.style.position='relative';"
         "if(tbl)tbl.style.width=cw+'px';"
         "if(inner){inner.style.width=cw+'px';inner.style.position='relative';}"
         "ensureBar(el);"
@@ -2450,6 +2532,9 @@ static BOOL GHLoadImageIO(void) {
         "window.__ghPrepareScrollers=prepareScrollers;"
         "if(document.addEventListener)document.addEventListener('DOMContentLoaded',prepareScrollers,false);"
         "if(window.addEventListener)window.addEventListener('load',prepareScrollers,false);"
+        "if(document.body)prepareScrollers();"
+        "setTimeout(prepareScrollers,150);"
+        "setTimeout(prepareScrollers,600);"
         "function scroller(el){"
         "if(el&&el.nodeType===3)el=el.parentNode;"
         "while(el&&el.nodeType===1){"
