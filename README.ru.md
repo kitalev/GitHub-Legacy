@@ -2,7 +2,7 @@
 
 # GitHub Legacy
 
-![Platform](https://img.shields.io/badge/platform-iOS%203%2B-lightgrey)
+![Platform](https://img.shields.io/badge/platform-iOS%202%2B-lightgrey)
 ![Arch](https://img.shields.io/badge/arch-armv6%20%7C%20armv7%20%7C%20arm64-lightgrey)
 ![Language](https://img.shields.io/badge/language-Objective--C-blue)
 ![Build](https://img.shields.io/badge/build-Theos-orange)
@@ -14,7 +14,7 @@
 
 ---
 
-Лёгкий нативный клиент GitHub для iOS 3.0 и новее: репозитории, README, issues, pull request'ы, коммиты и релизы — без Safari и без официального приложения, которое на старых версиях уже не запустить.
+Лёгкий нативный клиент GitHub для iOS 2.0 и новее: репозитории, README, issues, pull request'ы, коммиты и релизы — без Safari и без официального приложения, которое на старых версиях уже не запустить.
 
 ## Возможности
 
@@ -33,7 +33,7 @@
 
 | Архитектура | iOS | Устройства |
 |---|---|---|
-| `armv6` (32 бита) | 3.0–4.2.1 | iPhone 3G · iPod touch 2-го поколения |
+| `armv6` (32 бита) | 2.0–4.2.1 | iPhone 2G, 3G · iPod touch 1-го и 2-го поколения |
 | `armv7` (32 бита) | 3.0–10.x | iPhone 3GS, 4, 4S, 5, 5c · iPod touch 3-го, 4-го и 5-го поколения · iPad 1, 2, 3, 4, iPad mini |
 | `arm64` (64 бита) | 7.0 и новее | iPhone 5s и все более новые iPhone · iPod touch 6-го и 7-го поколения · iPad Air и новее, iPad mini 2 и новее, все iPad Pro |
 
@@ -41,7 +41,7 @@
 
 | Пакет | Тип джейлбрейка | Обычно iOS | Внутри |
 |---|---|---|---|
-| `GitHubLegacy_*_rootful_iOS3-14.deb` | rootful (Cydia, unc0ver, checkra1n, Taurine, palera1n rootful) | 3.0–14.x (до iPhone 12), также rootful 15–16 на A8–A11 | `armv6` + `armv7` + `arm64`, твик Safari ещё и `arm64e` |
+| `GitHubLegacy_*_rootful_iOS2-14.deb` | rootful (Cydia, unc0ver, checkra1n, Taurine, palera1n rootful) | 2.0–14.x (до iPhone 12), также rootful 15–16 на A8–A11 | `armv6` + `armv7` + `arm64`, твик Safari ещё и `arm64e` |
 | `GitHubLegacy_*_rootless_iOS15+.deb` | rootless (Dopamine, palera1n rootless) | 15.0 и новее | `arm64`, твик Safari ещё и `arm64e` |
 | `GitHubLegacy_*.ipa` | без джейлбрейка (TrollStore, AltStore, Sideloadly, Plume Impactor) | любая поддерживаемая | `armv6` + `armv7` + `arm64`, без твика Safari |
 
@@ -69,7 +69,7 @@ https://kitalev.github.io/repo/
 Либо через терминал:
 
 ```bash
-dpkg -i GitHubLegacy_2.2_rootful_iOS3-14.deb    # rootful
+dpkg -i GitHubLegacy_2.2_rootful_iOS2-14.deb    # rootful
 dpkg -i GitHubLegacy_2.2_rootless_iOS15+.deb    # rootless
 ```
 
@@ -96,16 +96,16 @@ export THEOS=/opt/theos
 - `iPhoneOS9.3.sdk` в `$THEOS/sdks/` — Makefile собирает с ним и сам делает из него копию с поддержкой `armv6`;
 - Python 3 для подготовки бинарного `Info.plist` для каждого пакета.
 
-`MinimumOSVersion` в `Info.plist` ограничивает приложение устройствами с iOS 3.0+ во время выполнения.
+`MinimumOSVersion` в `Info.plist` ограничивает приложение устройствами с iOS 2.0+ во время выполнения.
 
 ```bash
 # rootful .deb (iphoneos-arm: armv6 + armv7 + arm64)
 make clean
-make package FINALPACKAGE=1 PACKAGE_VERSION=2.1-26
+make package FINALPACKAGE=1 PACKAGE_VERSION=2.2
 
 # rootless .deb (iphoneos-arm64, ставится в /var/jb)
 make clean
-make package FINALPACKAGE=1 PACKAGE_VERSION=2.1-26 THEOS_PACKAGE_SCHEME=rootless
+make package FINALPACKAGE=1 PACKAGE_VERSION=2.2 THEOS_PACKAGE_SCHEME=rootless
 
 # .ipa (обычное приложение для сайдлоада)
 make clean
