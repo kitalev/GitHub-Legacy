@@ -5,11 +5,12 @@
 ## 2.2
 
 - Added support for iOS 2.0+ (`armv6`).
+- Added a branch picker for repositories, files, and commit history.
+- Added a Share / link actions button (Open in Safari, copy link, and share) for repositories, files, READMEs, gists, commits, issues, pull requests, releases, and profiles.
+- Added a Retry button to error alerts across the app.
 - Optimized performance, caching, and memory usage for low-end devices.
 - Sped up README loading with caching, parallel image loading, and faster parsing.
-- Added link actions, a branch picker, retry alerts, and sharing for gists and files.
-- Redrew the skeuomorphic share icon and polished both minimalist and skeuomorphic UI details.
-- Improved GitHub Trending reliability and fallback mirrors.
+- Improved GitHub Trending reliability with fallback mirrors.
 
 ## 2.1
 
