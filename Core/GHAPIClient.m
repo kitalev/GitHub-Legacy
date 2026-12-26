@@ -15,7 +15,7 @@ static NSOperationQueue *GHAPIResponseQueue(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         queue = [[NSOperationQueue alloc] init];
-        queue.maxConcurrentOperationCount = 2;
+        queue.maxConcurrentOperationCount = GHIsLowMemoryDevice() ? 2 : 4;
     });
     return queue;
 }
@@ -788,9 +788,23 @@ static NSString *GHRawPathEncode(NSString *path) {
                  completion:(void (^)(NSDictionary *contents))completion {
     NSString *urlString = [NSString stringWithFormat:@"https://raw.githubusercontent.com/%@/%@/HEAD/%@",
                            owner, repo, GHRawPathEncode(path)];
+    NSString *cacheKey = GHDiskCacheKey([@"raw\n" stringByAppendingString:urlString]);
+    NSDictionary *cachedEntry = [self.memoryCache objectForKey:cacheKey];
+    if (cachedEntry) {
+        NSTimeInterval age = [NSDate timeIntervalSinceReferenceDate] - [cachedEntry[@"time"] doubleValue];
+        if (age >= 0 && age < kGHAPIMemoryCacheTTL) {
+            NSDictionary *cachedContents = cachedEntry[@"data"];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (completion) completion(cachedContents);
+            });
+            return;
+        }
+    }
+
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]];
     [request setValue:@"GitHubLegacy-iOS6" forHTTPHeaderField:@"User-Agent"];
     [request setTimeoutInterval:15.0];
+    __weak typeof(self) weakSelf = self;
     [NSURLConnection sendAsynchronousRequest:request
                                         queue:GHAPIResponseQueue()
                             completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
@@ -804,9 +818,13 @@ static NSString *GHRawPathEncode(NSString *path) {
                          @"size": @(data.length),
                          @"download_url": urlString,
                          @"content": GHBase64Encode(data) ?: @""};
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf) {
+                [strongSelf.memoryCache setObject:@{@"data": contents, @"time": @([NSDate timeIntervalSinceReferenceDate])} forKey:cacheKey];
+            }
         }
         dispatch_async(dispatch_get_main_queue(), ^{
-            completion(contents);
+            if (completion) completion(contents);
         });
     }];
 }

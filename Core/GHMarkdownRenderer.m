@@ -5,11 +5,120 @@
 #import "GHEmojiShortcodes.h"
 #import "GHLegacySVGURLProtocol.h"
 #import "GHAuthManager.h"
+#import "GHDiskCache.h"
+#import "GHCompat.h"
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #import <zlib.h>
 
 static const NSUInteger kStackTableColumnThreshold = 3;
+
+static NSCache *GHInlineImageMemoryCache(void) {
+    static NSCache *cache = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [[NSCache alloc] init];
+        cache.countLimit = GHIsLowMemoryDevice() ? 20 : 60;
+    });
+    return cache;
+}
+
+static NSString *GHInlineImageDiskDirectory(void) {
+    static NSString *directory = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        directory = GHDiskCacheDirectory(@"ReadmeInlineImages");
+        GHDiskCachePruneInBackground(directory, 10 * 1024 * 1024);
+    });
+    return directory;
+}
+
+static NSCache *GHSignedAttachmentCache(void) {
+    static NSCache *cache = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [[NSCache alloc] init];
+        cache.countLimit = 16;
+    });
+    return cache;
+}
+
+static NSCache *GHRenderedReadmeMemoryCache(void) {
+    static NSCache *cache = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [[NSCache alloc] init];
+        cache.countLimit = GHIsLowMemoryDevice() ? 6 : 16;
+    });
+    return cache;
+}
+
+static NSString *GHRenderedReadmeDiskDirectory(void) {
+    static NSString *directory = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        directory = GHDiskCacheDirectory(@"RenderedReadmes");
+        GHDiskCachePruneInBackground(directory, 4 * 1024 * 1024);
+    });
+    return directory;
+}
+
+static NSString *GHRestoreMarkdownPlaceholders(NSString *text,
+                                               NSArray *codeBlocks,
+                                               NSArray *inlineCodes,
+                                               NSArray *htmlTags) {
+    NSUInteger length = text.length;
+    if (length == 0 || [text rangeOfString:@"\x02"].location == NSNotFound) return text;
+
+    NSMutableString *output = [NSMutableString stringWithCapacity:length + (codeBlocks.count + inlineCodes.count + htmlTags.count) * 16];
+    NSUInteger cursor = 0;
+    while (cursor < length) {
+        NSRange marker = [text rangeOfString:@"\x02" options:0 range:NSMakeRange(cursor, length - cursor)];
+        if (marker.location == NSNotFound) {
+            [output appendString:[text substringFromIndex:cursor]];
+            break;
+        }
+        if (marker.location > cursor) {
+            [output appendString:[text substringWithRange:NSMakeRange(cursor, marker.location - cursor)]];
+        }
+        NSUInteger endSearchStart = marker.location + 1;
+        NSRange endMarker = (endSearchStart < length)
+            ? [text rangeOfString:@"\x03" options:0 range:NSMakeRange(endSearchStart, MIN((NSUInteger)24, length - endSearchStart))]
+            : NSMakeRange(NSNotFound, 0);
+        if (endMarker.location != NSNotFound) {
+            NSString *token = [text substringWithRange:NSMakeRange(endSearchStart, endMarker.location - endSearchStart)];
+            NSArray *targetArray = nil;
+            NSUInteger prefixLen = 0;
+            if ([token hasPrefix:@"CODEBLOCK"]) {
+                targetArray = codeBlocks;
+                prefixLen = 9;
+            } else if ([token hasPrefix:@"INLINECODE"]) {
+                targetArray = inlineCodes;
+                prefixLen = 10;
+            } else if ([token hasPrefix:@"HTMLTAG"]) {
+                targetArray = htmlTags;
+                prefixLen = 7;
+            }
+            if (targetArray && token.length > prefixLen) {
+                NSUInteger idx = 0;
+                BOOL validDigits = YES;
+                for (NSUInteger i = prefixLen; i < token.length; i++) {
+                    unichar c = [token characterAtIndex:i];
+                    if (c < '0' || c > '9') { validDigits = NO; break; }
+                    idx = idx * 10 + (NSUInteger)(c - '0');
+                }
+                if (validDigits && idx < targetArray.count) {
+                    [output appendString:targetArray[idx]];
+                    cursor = endMarker.location + 1;
+                    continue;
+                }
+            }
+        }
+        [output appendString:@"\x02"];
+        cursor = marker.location + 1;
+    }
+    return output;
+}
 
 static NSRegularExpression *GHMarkdownRegex(NSString *pattern, NSRegularExpressionOptions options) {
     static NSCache *cache;
@@ -872,7 +981,9 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
     NSMutableArray *codeBlocks = [NSMutableArray array];
     NSMutableArray *inlineCodes = [NSMutableArray array];
 
-    NSString *text = [self extractFencedCodeBlocksFromMarkdown:markdown intoCodeBlocks:codeBlocks];
+    NSString *text = ([markdown rangeOfString:@"```"].location != NSNotFound)
+        ? [self extractFencedCodeBlocksFromMarkdown:markdown intoCodeBlocks:codeBlocks]
+        : (markdown ?: @"");
     step(@"1-код-блоки");
 
     text = [self replaceMatchesInString:text
@@ -1099,7 +1210,17 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
     NSMutableArray *currentListItems = [NSMutableArray array];
     BOOL inOrderedList = NO;
 
-    NSRegularExpression *taskRegex = [NSRegularExpression regularExpressionWithPattern:@"^\\[([ xX])\\]\\s+(.*)$" options:0 error:nil];
+    static NSRegularExpression *taskRegex = nil;
+    static NSRegularExpression *unorderedRegex = nil;
+    static NSRegularExpression *orderedRegex = nil;
+    static NSRegularExpression *tableSeparatorRegex = nil;
+    static dispatch_once_t listRegexOnceToken;
+    dispatch_once(&listRegexOnceToken, ^{
+        taskRegex = [NSRegularExpression regularExpressionWithPattern:@"^\\[([ xX])\\]\\s+(.*)$" options:0 error:nil];
+        unorderedRegex = [NSRegularExpression regularExpressionWithPattern:@"^[-*+]\\s+(.+)$" options:0 error:nil];
+        orderedRegex = [NSRegularExpression regularExpressionWithPattern:@"^\\d+\\.\\s+(.+)$" options:0 error:nil];
+        tableSeparatorRegex = [NSRegularExpression regularExpressionWithPattern:@"^\\s*\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?\\s*$" options:0 error:nil];
+    });
 
     void (^flushList)(void) = ^{
         if (currentListItems.count == 0) return;
@@ -1120,10 +1241,6 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
         [outputLines addObject:listHTML];
         [currentListItems removeAllObjects];
     };
-
-    NSRegularExpression *unorderedRegex = [NSRegularExpression regularExpressionWithPattern:@"^[-*+]\\s+(.+)$" options:0 error:nil];
-    NSRegularExpression *orderedRegex = [NSRegularExpression regularExpressionWithPattern:@"^\\d+\\.\\s+(.+)$" options:0 error:nil];
-    NSRegularExpression *tableSeparatorRegex = [NSRegularExpression regularExpressionWithPattern:@"^\\s*\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?\\s*$" options:0 error:nil];
 
     NSUInteger lineIndex = 0;
     while (lineIndex < lines.count) {
@@ -1231,30 +1348,14 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
     text = [paragraphs componentsJoinedByString:@"\n"];
     step(@"12-абзацы");
 
-    for (NSUInteger i = 0; i < codeBlocks.count; i++) {
-        NSString *placeholder = [NSString stringWithFormat:@"\x02CODEBLOCK%lu\x03", (unsigned long)i];
-        text = [text stringByReplacingOccurrencesOfString:placeholder withString:codeBlocks[i]];
-    }
-    step(@"13a-восстановление-код-блоков");
-
-    for (NSUInteger i = 0; i < inlineCodes.count; i++) {
-        NSString *placeholder = [NSString stringWithFormat:@"\x02INLINECODE%lu\x03", (unsigned long)i];
-        text = [text stringByReplacingOccurrencesOfString:placeholder withString:inlineCodes[i]];
-    }
-    step(@"13b-восстановление-инлайн-кода");
-
-    for (NSUInteger i = 0; i < htmlTags.count; i++) {
-        NSString *placeholder = [NSString stringWithFormat:@"\x02HTMLTAG%lu\x03", (unsigned long)i];
-        text = [text stringByReplacingOccurrencesOfString:placeholder withString:htmlTags[i]];
-    }
-    step(@"13c-восстановление-html-тегов");
+    text = GHRestoreMarkdownPlaceholders(text, codeBlocks, inlineCodes, htmlTags);
+    step(@"13-восстановление-плейсхолдеров");
 
     step(@"13d-пропущено-растеризация-бейджиков-отключена");
 
     text = [self restyleRawHTMLTablesInHTML:text];
     step(@"13e-сырые-html-таблицы");
 
-    step(@"13-восстановление-плейсхолдеров");
     return text;
 }
 
@@ -1288,7 +1389,9 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
     if (!input) return nil;
 
     NSUInteger inputLength = strlen(input);
-    NSMutableData *output = [NSMutableData dataWithCapacity:(inputLength * 3) / 4];
+    NSMutableData *output = [NSMutableData dataWithLength:((inputLength * 3) / 4) + 1];
+    uint8_t *outBytes = (uint8_t *)output.mutableBytes;
+    NSUInteger outLen = 0;
 
     uint32_t buffer = 0;
     int bitsCollected = 0;
@@ -1304,18 +1407,61 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
 
         if (bitsCollected >= 8) {
             bitsCollected -= 8;
-            unsigned char byte = (buffer >> bitsCollected) & 0xFF;
-            [output appendBytes:&byte length:1];
+            outBytes[outLen++] = (uint8_t)((buffer >> bitsCollected) & 0xFF);
         }
     }
+    [output setLength:outLen];
 
     NSString *markdown = [[NSString alloc] initWithData:output encoding:NSUTF8StringEncoding];
     markdown = [markdown stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
     return [markdown stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
 }
 
++ (NSDictionary *)cachedRenderedReadmeForKey:(NSString *)key {
+    if (key.length == 0) return nil;
+    NSString *hashed = GHDiskCacheKey(key);
+    NSDictionary *memEntry = [GHRenderedReadmeMemoryCache() objectForKey:hashed];
+    if ([memEntry isKindOfClass:[NSDictionary class]]) return memEntry;
+
+    NSString *path = [[GHRenderedReadmeDiskDirectory() stringByAppendingPathComponent:hashed] stringByAppendingPathExtension:@"plist"];
+    NSDictionary *diskEntry = [NSDictionary dictionaryWithContentsOfFile:path];
+    if ([diskEntry isKindOfClass:[NSDictionary class]]) {
+        [GHRenderedReadmeMemoryCache() setObject:diskEntry forKey:hashed];
+        GHDiskCacheTouch(path);
+        return diskEntry;
+    }
+    return nil;
+}
+
++ (void)cacheRenderedReadme:(NSDictionary *)entry forKey:(NSString *)key {
+    if (![entry isKindOfClass:[NSDictionary class]] || key.length == 0) return;
+    NSString *hashed = GHDiskCacheKey(key);
+    NSDictionary *snapshot = [entry copy];
+    [GHRenderedReadmeMemoryCache() setObject:snapshot forKey:hashed];
+    NSString *path = [[GHRenderedReadmeDiskDirectory() stringByAppendingPathComponent:hashed] stringByAppendingPathExtension:@"plist"];
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+        [snapshot writeToFile:path atomically:YES];
+    });
+}
+
++ (void)clearCaches {
+    [GHInlineImageMemoryCache() removeAllObjects];
+    [GHSignedAttachmentCache() removeAllObjects];
+    [GHRenderedReadmeMemoryCache() removeAllObjects];
+}
+
 + (NSDictionary *)signedUserAttachmentURLsForOwner:(NSString *)owner repo:(NSString *)repo {
     if (owner.length == 0 || repo.length == 0) return @{};
+    NSString *cacheKey = [NSString stringWithFormat:@"%@/%@", owner, repo];
+    NSDictionary *cachedEntry = [GHSignedAttachmentCache() objectForKey:cacheKey];
+    if (cachedEntry) {
+        NSTimeInterval age = [NSDate timeIntervalSinceReferenceDate] - [cachedEntry[@"time"] doubleValue];
+        if (age >= 0 && age < 300.0) {
+            NSDictionary *map = cachedEntry[@"map"];
+            if ([map isKindOfClass:[NSDictionary class]]) return map;
+        }
+    }
+
     NSString *apiURLString = [NSString stringWithFormat:@"https://api.github.com/repos/%@/%@/readme", owner, repo];
     NSURL *apiURL = [NSURL URLWithString:apiURLString];
     if (!apiURL) return @{};
@@ -1359,6 +1505,9 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
         NSString *uuid = [[rawURL substringWithRange:uuidMatch.range] lowercaseString];
         if (!map[uuid]) map[uuid] = rawURL;
     }];
+    if (map.count > 0) {
+        [GHSignedAttachmentCache() setObject:@{@"map": map, @"time": @([NSDate timeIntervalSinceReferenceDate])} forKey:cacheKey];
+    }
     return map;
 }
 
@@ -1397,23 +1546,14 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
     static const NSUInteger kMaxInlinedImages = 6;
     static const NSUInteger kMaxTotalInlinedBytes = 1500 * 1024;
 
-    NSUInteger inlinedCount = 0;
-    NSUInteger inlinedBytes = 0;
-
-    NSMutableArray *diagnostics = [NSMutableArray array];
-
-    NSDictionary *signedByUUID = nil;
+    NSMutableString *result = [html mutableCopy];
+    BOOL preIOS3 = (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0);
     NSRegularExpression *uuidRegex = [NSRegularExpression regularExpressionWithPattern:@"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
                                                                                options:0
                                                                                  error:nil];
 
-    NSMutableString *result = [html mutableCopy];
-    BOOL wsrvFailed = NO;
+    NSMutableArray *inlineTargets = [NSMutableArray array];
     for (NSString *urlString in urls) {
-        NSString *replacement = nil;
-
-        NSMutableArray *attemptFailures = [NSMutableArray array];
-
         BOOL isBadge = ([urlString rangeOfString:@"jsdelivr.com" options:NSCaseInsensitiveSearch].location != NSNotFound);
         if (isBadge) {
             NSString *badgeURL = [self proxiedImageURLStringForURLString:urlString asBadge:YES];
@@ -1425,102 +1565,207 @@ static NSData *GHStreamingDownscalePNGData(NSData *pngData, BOOL asPNG, CGFloat 
             }
             continue;
         }
+        if (inlineTargets.count < kMaxInlinedImages) {
+            [inlineTargets addObject:urlString];
+        }
+    }
 
-        BOOL preIOS3 = (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0);
-        BOOL isUserAttachment = ([urlString rangeOfString:@"github.com/user-attachments/assets/" options:NSCaseInsensitiveSearch].location != NSNotFound);
-        NSMutableArray *candidates = [[self candidateSourceURLStringsForURLString:urlString] mutableCopy];
-        NSString *signedFallbackURL = nil;
-        if (inlinedCount < kMaxInlinedImages && inlinedBytes < kMaxTotalInlinedBytes) {
-            for (NSUInteger ci = 0; ci < candidates.count; ci++) {
-                NSString *candidate = candidates[ci];
-                NSString *candidateHost = [NSURL URLWithString:candidate].host.lowercaseString ?: @"";
-                BOOL isWsrv = [candidateHost isEqualToString:@"wsrv.nl"] || [candidateHost isEqualToString:@"images.weserv.nl"];
-                if (isWsrv && wsrvFailed) continue;
+    NSCache *inlineMemCache = GHInlineImageMemoryCache();
+    NSString *inlineDiskDir = GHInlineImageDiskDirectory();
+    NSMutableDictionary *fetchedDataURIs = [NSMutableDictionary dictionary];
+    NSMutableDictionary *fetchedRawSizes = [NSMutableDictionary dictionary];
+    NSMutableDictionary *fetchedSignedFallbacks = [NSMutableDictionary dictionary];
+    NSMutableDictionary *fetchedGifCandidates = [NSMutableDictionary dictionary];
+    NSMutableDictionary *fetchedFailures = [NSMutableDictionary dictionary];
 
-                NSString *failureReason = nil;
-                NSData *imageData = [self imageDataByFetchingURLString:candidate
-                                                               timeout:(isWsrv ? 4.0 : 15.0)
-                                                         failureReason:&failureReason];
+    NSMutableArray *uncachedTargets = [NSMutableArray array];
+    for (NSString *urlString in inlineTargets) {
+        NSString *imgCacheKey = GHDiskCacheKey([NSString stringWithFormat:@"%@|%d", urlString, preIOS3 ? 1 : 0]);
+        NSString *cachedDataURI = [inlineMemCache objectForKey:imgCacheKey];
+        if (!cachedDataURI) {
+            NSString *diskPath = [[inlineDiskDir stringByAppendingPathComponent:imgCacheKey] stringByAppendingPathExtension:@"uri"];
+            cachedDataURI = [NSString stringWithContentsOfFile:diskPath encoding:NSASCIIStringEncoding error:NULL];
+            if (cachedDataURI.length > 0) {
+                [inlineMemCache setObject:cachedDataURI forKey:imgCacheKey];
+                GHDiskCacheTouch(diskPath);
+            }
+        }
+        if (cachedDataURI.length > 0) {
+            fetchedDataURIs[urlString] = cachedDataURI;
+            fetchedRawSizes[urlString] = @((cachedDataURI.length * 3) / 4);
+        } else {
+            [uncachedTargets addObject:urlString];
+        }
+    }
 
-                if (imageData.length == 0) {
-                    if (isWsrv) wsrvFailed = YES;
-                    [attemptFailures addObject:[NSString stringWithFormat:@"%@ — %@",
-                                                candidateHost.length > 0 ? candidateHost : candidate,
-                                                failureReason ?: @"нет данных"]];
-                    // Lazily try GitHub API signed URL only after all direct/proxy candidates fail (e.g. private repo).
-                    if (ci + 1 == candidates.count && isUserAttachment && signedByUUID == nil) {
-                        signedByUUID = [self signedUserAttachmentURLsForOwner:ownerLogin repo:repoName] ?: @{};
-                        if (uuidRegex && signedByUUID.count > 0) {
-                            NSTextCheckingResult *uuidMatch = [uuidRegex firstMatchInString:urlString options:0 range:NSMakeRange(0, urlString.length)];
-                            if (uuidMatch) {
-                                NSString *su = signedByUUID[[[urlString substringWithRange:uuidMatch.range] lowercaseString]];
-                                if (su.length > 0) {
-                                    signedFallbackURL = su;
-                                    [candidates addObject:su];
+    if (uncachedTargets.count > 0) {
+        NSObject *stateLock = [[NSObject alloc] init];
+        __block BOOL wsrvFailed = NO;
+        __block NSDictionary *signedByUUID = nil;
+
+        NSOperationQueue *fetchQueue = [[NSOperationQueue alloc] init];
+        fetchQueue.maxConcurrentOperationCount = (uncachedTargets.count > 1) ? 3 : 1;
+
+        for (NSString *urlString in uncachedTargets) {
+            [fetchQueue addOperationWithBlock:^{
+                BOOL isUserAttachment = ([urlString rangeOfString:@"github.com/user-attachments/assets/" options:NSCaseInsensitiveSearch].location != NSNotFound);
+                NSMutableArray *candidates = [[self candidateSourceURLStringsForURLString:urlString] mutableCopy];
+                NSMutableArray *attemptFailures = [NSMutableArray array];
+                NSString *signedFallbackURL = nil;
+                NSString *gifCandidateURL = nil;
+                NSString *dataURI = nil;
+                NSUInteger approxBytes = 0;
+
+                for (NSUInteger ci = 0; ci < candidates.count; ci++) {
+                    NSString *candidate = candidates[ci];
+                    NSString *candidateHost = [NSURL URLWithString:candidate].host.lowercaseString ?: @"";
+                    BOOL isWsrv = [candidateHost isEqualToString:@"wsrv.nl"] || [candidateHost isEqualToString:@"images.weserv.nl"];
+                    BOOL skipWsrv = NO;
+                    if (isWsrv) {
+                        @synchronized (stateLock) { skipWsrv = wsrvFailed; }
+                    }
+                    if (skipWsrv) continue;
+
+                    NSString *failureReason = nil;
+                    NSData *imageData = [self imageDataByFetchingURLString:candidate
+                                                                   timeout:(isWsrv ? 4.0 : 15.0)
+                                                             failureReason:&failureReason];
+
+                    if (imageData.length == 0) {
+                        if (isWsrv) {
+                            @synchronized (stateLock) { wsrvFailed = YES; }
+                        }
+                        [attemptFailures addObject:[NSString stringWithFormat:@"%@ — %@",
+                                                    candidateHost.length > 0 ? candidateHost : candidate,
+                                                    failureReason ?: @"нет данных"]];
+                        // Lazily try GitHub API signed URL only after all direct/proxy candidates fail (e.g. private repo).
+                        if (ci + 1 == candidates.count && isUserAttachment) {
+                            NSDictionary *resolvedMap = nil;
+                            @synchronized (stateLock) {
+                                if (signedByUUID == nil) {
+                                    signedByUUID = [self signedUserAttachmentURLsForOwner:ownerLogin repo:repoName] ?: @{};
+                                }
+                                resolvedMap = signedByUUID;
+                            }
+                            if (uuidRegex && resolvedMap.count > 0) {
+                                NSTextCheckingResult *uuidMatch = [uuidRegex firstMatchInString:urlString options:0 range:NSMakeRange(0, urlString.length)];
+                                if (uuidMatch) {
+                                    NSString *su = resolvedMap[[[urlString substringWithRange:uuidMatch.range] lowercaseString]];
+                                    if (su.length > 0) {
+                                        signedFallbackURL = su;
+                                        [candidates addObject:su];
+                                    }
                                 }
                             }
                         }
+                        continue;
                     }
-                    continue;
-                }
 
-                const unsigned char *rawBytes = (const unsigned char *)imageData.bytes;
-                BOOL isJPEG = (imageData.length >= 4 && rawBytes[0] == 0xFF && rawBytes[1] == 0xD8);
-                BOOL gif = imageData.length >= 6 && (memcmp(rawBytes, "GIF87a", 6) == 0 ||
-                                                     memcmp(rawBytes, "GIF89a", 6) == 0);
-                NSData *compressed = nil;
-                NSString *mimeType = nil;
-                if (isWsrv && isJPEG && imageData.length <= (preIOS3 ? 48 * 1024 : 160 * 1024)) {
-                    compressed = imageData;
-                    mimeType = @"image/jpeg";
-                } else if (gif && (!preIOS3 || imageData.length <= 48 * 1024)) {
-                    compressed = imageData;
-                    mimeType = @"image/gif";
-                } else if (preIOS3) {
-                    compressed = [self downscaledImageDataFromImageData:imageData
-                                                                 asPNG:NO
-                                                              maxWidth:300.0
-                                                               quality:0.72];
-                    if (compressed.length > 48 * 1024) {
-                        NSData *smaller = [self downscaledImageDataFromImageData:compressed
-                                                                           asPNG:NO
-                                                                        maxWidth:240.0
-                                                                         quality:0.55];
-                        if (smaller.length > 0) compressed = smaller;
+                    const unsigned char *rawBytes = (const unsigned char *)imageData.bytes;
+                    BOOL isJPEG = (imageData.length >= 4 && rawBytes[0] == 0xFF && rawBytes[1] == 0xD8);
+                    BOOL gif = imageData.length >= 6 && (memcmp(rawBytes, "GIF87a", 6) == 0 ||
+                                                         memcmp(rawBytes, "GIF89a", 6) == 0);
+                    NSData *compressed = nil;
+                    NSString *mimeType = nil;
+                    if (isWsrv && isJPEG && imageData.length <= (preIOS3 ? 48 * 1024 : 160 * 1024)) {
+                        compressed = imageData;
+                        mimeType = @"image/jpeg";
+                    } else if (gif && (!preIOS3 || imageData.length <= 48 * 1024)) {
+                        compressed = imageData;
+                        mimeType = @"image/gif";
+                        gifCandidateURL = candidate;
+                    } else if (preIOS3) {
+                        compressed = [self downscaledImageDataFromImageData:imageData
+                                                                     asPNG:NO
+                                                                  maxWidth:300.0
+                                                                   quality:0.72];
+                        if (compressed.length > 48 * 1024) {
+                            NSData *smaller = [self downscaledImageDataFromImageData:compressed
+                                                                               asPNG:NO
+                                                                            maxWidth:240.0
+                                                                             quality:0.55];
+                            if (smaller.length > 0) compressed = smaller;
+                        }
+                        mimeType = @"image/jpeg";
+                    } else {
+                        compressed = [self downscaledImageDataFromImageData:imageData
+                                                                     asPNG:NO
+                                                                  maxWidth:640.0
+                                                                   quality:0.6];
+                        mimeType = @"image/jpeg";
                     }
-                    mimeType = @"image/jpeg";
-                } else {
-                    compressed = [self downscaledImageDataFromImageData:imageData
-                                                                 asPNG:NO
-                                                              maxWidth:640.0
-                                                               quality:0.6];
-                    mimeType = @"image/jpeg";
-                }
-                if (compressed.length == 0) {
-                    [attemptFailures addObject:[NSString stringWithFormat:@"%@ — не удалось разобрать как картинку (%lu Б)",
-                                                candidateHost.length > 0 ? candidateHost : candidate,
-                                                (unsigned long)imageData.length]];
-                    continue;
-                }
+                    if (compressed.length == 0) {
+                        [attemptFailures addObject:[NSString stringWithFormat:@"%@ — не удалось разобрать как картинку (%lu Б)",
+                                                    candidateHost.length > 0 ? candidateHost : candidate,
+                                                    (unsigned long)imageData.length]];
+                        continue;
+                    }
 
-                if ((inlinedBytes + compressed.length) > kMaxTotalInlinedBytes) {
-                    if (gif) replacement = [self escapeHTMLAttribute:candidate];
+                    NSString *base64 = [self base64StringFromData:compressed];
+                    if (base64.length == 0) break;
+                    dataURI = [NSString stringWithFormat:@"data:%@;base64,%@", mimeType, base64];
+                    approxBytes = compressed.length;
                     break;
                 }
 
-                NSString *base64 = [self base64StringFromData:compressed];
-                if (base64.length == 0) break;
-                replacement = [NSString stringWithFormat:@"data:%@;base64,%@", mimeType, base64];
-                inlinedCount += 1;
-                inlinedBytes += compressed.length;
-                break;
+                if (dataURI.length > 0) {
+                    NSString *imgCacheKey = GHDiskCacheKey([NSString stringWithFormat:@"%@|%d", urlString, preIOS3 ? 1 : 0]);
+                    [inlineMemCache setObject:dataURI forKey:imgCacheKey];
+                    NSString *diskPath = [[inlineDiskDir stringByAppendingPathComponent:imgCacheKey] stringByAppendingPathExtension:@"uri"];
+                    NSString *dataURICopy = [dataURI copy];
+                    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+                        [dataURICopy writeToFile:diskPath atomically:YES encoding:NSASCIIStringEncoding error:NULL];
+                    });
+                }
+
+                @synchronized (stateLock) {
+                    if (dataURI.length > 0) {
+                        fetchedDataURIs[urlString] = dataURI;
+                        fetchedRawSizes[urlString] = @(approxBytes);
+                    }
+                    if (gifCandidateURL.length > 0) {
+                        fetchedGifCandidates[urlString] = gifCandidateURL;
+                    }
+                    if (signedFallbackURL.length > 0) {
+                        fetchedSignedFallbacks[urlString] = signedFallbackURL;
+                    }
+                    if (attemptFailures.count > 0) {
+                        fetchedFailures[urlString] = attemptFailures;
+                    }
+                }
+            }];
+        }
+        [fetchQueue waitUntilAllOperationsAreFinished];
+    }
+
+    NSUInteger inlinedCount = 0;
+    NSUInteger inlinedBytes = 0;
+    NSMutableArray *diagnostics = [NSMutableArray array];
+
+    for (NSString *urlString in urls) {
+        BOOL isBadge = ([urlString rangeOfString:@"jsdelivr.com" options:NSCaseInsensitiveSearch].location != NSNotFound);
+        if (isBadge) continue;
+
+        NSString *replacement = nil;
+        if (inlinedCount < kMaxInlinedImages && inlinedBytes < kMaxTotalInlinedBytes) {
+            NSString *dataURI = fetchedDataURIs[urlString];
+            NSUInteger approxBytes = [fetchedRawSizes[urlString] unsignedIntegerValue];
+            if (dataURI.length > 0) {
+                if ((inlinedBytes + approxBytes) <= kMaxTotalInlinedBytes) {
+                    replacement = dataURI;
+                    inlinedCount += 1;
+                    inlinedBytes += approxBytes;
+                } else {
+                    NSString *gifURL = fetchedGifCandidates[urlString];
+                    if (gifURL.length > 0) replacement = [self escapeHTMLAttribute:gifURL];
+                }
             }
         }
 
         if (replacement.length == 0) {
-            if (attemptFailures.count > 0) {
-                [diagnostics addObjectsFromArray:attemptFailures];
-            }
+            NSArray *failures = fetchedFailures[urlString];
+            if (failures.count > 0) [diagnostics addObjectsFromArray:failures];
+            NSString *signedFallbackURL = fetchedSignedFallbacks[urlString];
             replacement = signedFallbackURL.length > 0 ? signedFallbackURL : [self proxiedImageURLStringForURLString:urlString];
         }
 

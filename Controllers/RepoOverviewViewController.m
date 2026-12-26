@@ -16,6 +16,7 @@
 #import "AppDelegate.h"
 #import "GHAPIClient.h"
 #import "GHAuthManager.h"
+#import "GHDiskCache.h"
 #import "GHMarkdownRenderer.h"
 #import "GHThemeManager.h"
 #import "PublicProfileViewController.h"
@@ -204,12 +205,16 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
         [weakHeaderSelf toggleStar];
     };
 
-    [self fetchRepoDetailIfNeeded];
     [self fetchReadme];
-    [self fetchStarStatusIfNeeded];
-    [self fetchLatestRelease];
-    [self fetchPullRequestPresence];
-    [self fetchActionsPresence];
+    [self fetchRepoDetailIfNeeded];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakHeaderSelf) strongSelf = weakHeaderSelf;
+        if (!strongSelf) return;
+        [strongSelf fetchStarStatusIfNeeded];
+        [strongSelf fetchLatestRelease];
+        [strongSelf fetchPullRequestPresence];
+        [strongSelf fetchActionsPresence];
+    });
 
     if (GHPullToRefreshAvailable()) {
         self.refreshControl = [[UIRefreshControl alloc] init];
@@ -417,9 +422,35 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 
         if (!error && base64Content.length > 0) {
             strongSelf.readmeFullHTMLPending = YES;
+            NSString *readmeSHA = [strongSelf safeStringForKey:@"sha" inDict:readmeDict];
+            NSString *branch = [strongSelf repoDefaultBranch] ?: @"HEAD";
+            BOOL preIOS3 = (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0);
             dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
                 __strong typeof(weakSelf) bgSelf = weakSelf;
                 if (!bgSelf || bgSelf.readmeRenderGeneration != generation) return;
+
+                NSString *contentID = readmeSHA.length > 0 ? readmeSHA : GHDiskCacheKey(base64Content);
+                NSString *renderCacheKey = [NSString stringWithFormat:@"v1|%@|%@|%@|%@|%d",
+                                            ownerLogin, repoName, branch, contentID, preIOS3 ? 1 : 0];
+                NSDictionary *cached = [GHMarkdownRenderer cachedRenderedReadmeForKey:renderCacheKey];
+                NSString *cachedPreview = [cached[@"preview"] isKindOfClass:[NSString class]] ? cached[@"preview"] : nil;
+                NSString *cachedFullBody = [cached[@"fullBody"] isKindOfClass:[NSString class]] ? cached[@"fullBody"] : nil;
+                if (cachedPreview.length > 0 && cachedFullBody.length > 0) {
+                    NSString *cachedFullHTML = [GHMarkdownRenderer htmlDocumentWrappingBody:cachedFullBody];
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        __strong typeof(weakSelf) strongSelf2 = weakSelf;
+                        if (!strongSelf2 || strongSelf2.readmeRenderGeneration != generation) return;
+                        strongSelf2.readmeLoading = NO;
+                        strongSelf2.readmeLoadAttempted = YES;
+                        strongSelf2.readmeInlineBodyHTML = cachedPreview;
+                        [strongSelf2 loadInlineReadme];
+                        strongSelf2.readmeFullHTML = cachedFullHTML;
+                        strongSelf2.readmeFullHTMLPending = NO;
+                        [strongSelf2 notifyReadmeFullHTMLReady:cachedFullHTML];
+                        [strongSelf2 openFullReadmeForRestoreIfNeeded];
+                    });
+                    return;
+                }
 
                 NSString *markdownText = [GHMarkdownRenderer markdownFromBase64Content:base64Content];
                 markdownText = [bgSelf flattenDetailsSummaryTags:markdownText];
@@ -452,6 +483,11 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 
                 BOOL singleChunk = (chunks.count == 1);
                 NSString *singleFullHTML = singleChunk ? [GHMarkdownRenderer htmlDocumentWrappingBody:firstChunkHTML] : nil;
+
+                if (singleChunk && previewBody.length > 0) {
+                    [GHMarkdownRenderer cacheRenderedReadme:@{@"preview": previewBody, @"fullBody": firstChunkHTML}
+                                                     forKey:renderCacheKey];
+                }
 
                 dispatch_async(dispatch_get_main_queue(), ^{
                     __strong typeof(weakSelf) strongSelf2 = weakSelf;
@@ -486,6 +522,11 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
                     NSString *fullBody = [chunkBodies componentsJoinedByString:@""];
                     NSString *fullHTML = [GHMarkdownRenderer htmlDocumentWrappingBody:fullBody];
 
+                    if (previewBody.length > 0 && fullBody.length > 0) {
+                        [GHMarkdownRenderer cacheRenderedReadme:@{@"preview": previewBody, @"fullBody": fullBody}
+                                                         forKey:renderCacheKey];
+                    }
+
                     dispatch_async(dispatch_get_main_queue(), ^{
                         __strong typeof(weakSelf) strongSelf3 = weakSelf;
                         if (!strongSelf3 || strongSelf3.readmeRenderGeneration != generation) return;
@@ -517,28 +558,37 @@ static NSString *GHRepoRelativeDate(NSString *isoString) {
 }
 
 - (NSString *)flattenDetailsSummaryTags:(NSString *)markdown {
-    NSMutableString *text = [(markdown ?: @"") mutableCopy];
+    if (markdown.length == 0) return @"";
+    if ([markdown rangeOfString:@"<details" options:NSCaseInsensitiveSearch].location == NSNotFound &&
+        [markdown rangeOfString:@"<summary" options:NSCaseInsensitiveSearch].location == NSNotFound) {
+        return markdown;
+    }
 
-    NSRegularExpression *detailsOpen = [NSRegularExpression regularExpressionWithPattern:@"<details[^>]*>"
-                                                                                   options:NSRegularExpressionCaseInsensitive
-                                                                                     error:nil];
+    static NSRegularExpression *detailsOpen = nil;
+    static NSRegularExpression *detailsClose = nil;
+    static NSRegularExpression *summaryOpen = nil;
+    static NSRegularExpression *summaryClose = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        detailsOpen = [NSRegularExpression regularExpressionWithPattern:@"<details[^>]*>"
+                                                              options:NSRegularExpressionCaseInsensitive
+                                                                error:nil];
+        detailsClose = [NSRegularExpression regularExpressionWithPattern:@"</details\\s*>"
+                                                               options:NSRegularExpressionCaseInsensitive
+                                                                 error:nil];
+        summaryOpen = [NSRegularExpression regularExpressionWithPattern:@"<summary[^>]*>"
+                                                              options:NSRegularExpressionCaseInsensitive
+                                                                error:nil];
+        summaryClose = [NSRegularExpression regularExpressionWithPattern:@"</summary\\s*>"
+                                                               options:NSRegularExpressionCaseInsensitive
+                                                                 error:nil];
+    });
+
+    NSMutableString *text = [markdown mutableCopy];
     [detailsOpen replaceMatchesInString:text options:0 range:NSMakeRange(0, text.length) withTemplate:@""];
-
-    NSRegularExpression *detailsClose = [NSRegularExpression regularExpressionWithPattern:@"</details\\s*>"
-                                                                                    options:NSRegularExpressionCaseInsensitive
-                                                                                      error:nil];
     [detailsClose replaceMatchesInString:text options:0 range:NSMakeRange(0, text.length) withTemplate:@""];
-
-    NSRegularExpression *summaryOpen = [NSRegularExpression regularExpressionWithPattern:@"<summary[^>]*>"
-                                                                                   options:NSRegularExpressionCaseInsensitive
-                                                                                     error:nil];
     [summaryOpen replaceMatchesInString:text options:0 range:NSMakeRange(0, text.length) withTemplate:@"**"];
-
-    NSRegularExpression *summaryClose = [NSRegularExpression regularExpressionWithPattern:@"</summary\\s*>"
-                                                                                    options:NSRegularExpressionCaseInsensitive
-                                                                                      error:nil];
     [summaryClose replaceMatchesInString:text options:0 range:NSMakeRange(0, text.length) withTemplate:@"**\n"];
-
     return text;
 }
 

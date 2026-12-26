@@ -38,6 +38,10 @@
                                      ownerLogin:(NSString *)ownerLogin
                                        repoName:(NSString *)repoName;
 
++ (NSDictionary *)cachedRenderedReadmeForKey:(NSString *)key;
++ (void)cacheRenderedReadme:(NSDictionary *)entry forKey:(NSString *)key;
++ (void)clearCaches;
+
 + (NSString *)downscaleRemoteImagesInHTML:(NSString *)html;
 
 + (NSString *)htmlDocumentWrappingBody:(NSString *)bodyHTML pixelWidth:(CGFloat)pixelWidth;

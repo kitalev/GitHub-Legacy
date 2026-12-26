@@ -3,6 +3,7 @@
 #import "GHAPIClient.h"
 #import "GHAvatarLoader.h"
 #import "GHIconRenderer.h"
+#import "GHMarkdownRenderer.h"
 #import "GHLegacyRefreshControl.h"
 #import "GHLegacyRuntime.h"
 #import "GHLocalization.h"
@@ -60,6 +61,7 @@ void GHClearTransientMemoryCaches(void) {
     [[NSURLCache sharedURLCache] removeAllCachedResponses];
     [[GHAPIClient sharedClient] clearMemoryCache];
     [[GHAvatarLoader sharedLoader] clearMemoryCache];
+    [GHMarkdownRenderer clearCaches];
     [GHIconRenderer clearCache];
 }
 
