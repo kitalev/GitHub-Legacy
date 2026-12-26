@@ -51,7 +51,6 @@ static UIImage *GHContribLegacySwatch(NSInteger level) {
         [swatch fill];
         [swatch addClip];
 
-        // Empty days are recessed. Days with activity have a raised, glossy face.
         CGFloat highlight = dark ? 0.17 : 0.36;
         [[UIColor colorWithWhite:1 alpha:highlight] setFill];
         UIRectFillUsingBlendMode(CGRectMake(1, level ? 1 : kGHContribSquare - 2, kGHContribSquare - 2, 1),
@@ -116,7 +115,6 @@ static NSString *GHContribMonthName(NSInteger month) {
         if (month == 0 || month == previousMonth) continue;
         BOOL first = previousMonth == 0;
         previousMonth = month;
-        // The first column usually belongs to the tail of a month; label it only if it has room.
         if (first && i + 2 < self.weeks.count && GHContribMonth(self.weeks[i + 2]) != month) continue;
         CGFloat x = i * kGHContribStep;
         if (x < lastLabelEnd + 4) continue;
@@ -284,7 +282,6 @@ static NSString *GHContribMonthName(NSInteger month) {
     CGFloat gridLeft = kGHContribPadding + kGHContribDayLabelWidth;
     CGFloat visibleWidth = MAX(0, width - gridLeft - kGHContribPadding);
     CGFloat previousWidth = self.scrollView.frame.size.width;
-    // A wide screen shows the whole year: centre it instead of leaving a gap on the right.
     CGFloat slack = MAX(0, floor((visibleWidth - gridSize.width) / 2.0));
     self.scrollView.frame = CGRectMake(gridLeft + slack, kGHContribPadding, MIN(visibleWidth, gridSize.width), gridSize.height);
     self.gridView.frame = CGRectMake(0, 0, gridSize.width, gridSize.height);

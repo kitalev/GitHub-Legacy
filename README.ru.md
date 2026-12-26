@@ -69,8 +69,8 @@ https://kitalev.github.io/repo/
 Либо через терминал:
 
 ```bash
-dpkg -i GitHubLegacy_2.1_rootful_iOS3-14.deb    # rootful
-dpkg -i GitHubLegacy_2.1_rootless_iOS15+.deb    # rootless
+dpkg -i GitHubLegacy_2.2_rootful_iOS3-14.deb    # rootful
+dpkg -i GitHubLegacy_2.2_rootless_iOS15+.deb    # rootless
 ```
 
 ### Из последнего релиза (.ipa)
@@ -114,7 +114,7 @@ make ipa FINALPACKAGE=1 PACKAGE_FORMAT=ipa
 
 Готовые `.deb` и `.ipa` появятся в `.theos/packages/`.
 Rootful-пакет `.deb` выбирает иконку домашнего экрана при установке.
-Сборка IPA создаёт `GitHubLegacy_2.1.ipa` с глянцевой иконкой для всех поддерживаемых версий iOS.
+Сборка IPA создаёт `GitHubLegacy_2.2.ipa` с глянцевой иконкой для всех поддерживаемых версий iOS.
 
 ## Удаление
 

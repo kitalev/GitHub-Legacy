@@ -2,6 +2,15 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 2.2
+
+- Added iOS 2.0+ (`armv6`) support, including classic dyld binding, compatibility layers, and iOS 2.1.1 UI rendering fixes.
+- Optimized performance, caching, and memory usage for low-end devices.
+- Sped up README loading with caching, parallel image loading, and faster parsing.
+- Added link actions, a branch picker, retry alerts, and gist/file sharing.
+- Redrew the skeuomorphic share icon and polished both minimalist and skeuomorphic styles on iOS 2 (dark/light cells, switches, search bar, Cancel button, rounded cards, and Issues UI).
+- Fixed iOS 2.1.1 HTML table scrolling, sponsor image loading/proxying, Trending mirrors/gzip/parsing, Twemoji reactions, and WebThread/weak-reference crashes.
+
 ## 2.1
 
 - Added support for iOS 3, a sidebar on iPad, and a choice of minimalist and skeuomorphic styles.

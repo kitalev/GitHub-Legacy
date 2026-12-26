@@ -283,7 +283,6 @@ static void GHStartObservingKeyboard(void) {
 static NSURL *GHLegacyAppURLForGitHubURL(NSURL *url) {
     if (!GHIsGitHubURL(url) || !GHRedirectEnabled()) return nil;
 
-    // Encode the whole URL as a single query value, including any existing escapes.
     NSCharacterSet *urlValueCharacters = [NSCharacterSet characterSetWithCharactersInString:
         @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"];
     NSString *encoded = [url.absoluteString stringByAddingPercentEncodingWithAllowedCharacters:urlValueCharacters];
@@ -328,7 +327,6 @@ static BOOL GHCanRedirectSafari8Navigation(void) {
 - (void)_applicationOpenURL:(NSURL *)url payload:(id)payload {
     id source = [payload isKindOfClass:[NSDictionary class]]
         ? [payload objectForKey:@"UIApplicationLaunchOptionsSourceApplicationKey"] : nil;
-    // GitHub Legacy can send files and unsupported pages back to Safari.
     if (![source isEqual:@"com.githublegacy.app"] && ![source isEqual:@"com.githublegacy.ipa"] &&
         GHTryOpenGitHubURLOnSafari8(url)) {
         return;
@@ -434,7 +432,6 @@ static BOOL GHRedirectSafari8SelectedCompletion(UIViewController *controller, UI
 %hook CatalogViewController
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    // Choosing a preloaded Top Hit can activate a tab without starting a new load.
     if (GHRedirectSafari8SelectedCompletion((UIViewController *)self, tableView, indexPath)) return;
 
     BOOL wasSubmitting = gGHSubmittingSafari8Address;
@@ -553,7 +550,6 @@ static BOOL GHRedirectSafari8Link(WKNavigationAction *action) {
 
     GHStartObservingKeyboard();
     if (isIOS8) {
-        // Safari can preload its Top Hit while the address field is still being edited.
         Class addressFieldClass = objc_getClass("UnifiedField");
         if (class_getInstanceMethod(addressFieldClass, @selector(becomeFirstResponder))) {
             %init(GHRedirectHooksSafari8AddressField, UnifiedField = addressFieldClass);
@@ -568,17 +564,14 @@ static BOOL GHRedirectSafari8Link(WKNavigationAction *action) {
             %init(GHRedirectHooksSafari8CompletionList, CompletionListTableViewController = completionListClass);
         }
 
-        // Incoming URLs reach UIApplication before Safari starts a WebKit navigation.
         Class safariApplication = objc_getClass("Application");
         if (class_getInstanceMethod(safariApplication, @selector(_applicationOpenURL:payload:))) {
             %init(GHRedirectHooksSafari8ExternalURL, Application = safariApplication);
         }
 
-        // Safari 8 uses TabDocumentWK2 for WebKit navigation policy.
         Class tabDocumentWK2Class = objc_getClass("TabDocumentWK2");
         Class safariDocumentClass = tabDocumentWK2Class ?: objc_getClass("TabDocument");
 
-        // The address bar starts a user-driven document load before WebKit classifies it.
         if (class_getInstanceMethod(safariDocumentClass, @selector(loadURL:userDriven:))) {
             %init(GHRedirectHooksSafari8LoadURL, TabDocumentWK2 = safariDocumentClass);
         }

@@ -24,110 +24,104 @@ fi)
 endif
 
 LEGACY_ARCH_TARGET = $(if $(filter arm64 arm64e,$(THEOS_CURRENT_ARCH)),-target $(THEOS_CURRENT_ARCH)-apple-ios5.0)
-# iPhone OS 2 reserves r9 even though the 3.1 compiler target permits scratch use.
 LEGACY_ARCH_CFLAGS = $(LEGACY_ARCH_TARGET) $(if $(filter armv6,$(THEOS_CURRENT_ARCH)),-isysroot $(ARMV6_SDK) -marm -ffixed-r9)
 LEGACY_ARCH_LDFLAGS = $(LEGACY_ARCH_TARGET) $(if $(filter armv6,$(THEOS_CURRENT_ARCH)),-isysroot $(ARMV6_SDK) -F$(ARMV6_SDK)/VendorFrameworks)
-# iPhone OS 2 and 3 need classic dyld binding. Link armv6 for 2.0 and armv7 for 3.0.
-# Compiling still targets 3.1, the first release clang emits
-# weak class references for; without them every class newer than the device stops the launch.
-# Fortify and stack-protector helpers are left out of the 32-bit slices.
 APP_IOS3_TARGET = $(if $(filter armv6 armv7,$(THEOS_CURRENT_ARCH)),-target $(THEOS_CURRENT_ARCH)-apple-ios3.1)
 APP_IOS3_LDTARGET = $(if $(filter armv6 armv7,$(THEOS_CURRENT_ARCH)),-target $(THEOS_CURRENT_ARCH)-apple-ios$(if $(filter armv6,$(THEOS_CURRENT_ARCH)),2.0,3.0))
 APP_IOS3_CFLAGS = $(if $(filter armv6 armv7,$(THEOS_CURRENT_ARCH)),-D_FORTIFY_SOURCE=0 -fno-stack-protector)
-ASSOCIATION_CFLAGS = -include $(CURDIR)/Core/GHLegacyAssociation.h
+ASSOCIATION_CFLAGS = -include $(CURDIR)/Core/Compat/GHLegacyAssociation.h
 
 include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME = GitHubLegacy
 
-GitHubLegacy_FILES = Core/GHLegacyRuntime.m Core/GHLegacyDyldGlue.m Core/GHLegacyAssociation.m Core/GHLegacyiOS3.m Core/GHLegacyiOS2.m Core/GHLegacyRegex.m Core/GHLegacyBezierPath.m \
-	App/main.m App/AppDelegate.m Core/GHLegacyStart.m \
-	Core/GHTrendingClient.m \
-	Controllers/ExploreViewController.m \
-	Controllers/NotificationsViewController.m \
-	Controllers/CommentComposeViewController.m \
-	Controllers/ActionsRunsViewController.m \
-	Controllers/ActionsRunDetailViewController.m Controllers/GHSidebarViewController.m \
-	Controllers/RepoSearchViewController.m \
-	Controllers/RepoOverviewViewController.m \
-	Controllers/RepoDetailViewController.m \
-	Controllers/ReleaseDetailViewController.m \
-	Controllers/StarredReposViewController.m \
-	Controllers/ProfileViewController.m \
-	Controllers/CommitHistoryViewController.m \
-	Controllers/CommitDetailViewController.m \
-	Controllers/ReadmeViewController.m \
-	Controllers/IssueListViewController.m \
+GitHubLegacy_FILES = Core/Compat/GHLegacyRuntime.m Core/Compat/GHLegacyDyldGlue.m Core/Compat/GHLegacyAssociation.m Core/Compat/GHLegacyiOS3.m Core/Compat/GHLegacyiOS2.m Core/Compat/GHLegacyRegex.m Core/Compat/GHLegacyBezierPath.m \
+	App/main.m App/AppDelegate.m Core/Compat/GHLegacyStart.m \
+	Core/API/GHTrendingClient.m \
+	Controllers/Main/ExploreViewController.m \
+	Controllers/Actions/NotificationsViewController.m \
+	Controllers/Issues/CommentComposeViewController.m \
+	Controllers/Actions/ActionsRunsViewController.m \
+	Controllers/Actions/ActionsRunDetailViewController.m Controllers/Main/GHSidebarViewController.m \
+	Controllers/Repo/RepoSearchViewController.m \
+	Controllers/Repo/RepoOverviewViewController.m \
+	Controllers/Repo/RepoDetailViewController.m \
+	Controllers/Repo/ReleaseDetailViewController.m \
+	Controllers/Profile/StarredReposViewController.m \
+	Controllers/Profile/ProfileViewController.m \
+	Controllers/Repo/CommitHistoryViewController.m \
+	Controllers/Repo/CommitDetailViewController.m \
+	Controllers/Repo/ReadmeViewController.m \
+	Controllers/Issues/IssueListViewController.m \
 	Cells/GHIssueCell.m \
-	Controllers/IssueDetailViewController.m \
-	Controllers/IssueTemplatePickerViewController.m \
-	Controllers/NewIssueViewController.m \
-	Controllers/GHFileBrowserViewController.m \
-	Core/GHAttachmentUploader.m \
-	Core/GHWebSession.m \
-	Controllers/WebLoginViewController.m \
-	Core/GHIssueTemplate.m \
-	Core/GHYAMLParser.m \
-	Controllers/PullRequestListViewController.m \
-	Controllers/PullRequestDetailViewController.m \
+	Controllers/Issues/IssueDetailViewController.m \
+	Controllers/Issues/IssueTemplatePickerViewController.m \
+	Controllers/Issues/NewIssueViewController.m \
+	Controllers/Repo/GHFileBrowserViewController.m \
+	Core/API/GHAttachmentUploader.m \
+	Core/Auth/GHWebSession.m \
+	Controllers/Auth/WebLoginViewController.m \
+	Core/API/GHIssueTemplate.m \
+	Core/API/GHYAMLParser.m \
+	Controllers/Issues/PullRequestListViewController.m \
+	Controllers/Issues/PullRequestDetailViewController.m \
 	Cells/GHPullRequestCell.m \
-	Controllers/ForkListViewController.m \
-	Controllers/RepoFilesViewController.m \
-	Core/GHAPIClient.m \
-	Core/GHAuthManager.m \
-	Core/GHDeviceLogin.m \
-	Core/GHLoginSuccessView.m \
-	Core/GHProfileHeaderView.m \
-	Core/GHRepoHeaderView.m \
-	Core/GHTimelineRenderer.m \
-	Controllers/GHProfileBaseViewController.m \
+	Controllers/Repo/ForkListViewController.m \
+	Controllers/Repo/RepoFilesViewController.m \
+	Core/API/GHAPIClient.m \
+	Core/Auth/GHAuthManager.m \
+	Core/Auth/GHDeviceLogin.m \
+	Core/UI/GHLoginSuccessView.m \
+	Core/UI/GHProfileHeaderView.m \
+	Core/UI/GHRepoHeaderView.m \
+	Core/Rendering/GHTimelineRenderer.m \
+	Controllers/Profile/GHProfileBaseViewController.m \
 	Cells/GHPinnedReposCell.m \
 	Cells/GHContributionsCell.m \
-	Core/GHMarkdownRenderer.m \
-	Core/DownloadManager.m \
-	Core/GHAppUpdater.m \
-	Controllers/DownloadHistoryViewController.m \
-	Controllers/SettingsViewController.m \
-	Core/GHAvatarLoader.m Core/GHDiskCache.m Core/GHTwemojiURLProtocol.m Core/GHLegacySVGURLProtocol.m Core/GHListPager.m Core/GHEmojiShortcodes.m \
-	Core/GHThemeManager.m \
-	Core/GHIconRenderer.m \
-	Core/GHCompat.m \
-	Core/GHLegacyRefreshControl.m \
-	Core/GHLegacyScopeBar.m \
-	Core/GHFoundationCompat.m \
-	Core/GHARCLite.m \
-	Core/GHLegacyPolyfills.m \
-	Core/GHJSONSerialization.m \
-	Core/GHURLRouter.m \
-	Controllers/ProfileRepoListViewController.m \
-	Controllers/GHUserListViewController.m \
+	Core/Rendering/GHMarkdownRenderer.m \
+	Core/API/DownloadManager.m \
+	Core/API/GHAppUpdater.m \
+	Controllers/Settings/DownloadHistoryViewController.m \
+	Controllers/Settings/SettingsViewController.m \
+	Core/API/GHAvatarLoader.m Core/API/GHDiskCache.m Core/Rendering/GHTwemojiURLProtocol.m Core/Rendering/GHLegacySVGURLProtocol.m Core/API/GHListPager.m Core/Rendering/GHEmojiShortcodes.m \
+	Core/UI/GHThemeManager.m \
+	Core/UI/GHIconRenderer.m \
+	Core/Compat/GHCompat.m \
+	Core/UI/GHLegacyRefreshControl.m \
+	Core/UI/GHLegacyScopeBar.m \
+	Core/Compat/GHFoundationCompat.m \
+	Core/Compat/GHARCLite.m \
+	Core/Compat/GHLegacyPolyfills.m \
+	Core/Compat/GHJSONSerialization.m \
+	Core/Utils/GHURLRouter.m \
+	Controllers/Profile/ProfileRepoListViewController.m \
+	Controllers/Profile/GHUserListViewController.m \
 	Cells/GHStarredRepoCell.m \
 	Cells/GHExploreFeedCell.m \
-	Controllers/PublicProfileViewController.m \
-	Controllers/TokenLoginViewController.m \
-	Controllers/DeviceLoginViewController.m \
-	Controllers/SignInOptionsViewController.m \
-	Core/GHLocalization.m \
-	Core/GHQRCode.m \
-	Core/GHRecentRepos.m \
-	Controllers/LanguageViewController.m \
-	Controllers/GistViewControllers.m
+	Controllers/Profile/PublicProfileViewController.m \
+	Controllers/Auth/TokenLoginViewController.m \
+	Controllers/Auth/DeviceLoginViewController.m \
+	Controllers/Auth/SignInOptionsViewController.m \
+	Core/Utils/GHLocalization.m \
+	Core/Auth/GHQRCode.m \
+	Core/API/GHRecentRepos.m \
+	Controllers/Settings/LanguageViewController.m \
+	Controllers/Profile/GistViewControllers.m
 
 GitHubLegacy_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore
-GitHubLegacy_CFLAGS = -fobjc-arc -fobjc-runtime=ios-5.0 -Iinclude -IApp -IControllers -ICells -ICore $(LEGACY_ARCH_CFLAGS) $(APP_IOS3_TARGET) $(APP_IOS3_CFLAGS) $(ASSOCIATION_CFLAGS)
+GitHubLegacy_CFLAGS = -fobjc-arc -fobjc-runtime=ios-5.0 -Iinclude -IApp -IControllers -ICells -ICore -IControllers/Actions -IControllers/Auth -IControllers/Issues -IControllers/Main -IControllers/Profile -IControllers/Repo -IControllers/Settings -ICore/API -ICore/Auth -ICore/Compat -ICore/Rendering -ICore/UI -ICore/Utils $(LEGACY_ARCH_CFLAGS) $(APP_IOS3_TARGET) $(APP_IOS3_CFLAGS) $(ASSOCIATION_CFLAGS)
 GitHubLegacy_LDFLAGS = $(LEGACY_ARCH_LDFLAGS) $(APP_IOS3_LDTARGET)
-# OS 2 exports SjLj unwinding and compiler helpers from libgcc_s, before libSystem.
 ifeq ($(THEOS_CURRENT_ARCH),armv6)
 GitHubLegacy_LDFLAGS += -lgcc_s.1
 endif
-Core/GHARCLite.m_CFLAGS = -fno-objc-arc
-Core/GHLegacyPolyfills.m_CFLAGS = -fno-objc-arc
-Core/GHLegacyRuntime.m_CFLAGS = -fno-objc-arc
-Core/GHLegacyiOS3.m_CFLAGS = -fno-objc-arc
-Core/GHLegacyiOS2.m_CFLAGS = -fno-objc-arc -Wno-deprecated-declarations
-Core/GHLegacyRegex.m_CFLAGS = -fno-objc-arc
-Core/GHLegacyBezierPath.m_CFLAGS = -fno-objc-arc
-Core/GHLegacyAssociation.m_CFLAGS = -fno-objc-arc
+Core/Compat/GHARCLite.m_CFLAGS = -fno-objc-arc
+Core/Compat/GHLegacyPolyfills.m_CFLAGS = -fno-objc-arc
+Core/Compat/GHLegacyRuntime.m_CFLAGS = -fno-objc-arc
+Core/Compat/GHLegacyiOS3.m_CFLAGS = -fno-objc-arc
+Core/Compat/GHLegacyiOS2.m_CFLAGS = -fno-objc-arc -Wno-deprecated-declarations
+Core/Compat/GHLegacyRegex.m_CFLAGS = -fno-objc-arc
+Core/Compat/GHLegacyBezierPath.m_CFLAGS = -fno-objc-arc
+Core/Compat/GHLegacyAssociation.m_CFLAGS = -fno-objc-arc
 ifneq ($(PACKAGE_FORMAT),ipa)
 GitHubLegacy_CODESIGN_FLAGS = -SApp/entitlements.plist
 endif
@@ -135,7 +129,7 @@ endif
 include $(THEOS_MAKE_PATH)/application.mk
 
 TWEAK_NAME = GitHubLegacySafariRedirect
-GitHubLegacySafariRedirect_FILES = Tweak/Tweak.xm Core/GHARCLite.m Core/GHLegacyAssociation.m Core/GHLegacyDyldGlue.m
+GitHubLegacySafariRedirect_FILES = Tweak/Tweak.xm Core/Compat/GHARCLite.m Core/Compat/GHLegacyAssociation.m Core/Compat/GHLegacyDyldGlue.m
 GitHubLegacySafariRedirect_FRAMEWORKS = UIKit
 GitHubLegacySafariRedirect_CFLAGS = -fobjc-arc -fobjc-runtime=ios-5.0 -DGH_ARCLITE_NO_BLOCK_IMPORT -DGH_DYLD_GLUE_DYLIB $(LEGACY_ARCH_CFLAGS) $(APP_IOS3_TARGET) $(APP_IOS3_CFLAGS) $(ASSOCIATION_CFLAGS)
 GitHubLegacySafariRedirect_LDFLAGS = $(LEGACY_ARCH_LDFLAGS) $(APP_IOS3_LDTARGET)
@@ -163,7 +157,6 @@ endif
 	@chmod -R go-w "$(STAGED_APP)"
 
 ifeq ($(THEOS_PACKAGE_SCHEME),rootless)
-# Rootless jailbreaks start at iOS 15 and install under /var/jb.
 before-package:: $(THEOS_STAGING_DIR)/DEBIAN/control
 	@sed -i -e 's/firmware (>= [0-9.]*)/firmware (>= 15.0)/' \
 		-e 's|^Icon: file:///Applications/|Icon: file:///var/jb/Applications/|' \
@@ -180,8 +173,6 @@ IPA_FILENAME = $(APPLICATION_NAME)_$(THEOS_PACKAGE_BASE_VERSION).ipa
 ipa: stage
 	@rm -rf .theos/ipa && mkdir -p .theos/ipa/Payload
 	@cp -a "$(STAGED_APP)" .theos/ipa/Payload/
-# Separate bundle ID: installd refuses an IPA that shares its ID with the deb's
-# /Applications copy ("system app upgrade is missing upgrade entitlement").
 	@$(PACKAGE_PLIST) legacy "$(STAGED_INFO)" "$(IPA_APP)/Info.plist" --bundle-id "$(IPA_BUNDLE_ID)"
 	@rm -f "$(IPA_APP)/Info-Modern.plist"
 	@$(TARGET_CODESIGN) -S "$(IPA_APP)/$(APPLICATION_NAME)"

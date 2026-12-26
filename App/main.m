@@ -28,8 +28,6 @@ static UIWindow *diagnosticWindow;
 }
 @end
 
-// Only diagnostic packages contain this table. Check the original required
-// functions before any of the compatibility hooks start calling them.
 static NSString *GHMissingImports(void) {
     NSString *path = [[NSBundle mainBundle] pathForResource:@"GHImportCheck" ofType:@"plist"];
     if (!path) return nil;
@@ -61,7 +59,6 @@ static NSString *GHMissingImports(void) {
 #endif
 
 int main(int argc, char *argv[]) {
-    // Finish dyld initialization before installing compatibility methods on OS 2.
     if (kCFCoreFoundationVersionNumber < kCFCoreFoundationVersionNumber_iPhoneOS_3_0) {
 #if defined(__arm__) && __ARM_ARCH == 6
         @autoreleasepool {

@@ -121,7 +121,6 @@ static CGFloat GHStarredDescriptionHeight(NSString *description, UIFont *font, C
 }
 
 + (CGFloat)heightForRepo:(NSDictionary *)repo width:(CGFloat)width {
-    // Reserve space for the disclosure image and UIKit's accessory margins.
     CGFloat contentWidth = width - kMargin * 2 - 32;
     NSString *description = [repo[@"description"] isKindOfClass:[NSString class]] ? GHTextByReplacingEmojiShortcodes(repo[@"description"]) : nil;
     CGFloat descriptionHeight = GHStarredDescriptionHeight(description, [UIFont systemFontOfSize:14], contentWidth);

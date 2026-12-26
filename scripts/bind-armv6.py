@@ -10,7 +10,6 @@ import struct
 import sys
 import uuid
 
-
 def armv6_offset(data):
     if data[:4] == b'\xce\xfa\xed\xfe':
         return 0
@@ -22,7 +21,6 @@ def armv6_offset(data):
         if cpu == 12 and subtype == 6:
             return offset
     raise ValueError('Missing armv6 slice')
-
 
 def bind(data, diagnose=False):
     base = armv6_offset(data)
@@ -65,8 +63,6 @@ def bind(data, diagnose=False):
     if not pointers or identifier is None:
         raise ValueError('Expected classic lazy imports and UUID')
     if diagnose:
-        # Only relax function imports in the test build. Data, classes and
-        # previously optional APIs keep their original binding semantics.
         for addr, first, count in tables:
             if first + count > nindirect:
                 raise ValueError('Invalid indirect table')
@@ -89,7 +85,6 @@ def bind(data, diagnose=False):
     data[identifier:identifier + 16] = updated.bytes
     print(f'armv6 {updated} — {pointers} imports bound at launch, {len(required)} diagnostics')
     return required
-
 
 if __name__ == '__main__':
     path = Path(sys.argv[1])

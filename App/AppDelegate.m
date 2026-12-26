@@ -225,7 +225,6 @@ static BOOL GHShouldDeferExternalNavigation(void) {
     NSURL *url = self.pendingGitHubURLs.firstObject;
     if (!url) return;
 
-    // UIKit 8 can still be completing a push or an interactive back gesture when a link arrives.
     id<UIViewControllerTransitionCoordinator> transition = [self currentNavigationController].transitionCoordinator
         ?: self.exploreNavigationController.transitionCoordinator ?: self.profileNavigationController.transitionCoordinator;
     if (transition) {

@@ -1,5 +1,3 @@
-// Render compatible animated banners directly so WebKit can repaint their changing regions.
-// Other SVG images can still receive an inline layer for the embedded bitmap.
 (function () {
     var svgNS = 'http://www.w3.org/2000/svg';
     var xlink = 'http://www.w3.org/1999/xlink';
@@ -115,9 +113,6 @@
         return null;
     }
 
-    // Copy only passive geometry, embedded bitmap bytes and numeric animations.
-    // The source is third-party XML. Its stylesheets, scripts and event handlers
-    // never enter the README document.
     function copyBanner(svg) {
         var attributes = {
             svg: 'viewBox preserveAspectRatio aria-label',
@@ -165,8 +160,6 @@
                 element.setAttributeNS(xlink, 'xlink:href', uri.replace(/\s/g, ''));
             }
             for (var child = node.firstChild; child; child = child.nextSibling) {
-                // An animated clip only supports the geometry copied above. Preserve
-                // the original img if another drawing feature is required.
                 if (child.nodeType === 8 || (child.namespaceURI === svgNS && child.localName === 'style')) continue;
                 var cloned = copy(child);
                 if (!cloned) return null;
@@ -238,7 +231,6 @@
         try {
             if (adjustTypewriter(banner, motion)) return true;
         } catch (error) {
-            // The original img remains available on WebKit builds with incomplete SVG metrics.
         }
         clearOverlay(image);
         return false;

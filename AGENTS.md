@@ -15,3 +15,7 @@ After every code edit in this repository:
    - Create a local git commit with a concise English imperative message matching the repository's commit style.
    - Never run `git push` unless explicitly asked by the user.
 4. **Report** the built package paths in `.theos/packages/` and the new commit hash.
+
+## Code Style
+
+- Do not add explanatory comments (`//`, `/* ... */`, `#`) in source files, scripts, or Makefiles. Keep code self-documenting.

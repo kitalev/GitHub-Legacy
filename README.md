@@ -69,8 +69,8 @@ Then search for **GitHub Legacy** and install it. Updates arrive through the pac
 Or via terminal:
 
 ```bash
-dpkg -i GitHubLegacy_2.1_rootful_iOS3-14.deb    # rootful
-dpkg -i GitHubLegacy_2.1_rootless_iOS15+.deb    # rootless
+dpkg -i GitHubLegacy_2.2_rootful_iOS3-14.deb    # rootful
+dpkg -i GitHubLegacy_2.2_rootless_iOS15+.deb    # rootless
 ```
 
 ### From the latest release (.ipa)
@@ -114,7 +114,7 @@ make ipa FINALPACKAGE=1 PACKAGE_FORMAT=ipa
 
 The `.deb` and `.ipa` builds land in `.theos/packages/`.
 The rootful `.deb` selects its Home Screen icon during installation.
-The IPA build writes `GitHubLegacy_2.1.ipa` with the glossy icon for all supported iOS versions.
+The IPA build writes `GitHubLegacy_2.2.ipa` with the glossy icon for all supported iOS versions.
 
 ## Uninstall
 
