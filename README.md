@@ -10,7 +10,7 @@
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Telegram](https://img.shields.io/badge/Telegram-kitalev-26A5E4?logo=telegram&logoColor=white)](https://t.me/kitalev)
 
-**English** · [Русский](README.ru.md)
+**English** · [Русский](README.ru.md) · [日本語](README.ja.md)
 
 ---
 
